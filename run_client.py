@@ -150,6 +150,12 @@ class ProxyHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
             else:
                 self.send_error(405, f"Method {method} Not Allowed")
 
+    def end_headers(self):
+        self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
+        self.send_header("Pragma", "no-cache")
+        self.send_header("Expires", "0")
+        super().end_headers()
+
     def send_json_error(self, code: int, detail: str):
         """Answers with a FastAPI-shaped {"detail": ...} body so the HUD can show the reason."""
         payload = json.dumps({"detail": detail}).encode("utf-8")
