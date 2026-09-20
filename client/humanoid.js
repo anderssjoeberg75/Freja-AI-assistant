@@ -34,7 +34,7 @@ class FrejaHumanoidEngine {
         // Assembly Animation ("The Birth")
         this.isAssembling = false;
         this.assemblyProgress = 1.0; // 1.0 = fully assembled
-        this.assemblyDuration = 4500; // ms
+        this.assemblyDuration = 2800; // ms
         this.assemblyStartTime = 0;
 
         // Shockwave finale
@@ -42,7 +42,7 @@ class FrejaHumanoidEngine {
         this.shockwaveRadius = 0;
         this.shockwaveMaxRadius = 600;
         this.shockwaveStartTime = 0;
-        this.shockwaveDuration = 2400; // ms
+        this.shockwaveDuration = 2000; // ms
 
         // Head tracking target & smoothed orientation
         this.targetAngleX = 0;
@@ -104,7 +104,7 @@ class FrejaHumanoidEngine {
         this.scene.fog = new THREE.FogExp2(0x040810, 0.0008);
 
         this.camera = new THREE.PerspectiveCamera(45, width / height, 1, 3000);
-        this.camera.position.set(0, 0, 850);
+        this.camera.position.set(0, -30, 800);
 
         this.renderer = new THREE.WebGLRenderer({
             alpha: true,
@@ -114,6 +114,7 @@ class FrejaHumanoidEngine {
         this.renderer.setSize(width, height);
         this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
         this.renderer.setClearColor(0x000000, 0);
+        this.renderer.outputEncoding = THREE.sRGBEncoding;
 
         // Clean container and attach canvas
         this.container.innerHTML = '';
@@ -121,6 +122,34 @@ class FrejaHumanoidEngine {
         this.container.appendChild(this.renderer.domElement);
 
         window.addEventListener('resize', () => this.onWindowResize());
+    }
+
+    setContainer(containerId) {
+        const newContainer = document.getElementById(containerId);
+        if (!newContainer || !this.renderer) return;
+        this.container = newContainer;
+        newContainer.innerHTML = '';
+        newContainer.appendChild(this.renderer.domElement);
+        this.onWindowResize();
+    }
+
+    // Visualizer compatibility interface
+    get state() {
+        const revMap = { 'IDLE': 'SLEEPING', 'LISTENING': 'LISTENING', 'THINKING': 'PROCESSING', 'SPEAKING': 'SPEAKING' };
+        return revMap[this.currentMood] || 'SLEEPING';
+    }
+
+    set state(val) {
+        const moodMap = { 'SLEEPING': 'IDLE', 'LISTENING': 'LISTENING', 'PROCESSING': 'THINKING', 'SPEAKING': 'SPEAKING' };
+        this.setMood(moodMap[val] || 'IDLE');
+    }
+
+    setThemeHue(hue) {
+        this.themeHue = hue;
+    }
+
+    startAnimation() {
+        // Continuous render loop active
     }
 
     onWindowResize() {
@@ -172,7 +201,7 @@ class FrejaHumanoidEngine {
         const sCtx = sampleCanvas.getContext('2d');
         
         // Sampling resolution based on fxMode
-        const targetWidth = this.fxMode === 'eco' ? 260 : 360;
+        const targetWidth = this.fxMode === 'eco' ? 220 : 280;
         const scale = targetWidth / img.width;
         const targetHeight = Math.floor(img.height * scale);
 
@@ -190,7 +219,7 @@ class FrejaHumanoidEngine {
         const isHeadFlags = [];
         const distFromFaces = [];
 
-        const worldWidth = 620;
+        const worldWidth = 360;
         const worldHeight = (targetHeight / targetWidth) * worldWidth;
         const halfW = worldWidth / 2;
         const halfH = worldHeight / 2;
@@ -208,13 +237,13 @@ class FrejaHumanoidEngine {
         for (let py = 0; py < targetHeight; py += step) {
             for (let px = 0; px < targetWidth; px += step) {
                 const idx = (py * targetWidth + px) * 4;
-                const r = data[idx] / 255;
-                const g = data[idx + 1] / 255;
-                const b = data[idx + 2] / 255;
+                const r = Math.min(1.0, (data[idx] / 255) * 1.35);
+                const g = Math.min(1.0, (data[idx + 1] / 255) * 1.35);
+                const b = Math.min(1.0, (data[idx + 2] / 255) * 1.35);
                 const a = data[idx + 3] / 255;
 
                 // Only keep non-transparent avatar pixels
-                if (a > 0.08 && (r > 0.04 || g > 0.04 || b > 0.04)) {
+                if (a > 0.08 && (r > 0.03 || g > 0.03 || b > 0.03)) {
                     // World coordinates
                     const wx = (px / targetWidth) * worldWidth - halfW;
                     const wy = -((py / targetHeight) * worldHeight - halfH);
@@ -274,14 +303,14 @@ class FrejaHumanoidEngine {
         this.particlesGeometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(positions), 3));
         this.particlesGeometry.setAttribute('color', new THREE.BufferAttribute(new Float32Array(colors), 3));
 
-        // Create glowing circular particle texture
+        // Create pure white glowing circular particle texture (preserves true vertex colors)
         const particleTexture = this.createParticleTexture();
 
         this.particlesMaterial = new THREE.PointsMaterial({
-            size: this.fxMode === 'eco' ? 3.8 : 2.6,
+            size: this.fxMode === 'eco' ? 6.2 : 4.4,
             map: particleTexture,
             transparent: true,
-            opacity: 0.95,
+            opacity: 1.0,
             vertexColors: true,
             blending: THREE.AdditiveBlending,
             depthWrite: false
@@ -290,14 +319,89 @@ class FrejaHumanoidEngine {
         this.particlesMesh = new THREE.Points(this.particlesGeometry, this.particlesMaterial);
         this.scene.add(this.particlesMesh);
 
+        // Rising neural particles streaming up towards clock
+        this.initRisingParticles();
+
         // Add soft ambient point lights for living atmosphere
-        const cyanLight = new THREE.PointLight(0x00e5ff, 1.2, 1000);
+        const cyanLight = new THREE.PointLight(0x00e5ff, 1.4, 1200);
         cyanLight.position.set(0, 100, 300);
         this.scene.add(cyanLight);
 
-        const amberLight = new THREE.PointLight(0xff9e00, 0.8, 800);
+        const amberLight = new THREE.PointLight(0xff9e00, 1.0, 900);
         amberLight.position.set(0, -50, 200);
         this.scene.add(amberLight);
+    }
+
+    initRisingParticles() {
+        const count = 120;
+        const positions = [];
+        const colors = [];
+        this.risingParticleData = [];
+
+        for (let i = 0; i < count; i++) {
+            const x = (Math.random() - 0.5) * 120;
+            const y = -50 + Math.random() * 420;
+            const z = (Math.random() - 0.5) * 80;
+            positions.push(x, y, z);
+
+            const isOrange = Math.random() < 0.25;
+            if (isOrange) {
+                colors.push(1.0, 0.65, 0.15);
+            } else {
+                colors.push(0.0, 0.9, 1.0);
+            }
+
+            this.risingParticleData.push({
+                x, y, z,
+                baseX: x,
+                speedY: 1.2 + Math.random() * 2.0,
+                swaySpeed: 1.5 + Math.random() * 2.0,
+                swayAmp: 10 + Math.random() * 20,
+                phase: Math.random() * Math.PI * 2,
+                isOrange
+            });
+        }
+
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(positions), 3));
+        geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(colors), 3));
+
+        const mat = new THREE.PointsMaterial({
+            size: 4.8,
+            map: this.createParticleTexture(),
+            transparent: true,
+            opacity: 0.85,
+            vertexColors: true,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false
+        });
+
+        this.risingParticlesMesh = new THREE.Points(geo, mat);
+        this.scene.add(this.risingParticlesMesh);
+    }
+
+    updateRisingParticles() {
+        if (!this.risingParticlesMesh || !this.risingParticleData) return;
+        const pos = this.risingParticlesMesh.geometry.attributes.position.array;
+        const isSpeaking = this.currentMood === 'SPEAKING';
+
+        for (let i = 0; i < this.risingParticleData.length; i++) {
+            const p = this.risingParticleData[i];
+            p.y += p.speedY * (isSpeaking ? 1.4 : 1.0);
+            p.x = p.baseX + Math.sin(this.time * p.swaySpeed + p.phase) * p.swayAmp;
+
+            // Recycle when reaching near top (towards clock)
+            if (p.y > 380) {
+                p.y = -60 + (Math.random() - 0.5) * 40;
+                p.baseX = (Math.random() - 0.5) * 110;
+            }
+
+            const i3 = i * 3;
+            pos[i3] = p.x;
+            pos[i3 + 1] = p.y;
+            pos[i3 + 2] = p.z;
+        }
+        this.risingParticlesMesh.geometry.attributes.position.needsUpdate = true;
     }
 
     createParticleTexture() {
@@ -308,9 +412,9 @@ class FrejaHumanoidEngine {
 
         const grad = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
         grad.addColorStop(0, 'rgba(255, 255, 255, 1)');
-        grad.addColorStop(0.25, 'rgba(120, 240, 255, 0.85)');
-        grad.addColorStop(0.65, 'rgba(0, 180, 255, 0.35)');
-        grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        grad.addColorStop(0.3, 'rgba(255, 255, 255, 0.95)');
+        grad.addColorStop(0.65, 'rgba(255, 255, 255, 0.45)');
+        grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
 
         ctx.fillStyle = grad;
         ctx.fillRect(0, 0, 64, 64);
@@ -438,6 +542,7 @@ class FrejaHumanoidEngine {
         this.updateAudioAmp();
         this.updateHeadOrientation();
         this.updateParticles(now);
+        this.updateRisingParticles();
 
         if (this.renderer && this.scene && this.camera) {
             this.renderer.render(this.scene, this.camera);
@@ -501,11 +606,12 @@ class FrejaHumanoidEngine {
             let py = oy;
             let pz = oz;
 
+            let streamGlow = 0;
             // Apply Assembly Stream
             if (this.isAssembling) {
                 // Progressive assembly from left to right / bottom to top
-                const particleThreshold = (ox + 350) / 700 * 0.4 + (oy + 300) / 600 * 0.6;
-                const localProgress = Math.max(0, Math.min(1, (this.assemblyProgress - particleThreshold * 0.7) / 0.3));
+                const particleThreshold = (ox + 350) / 700 * 0.35 + (oy + 300) / 600 * 0.65;
+                const localProgress = Math.max(0, Math.min(1, (this.assemblyProgress - particleThreshold * 0.6) / 0.4));
                 const ease = localProgress * localProgress * (3 - 2 * localProgress); // Smooth cubic ease
 
                 const ax = this.posAssemblyOrigin[i3];
@@ -517,6 +623,10 @@ class FrejaHumanoidEngine {
                 px = ax + (ox - ax) * ease;
                 py = ay + (oy - ay) * ease + arcY;
                 pz = az + (oz - az) * ease;
+
+                if (localProgress > 0 && localProgress < 1) {
+                    streamGlow = Math.sin(localProgress * Math.PI) * 0.75;
+                }
             } else {
                 // Apply Chest Breathing (anchored low, head barely moves)
                 if (!isHead && oy < 80) {
@@ -643,6 +753,12 @@ class FrejaHumanoidEngine {
                     finalG = Math.min(1.0, finalG + waveFlash * 1.2);
                     finalB = Math.min(1.0, finalB + waveFlash * 1.4);
                 }
+            }
+
+            if (streamGlow > 0) {
+                finalR = Math.min(1.0, finalR + streamGlow * 0.4);
+                finalG = Math.min(1.0, finalG + streamGlow * 0.8);
+                finalB = Math.min(1.0, finalB + streamGlow * 1.0);
             }
 
             col[i3] = finalR;

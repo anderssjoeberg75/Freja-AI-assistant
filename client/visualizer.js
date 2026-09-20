@@ -25,6 +25,12 @@ class ArcReactorVisualizer {
         this.speechEnergy = 0;
         this.targetSpeechEnergy = 0;
         this.pulse = 0;
+
+        // Parallax head turn tracking
+        this.headTurnX = 0;
+        this.headTurnY = 0;
+        this.targetTurnX = 0;
+        this.targetTurnY = 0;
         
         // Load transparent holographic avatar
         this.img = new Image();
@@ -70,9 +76,28 @@ class ArcReactorVisualizer {
                 if (typeof soundSynth !== 'undefined' && soundSynth.playClick) {
                     soundSynth.playClick();
                 }
-                this.triggerReaction();
+                const btnHumanoid = document.getElementById('btn-humanoid-mode');
+                if (btnHumanoid) {
+                    btnHumanoid.click();
+                } else {
+                    this.triggerReaction();
+                }
             });
         }
+
+        window.addEventListener('mousemove', (e) => {
+            if (!this.canvas) return;
+            const rect = this.canvas.getBoundingClientRect();
+            const cx = rect.left + rect.width / 2;
+            const cy = rect.top + rect.height * 0.45;
+            this.targetTurnX = Math.max(-1, Math.min(1, (e.clientX - cx) / 450));
+            this.targetTurnY = Math.max(-1, Math.min(1, (e.clientY - cy) / 450));
+        });
+
+        document.addEventListener('mouseleave', () => {
+            this.targetTurnX = 0;
+            this.targetTurnY = 0;
+        });
     }
 
     triggerReaction() {
@@ -236,27 +261,36 @@ class ArcReactorVisualizer {
         // Clear canvas (pure transparency)
         ctx.clearRect(0, 0, w, h);
 
+        // Smooth parallax damping
+        this.headTurnX += (this.targetTurnX - this.headTurnX) * 0.08;
+        this.headTurnY += (this.targetTurnY - this.headTurnY) * 0.08;
+
         const avatarX = 0;
         const avatarY = h - 520 + 60; // 360
         const avatarSize = w;
 
+        // Subtle 3D parallax tilt & breath
+        const breathY = Math.sin(this.time * 1.3) * 2.5;
+        const tiltX = this.headTurnX * 9.0;
+        const tiltY = this.headTurnY * 6.0 + breathY;
+
         // 1. DRAW TRANSPARENT BASE ARTWORK
         if (this.imgLoaded && this.img) {
-            ctx.drawImage(this.img, avatarX, avatarY, avatarSize, avatarSize);
+            ctx.drawImage(this.img, avatarX + tiltX, avatarY + tiltY, avatarSize, avatarSize);
             
             // Mask out artifact patch area on the right side if any residual
-            const maskX = avatarX + avatarSize * 0.72;
-            const maskY = avatarY + avatarSize * 0.52;
+            const maskX = avatarX + tiltX + avatarSize * 0.72;
+            const maskY = avatarY + tiltY + avatarSize * 0.52;
             const maskW = avatarSize * 0.28;
             const maskH = avatarSize * 0.15;
             ctx.clearRect(maskX, maskY, maskW, maskH);
         }
 
         // Coordinates for the orange core and throat conduit
-        const cx = w * 0.495;
-        const cyCore = avatarY + avatarSize * 0.425;
-        const throatYStart = avatarY + avatarSize * 0.52;
-        const chestNexusY = avatarY + avatarSize * 0.925;
+        const cx = w * 0.495 + tiltX * 0.8;
+        const cyCore = avatarY + tiltY + avatarSize * 0.425;
+        const throatYStart = avatarY + tiltY + avatarSize * 0.52;
+        const chestNexusY = avatarY + tiltY + avatarSize * 0.925;
         const isSpeaking = this.state === 'SPEAKING';
 
         // 2. ORANGE VOICE CORE PULSING OVERLAY (SOFT & ORGANIC)

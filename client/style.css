@@ -574,15 +574,25 @@ body {
     border: none;
 }
 
-#arc-canvas {
+.humanoid-webgl-mount {
     position: absolute;
     bottom: 0;
-    left: 0;
+    left: 50%;
+    transform: translateX(-50%);
     width: 480px;
-    height: 820px;
+    height: 760px;
     z-index: 5;
-    pointer-events: none;
+    pointer-events: auto;
+    cursor: pointer;
+    overflow: visible;
     background: transparent;
+}
+
+.humanoid-webgl-mount canvas {
+    width: 100% !important;
+    height: 100% !important;
+    display: block;
+    background: transparent !important;
 }
 
 /* Voice trigger button */

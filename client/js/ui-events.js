@@ -34,15 +34,19 @@ FrejaUIController.prototype.bindEvents = function () {
             console.warn("[CAMERA] Device load warning:", e);
         }
 
-        // Initiate canvas visualizer animations
+        // Initiate Humanoid 3D Visualizer (Replaces the 2D avatar in the center HUD)
         try {
-            if (typeof ArcReactorVisualizer !== 'undefined') {
+            if (typeof FrejaHumanoidEngine !== 'undefined') {
+                window.humanoidEngine = new FrejaHumanoidEngine('humanoid-webgl-mount');
+                window.visualizer = window.humanoidEngine;
+                window.visualizer.setThemeHue(self.getCurrentThemeHue());
+            } else if (typeof ArcReactorVisualizer !== 'undefined') {
                 window.visualizer = new ArcReactorVisualizer('arc-canvas');
                 window.visualizer.setThemeHue(self.getCurrentThemeHue());
                 window.visualizer.startAnimation();
             }
         } catch (e) {
-            console.warn("[VISUALIZER] Canvas init warning:", e);
+            console.warn("[HUMANOID] Engine init warning:", e);
         }
 
         // Ask permission for microphone in background
@@ -1245,9 +1249,17 @@ FrejaUIController.prototype.bindEvents = function () {
 
     const ensureHumanoidEngine = () => {
         if (!window.humanoidEngine && typeof FrejaHumanoidEngine !== 'undefined') {
-            window.humanoidEngine = new FrejaHumanoidEngine('humanoid-canvas-container');
+            window.humanoidEngine = new FrejaHumanoidEngine('humanoid-webgl-mount');
+            window.visualizer = window.humanoidEngine;
         }
     };
+
+    const arcContainer = document.getElementById('arc-container');
+    if (arcContainer && btnHumanoidMode) {
+        arcContainer.addEventListener('click', () => {
+            btnHumanoidMode.click();
+        });
+    }
 
     if (btnHumanoidMode && humanoidOverlay) {
         btnHumanoidMode.addEventListener('click', () => {
@@ -1255,9 +1267,9 @@ FrejaUIController.prototype.bindEvents = function () {
             humanoidOverlay.classList.remove('hidden');
             ensureHumanoidEngine();
             if (window.humanoidEngine) {
-                window.humanoidEngine.onWindowResize();
+                window.humanoidEngine.setContainer('humanoid-canvas-container');
             }
-            self.writeLog("ENGAGING EMBODIED HUMANOID MODE (APEX PROTOCOL)", "sys");
+            self.writeLog("ENGAGING FULL-SCREEN HUMANOID MODE (APEX PROTOCOL)", "sys");
         });
     }
 
@@ -1265,6 +1277,9 @@ FrejaUIController.prototype.bindEvents = function () {
         btnHumanoidExit.addEventListener('click', () => {
             if (window.soundSynth) soundSynth.playClick();
             humanoidOverlay.classList.add('hidden');
+            if (window.humanoidEngine) {
+                window.humanoidEngine.setContainer('humanoid-webgl-mount');
+            }
             self.writeLog("RETURNING TO MAIN HUD", "sys");
         });
     }
