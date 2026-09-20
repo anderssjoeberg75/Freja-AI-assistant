@@ -13,6 +13,7 @@ from backend.services.time_utils import today_local
 from backend.services.oauth_state import generate_oauth_state, consume_oauth_state
 from backend.models import User
 from backend.routes.auth import get_current_user
+from backend.config import PORT
 
 MAX_SYNC_DAYS = 3650  # 10 years historical sync limit (matching Strava's 3650 days)
 
@@ -47,7 +48,7 @@ async def get_withings_callback(
         forwarded_host = request.headers.get("x-forwarded-host")
         if not forwarded_host:
             host_hdr = request.headers.get("host", "")
-            if "8000" in host_hdr or not host_hdr:
+            if str(PORT) in host_hdr or "8000" in host_hdr or not host_hdr:
                 forwarded_host = "localhost:5000"
             else:
                 forwarded_host = host_hdr

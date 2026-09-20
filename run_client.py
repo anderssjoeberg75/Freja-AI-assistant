@@ -17,7 +17,7 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parent
 CLIENT_DIR = PROJECT_ROOT / "client"
 PORT = int(os.environ.get("CLIENT_PORT", "5000"))
-BACKEND_TARGET = os.environ.get("BACKEND_URL", "http://localhost:8000")
+BACKEND_TARGET = os.environ.get("BACKEND_URL", "http://localhost:8888")
 
 # Most API calls are database reads that answer in milliseconds, so a short timeout is the
 # right way to notice a dead backend. Model-backed endpoints are a different animal: they
@@ -79,7 +79,7 @@ def probe_backend() -> bool:
         print(f"  Backend check: WARNING - could not reach {BACKEND_TARGET}: {err}")
         print( "                 /api/ calls will return 502 until the backend is reachable.")
         print( "                 Point the client at the right backend, e.g.:")
-        print( "                   set BACKEND_URL=http://192.168.107.15:8000   (or edit start-freja.bat)")
+        print( "                   set BACKEND_URL=http://192.168.107.15:8888   (or edit start-freja.bat)")
         print( "                 and check the two machines can reach each other (subnet/firewall).")
         return False
 
