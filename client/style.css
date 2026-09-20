@@ -937,59 +937,7 @@ body {
     animation: scaleUp 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
 }
 
-/* Personal Trainer Fullscreen Mode */
-#modal-trainer .modal-content {
-    width: 100%;
-    max-width: 100vw;
-    height: 100%;
-    max-height: 100vh;
-    border-radius: 0;
-    border: none;
-    margin: 0;
-}
 
-/* Personal Trainer Sub-Modal Windows (Popup overlay windows over main PT view) */
-.pt-sub-modal {
-    z-index: 1100;
-    background: rgba(2, 5, 11, 0.65);
-    backdrop-filter: blur(6px);
-}
-
-.pt-sub-modal .modal-content {
-    width: 92%;
-    max-width: 520px;
-    max-height: 85vh;
-    border-radius: 10px;
-    border: 1px solid var(--color-border-glow);
-    margin: auto;
-}
-
-#modal-trainer .modal-body {
-    flex: 1;
-    display: flex;
-    flex-direction: row;
-    gap: 20px;
-    overflow: hidden;
-}
-
-.trainer-left-panel {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    gap: 15px;
-    overflow-y: auto;
-    padding-right: 8px;
-}
-
-.trainer-right-panel {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    gap: 15px;
-    overflow: hidden;
-    padding-left: 20px;
-    border-left: 1px dashed rgba(0, 242, 254, 0.15);
-}
 
 .modal-header {
     display: flex;
@@ -1894,10 +1842,7 @@ body.light-mode .panel-header h2 {
 body.light-mode .hud-select,
 body.light-mode .hud-input,
 body.light-mode .hud-textarea,
-body.light-mode .hud-select option,
-body.light-mode .trainer-profile-form select,
-body.light-mode .trainer-profile-form input,
-body.light-mode .trainer-profile-form option {
+body.light-mode .hud-select option {
     background: #ffffff !important;
     color: #0f172a !important;
     border: 1px solid rgba(203, 213, 225, 0.8) !important;
@@ -2057,14 +2002,9 @@ body.light-mode .log-time {
     color: #94a3b8;
 }
 
-/* Modal Inner Container Panels (Garmin, Strava, PT) */
-body.light-mode .trainer-checkin,
-body.light-mode .trainer-profile-form,
-body.light-mode .trainer-strength-form,
-body.light-mode .trainer-settings,
+/* Modal Inner Container Panels (Garmin, Strava) */
 body.light-mode .weekly-workouts-list,
-/* Personal Trainer Dashboard Card Boxes */
-.trainer-card-box {
+.dashboard-card-box {
     display: flex;
     flex-direction: column;
     gap: 10px;
@@ -2080,16 +2020,8 @@ body.light-mode .weekly-workouts-list,
     border-radius: 4px;
 }
 
-body.light-mode .trainer-card-box,
-body.light-mode .trainer-trends,
-body.light-mode .trainer-profile-form,
-body.light-mode .trainer-strength-form,
-body.light-mode .trainer-injury-form,
-body.light-mode .trainer-checkin,
-body.light-mode .trainer-list,
+body.light-mode .dashboard-card-box,
 body.light-mode .weekly-workouts-container,
-body.light-mode .trainer-left-panel,
-body.light-mode .trainer-right-panel,
 body.light-mode .google-calendar-form,
 body.light-mode .google-calendar-list,
 body.light-mode .google-calendar-api-details,
@@ -2127,7 +2059,6 @@ body.light-mode .weekly-workouts-list > div {
 }
 
 body.light-mode .weekly-workouts-list div,
-body.light-mode .trainer-list div,
 body.light-mode .google-calendar-list div,
 body.light-mode .telegram-list div,
 body.light-mode .withings-list div,
@@ -2269,43 +2200,12 @@ body.light-mode .hud-panel textarea {
     min-width: 0 !important;
 }
 
-/* Allow strength log grid items to shrink below browser defaults */
-body.light-mode .trainer-strength-form div[style*="display: grid"] > div,
-.trainer-strength-form div[style*="display: grid"] > div {
-    min-width: 0 !important;
-}
 
-/* Split the trainer right panel into three equal sections of 1/3 height each */
-body.light-mode .trainer-right-panel {
-    display: flex !important;
-    flex-direction: column !important;
-    height: 100% !important;
-    gap: 15px !important;
-    border-left: 1px dashed rgba(0, 0, 0, 0.08) !important;
-}
-
-body.light-mode .trainer-right-panel > div {
-    flex: 1 !important;
-    min-height: 0 !important;
-    display: flex !important;
-    flex-direction: column !important;
-    border-top: 1px dashed rgba(0, 0, 0, 0.08) !important;
-    padding-top: 15px !important;
-    box-sizing: border-box !important;
-}
-
-body.light-mode .trainer-right-panel > div:first-child {
-    border-top: none !important;
-    padding-top: 0 !important;
-}
 
 /* Force all error texts in modals and panels to be bold, slightly larger, and legible modern red */
 body.light-mode .weekly-workouts-list div[style*="rgb(255, 59, 48)"],
 body.light-mode .weekly-workouts-list div[style*="rgb(255,59,48)"],
 body.light-mode .weekly-workouts-list div[style*="#ff3b30"],
-body.light-mode .trainer-list div[style*="rgb(255, 59, 48)"],
-body.light-mode .trainer-list div[style*="rgb(255,59,48)"],
-body.light-mode .trainer-list div[style*="#ff3b30"],
 body.light-mode .google-calendar-list div[style*="rgb(255, 59, 48)"],
 body.light-mode .google-calendar-list div[style*="rgb(255,59,48)"],
 body.light-mode .google-calendar-list div[style*="#ff3b30"],
@@ -2379,26 +2279,6 @@ body.light-mode .hud-btn-huge:hover {
     transform: scale(1.03) !important;
 }
 
-/* Read-only LLM Provider badge for trainer check-in briefing */
-.trainer-provider-badge {
-    font-size: 10px;
-    font-family: var(--font-mono);
-    background: rgba(0, 242, 254, 0.12);
-    border: 1px solid rgba(0, 242, 254, 0.3);
-    color: var(--color-primary);
-    border-radius: 3px;
-    padding: 3px 8px;
-    white-space: nowrap;
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    font-weight: 500;
-}
 
-body.light-mode .trainer-provider-badge {
-    background: rgba(2, 132, 199, 0.12);
-    border-color: rgba(2, 132, 199, 0.3);
-    color: #0284c7;
-}
 
 

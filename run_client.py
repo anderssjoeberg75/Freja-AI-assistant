@@ -34,11 +34,6 @@ LLM_PROXY_TIMEOUT = 300
 # before the backend is up.
 BACKEND_PROBE_TIMEOUT = 3
 LLM_PATH_PREFIXES = (
-    "/api/trainer/onboarding",
-    "/api/trainer/generate",
-    "/api/trainer/checkin",
-    "/api/trainer/feedback",
-    "/api/trainer/optimize",
     "/api/gemini/",
     "/api/chat",
     "/api/learning/",

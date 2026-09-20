@@ -252,8 +252,7 @@ def _ensure_columns():
         tables_to_check = [
             'garmin_health', 'garmin_activities', 'garmin_activity_detail', 'garmin_activity_zones',
             'garmin_activity_laps', 'garmin_benchmarks', 'garmin_pushed_workouts', 'strava_activities',
-            'withings_measurements', 'fitbit_health', 'google_calendar_events', 'trainer_plans',
-            'trainer_profile', 'trainer_bookings', 'trainer_injury_logs', 'trainer_strength_logs',
+            'withings_measurements', 'fitbit_health', 'google_calendar_events',
             'chat_history', 'api_keys'
         ]
         with engine.begin() as conn:

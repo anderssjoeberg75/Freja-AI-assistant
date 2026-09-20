@@ -43,7 +43,6 @@ from backend.routes.chat import router as chat_router
 from backend.routes.sync import router as sync_router
 from backend.routes.google_calendar import router as google_calendar_router
 from backend.routes.tools import router as tools_router
-from backend.routes.trainer import router as trainer_router
 from backend.routes.learning import router as learning_router
 from backend.routes.llm import router as llm_router
 from backend.routes.fitbit import router as fitbit_router
@@ -142,7 +141,6 @@ app.include_router(chat_router)
 app.include_router(sync_router)
 app.include_router(google_calendar_router)
 app.include_router(tools_router)
-app.include_router(trainer_router)
 app.include_router(learning_router)
 app.include_router(llm_router)
 app.include_router(auth_router)

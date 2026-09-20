@@ -13,6 +13,14 @@ Status: `todo · in-progress · review · blocked · done` · Priority: `P1 · P
 
 ## Active
 
+### [T-091] Complete removal of Personal Trainer (PT) subsystem (migrated to healthchat)
+- Owner: antigravity
+- Status: done
+- Priority: P1
+- Created-by: anders
+- Files: `backend/routes/trainer/*` (deleted), `backend/services/plan_export.py` (deleted), `backend/services/tool_registry/trainer_tools.py` (deleted), `tests/test_trainer_routes.py` (deleted), `tests/test_pt_issue_fixes.py` (deleted), `server.py`, `run_client.py`, `backend/models.py`, `backend/database.py`, `backend/routes/garmin.py`, `backend/services/converse_service.py`, `backend/services/tool_registry/__init__.py`, `client/index.html`, `client/gemini.js`, `client/js/ui-dashboards.js`, `client/js/ui-events.js`, `client/js/ui-init.js`, `client/js/ui-tools.js`, `client/style.css`, `tests/**`
+- Spec: Anders requested removing all PT functionality from Freja as it is now housed in the dedicated `healthchat` repository. Removed PT router, PT models (`TrainerProfile`, `WorkoutPlan`, `WorkoutSession`, `StrengthExerciseLog`, `InjuryLog`, `TrainerBenchmark`), DB ensure/migration logic, Converse service PT prompt directives, PT tool registry tools, client PT modals (`#modal-trainer`, `#modal-trainer-withings`, `#modal-trainer-settings`), header dumbbell button (`#btn-trainer`), PT event listeners, PT dashboard rendering methods, and PT CSS styles. Decoupled Garmin workout/strength pushes cleanly. Full pytest suite clean (409 passed, 3 skipped, 0 failed).
+
 ### [T-045] Fix: BigInteger primary keys silently break SQLite autoincrement
 - Owner: claude
 - Status: done (stale duplicate — actually resolved via `BigIntPK()` in `backend/models.py`,

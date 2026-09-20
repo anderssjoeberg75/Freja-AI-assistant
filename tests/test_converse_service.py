@@ -30,7 +30,6 @@ async def test_generate_freja_reply_returns_text_and_persists_history(monkeypatc
         return "Hej Anders, allt ser bra ut."
 
     monkeypatch.setattr(converse_service, "query_gemini_with_tools", fake_gemini)
-    monkeypatch.setattr(converse_service, "build_chat_context_block", lambda: "")
 
     reply = await converse_service.generate_freja_reply("Hur mar jag?", channel="android")
 
@@ -40,9 +39,8 @@ async def test_generate_freja_reply_returns_text_and_persists_history(monkeypatc
     assert captured["contents"][-1]["parts"][0]["text"] == "Hur mar jag?"
     user_turns = [c for c in captured["contents"] if c["parts"][0]["text"] == "Hur mar jag?"]
     assert len(user_turns) == 1  # not duplicated by the history read
-    # Persona + directives are present in the system prompt.
+    # Persona is present in the system prompt.
     assert "FREJA" in captured["system_prompt"]
-    assert "PERSONAL TRAINER & WORKOUT DISCUSSION" in captured["system_prompt"]
 
     # Both messages were written to chat_history under the android channel, user then assistant.
     with get_db_connection() as conn:
@@ -64,7 +62,6 @@ async def test_generate_freja_reply_attaches_image_to_user_turn(monkeypatch):
         return "Jag ser en cykel."
 
     monkeypatch.setattr(converse_service, "query_gemini_with_tools", fake_gemini)
-    monkeypatch.setattr(converse_service, "build_chat_context_block", lambda: "")
 
     reply = await converse_service.generate_freja_reply(
         "Vad ser du?", channel="android", image_base64="ZmFrZQ=="
@@ -98,7 +95,6 @@ async def test_image_turn_uses_local_ollama_vision_when_provider_is_ollama_first
 
     monkeypatch.setattr(converse_service.ollama_client, "generate_vision_text", fake_vision)
     monkeypatch.setattr(converse_service, "query_gemini_with_tools", fake_gemini)
-    monkeypatch.setattr(converse_service, "build_chat_context_block", lambda: "")
 
     reply = await converse_service.generate_freja_reply(
         "Vad ser du?", channel="android", image_base64="ZmFrZQ=="
@@ -119,7 +115,6 @@ async def test_generate_freja_reply_no_image_means_text_only_turn(monkeypatch):
         return "ok"
 
     monkeypatch.setattr(converse_service, "query_gemini_with_tools", fake_gemini)
-    monkeypatch.setattr(converse_service, "build_chat_context_block", lambda: "")
 
     await converse_service.generate_freja_reply("Hej", channel="android")
 

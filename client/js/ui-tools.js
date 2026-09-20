@@ -7,7 +7,7 @@
  * here just gets a humanized version of its registry name. This map must NOT decide which
  * tools may run - it used to, as a hand-maintained whitelist, and every tool added to the
  * backend registry without a matching entry here was refused client-side as an unknown
- * tool (get_trainer_workouts and the Instagram tools all died that way).
+ * tool (the Instagram tools died that way).
  * The set of callable tools now comes from /api/tools/metadata, i.e. the registry itself.
  */
 const TOOL_DISPLAY_NAMES = {
@@ -18,9 +18,6 @@ const TOOL_DISPLAY_NAMES = {
     "get_strava_data": "Strava activities",
     "get_strava_activity_analysis": "Strava activity analysis",
     "get_strava_athlete_stats": "Strava athlete statistics",
-    "get_personal_trainer_advice": "Personal trainer advice",
-    "get_trainer_workouts": "Scheduled training sessions",
-    "update_trainer_workout": "Adjust a training session",
     "manage_google_calendar": "Google Calendar",
     "execute_codex_code": "Code execution",
     "run_code": "Code execution",
@@ -39,7 +36,7 @@ const TOOL_DISPLAY_NAMES = {
     "run_windows_command": "Windows automation"
 };
 
-/** "get_trainer_workouts" -> "Get trainer workouts" - fallback label for unlabelled tools. */
+/** "get_weather" -> "Get weather" - fallback label for unlabelled tools. */
 function humanizeToolName(name) {
     const words = String(name).replace(/_/g, " ").trim();
     return words.charAt(0).toUpperCase() + words.slice(1);

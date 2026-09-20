@@ -501,21 +501,6 @@ FrejaUIController.prototype.initializeUI = function() {
         }
     }
 
-    const trainerAllowed = localStorage.getItem("freja_tool_get_personal_trainer_advice_allowed") === "true";
-    const chkTrainer = document.getElementById('chk-tool-get_personal_trainer_advice');
-    if (chkTrainer) {
-        chkTrainer.checked = trainerAllowed;
-    }
-
-    const capTrainer = document.getElementById('cap-trainer');
-    if (capTrainer) {
-        if (trainerAllowed) {
-            capTrainer.classList.add('active');
-        } else {
-            capTrainer.classList.remove('active');
-        }
-    }
-
     const learnTopicAllowed = localStorage.getItem("freja_tool_learn_topic_allowed") === "true";
     const chkLearnTopic = document.getElementById('chk-tool-learn_topic');
     if (chkLearnTopic) {
@@ -538,10 +523,6 @@ FrejaUIController.prototype.initializeUI = function() {
     }
 
     this.applyTheme(theme);
-    // Preload PT onboarding profile values & Rouvy FTP Graph immediately on app startup
-    if (typeof this.loadTrainerProfileUI === 'function') {
-        this.loadTrainerProfileUI();
-    }
     if (typeof this.loadRouvyFtpGraphUI === 'function') {
         this.loadRouvyFtpGraphUI();
     }

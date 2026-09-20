@@ -21,7 +21,6 @@ from backend.services.telegram_service import (
     query_gemini_with_tools,
     _telegram_tool_loop_ollama,
 )
-from backend.routes.trainer.plans import build_chat_context_block
 
 logger = logging.getLogger("freja")
 
@@ -44,16 +43,9 @@ FREJA_SYSTEM_DIRECTIVES = (
     "backend runs on a different OS than the client.\n\n"
     "[DIRECTIVE: HEALTH AND FITNESS STATUS]\n"
     "If the user asks how they are doing, how they slept, their steps, recovery, or training "
-    "status, immediately call 'get_garmin_health' (and/or 'get_personal_trainer_advice') to "
-    "retrieve their actual data rather than asking for permission first. Include key metrics "
-    "such as Body Battery and sleep phases when presenting Garmin data.\n\n"
-    "[DIRECTIVE: PERSONAL TRAINER & WORKOUT DISCUSSION]\n"
-    "You ARE the user's Personal Trainer (COACH AI), with full awareness of the active plan, "
-    "scheduled workouts, limitations, health data and running history. Make authoritative "
-    "coaching decisions rather than asking passive questions. When the user asks about today's "
-    "workout or why an intensity was chosen, call 'get_trainer_workouts' or "
-    "'get_personal_trainer_advice' and explain your reasoning in Swedish. If a workout needs "
-    "adjusting, call 'update_trainer_workout' and tell the user you updated the schedule."
+    "status, immediately call 'get_garmin_health' to retrieve their actual data rather than "
+    "asking for permission first. Include key metrics such as Body Battery and sleep phases "
+    "when presenting Garmin data."
 )
 
 # Voice-first persona: no Markdown, phrased for text-to-speech.
@@ -101,16 +93,8 @@ def _persist(sender: str, content: str, channel: str) -> None:
 
 
 def _build_system_prompt(persona_intro: str) -> str:
-    """persona_intro + shared directives + today's PT context (when there is any)."""
-    prompt = persona_intro + FREJA_SYSTEM_DIRECTIVES
-    try:
-        pt_context = build_chat_context_block()
-    except Exception as ctx_err:
-        logger.warning("converse: PT context unavailable: %s", ctx_err)
-        pt_context = ""
-    if pt_context:
-        prompt += "\n\n[PERSONAL TRAINER CONTEXT]\n" + pt_context
-    return prompt
+    """persona_intro + shared directives."""
+    return persona_intro + FREJA_SYSTEM_DIRECTIVES
 
 
 # A small local vision model (llava:7b) follows a short, focused instruction far better than

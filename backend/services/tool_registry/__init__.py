@@ -30,7 +30,7 @@ translate tool output into Swedish before replying.
 from ._registry import registry, ToolRegistry, clean_schema, _params_from_pydantic, ToolSpec, Math_round
 
 from . import (
-    weather_search, health_data, calendar, trainer_tools, learning, system,
+    weather_search, health_data, calendar, learning, system,
     instagram, codex_aliases,
 )
 

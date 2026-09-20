@@ -84,58 +84,6 @@ class TestCleanSchema:
         assert clean_schema(5) == 5
 
 
-# ---------------------------------------------------------------------------
-# trainer._format_exercises_for_calendar — strength block rendering (Issue #34)
-# ---------------------------------------------------------------------------
-class TestFormatExercisesForCalendar:
-    def test_empty_and_none(self):
-        from backend.routes.trainer import _format_exercises_for_calendar
-        assert _format_exercises_for_calendar(None) == ""
-        assert _format_exercises_for_calendar([]) == ""
-        assert _format_exercises_for_calendar("not a list") == ""
-
-    def test_weight_and_rpe_rendering(self):
-        from backend.routes.trainer import _format_exercises_for_calendar
-        out = _format_exercises_for_calendar([
-            {"name": "Knäböj", "sets": 4, "reps": 6, "target_weight": 90, "rpe": 8},
-            {"name": "Armhävningar", "sets": 3, "reps": 15, "rpe": 7},  # bodyweight -> RPE
-        ])
-        assert "Knäböj: 4x6 @ 90 kg" in out
-        assert "Armhävningar: 3x15 @ RPE 7" in out
-
-    def test_skips_malformed_entries(self):
-        from backend.routes.trainer import _format_exercises_for_calendar
-        out = _format_exercises_for_calendar([
-            {"name": "", "sets": 3},          # no name -> skipped
-            "garbage",                          # not a dict -> skipped
-            {"name": "Marklyft", "sets": "x", "reps": None, "target_weight": "bad"},
-        ])
-        # Only the well-named row survives; bad numeric fields degrade to 0 without raising.
-        assert "Marklyft" in out
-        assert "Knäböj" not in out
-
-
-# ---------------------------------------------------------------------------
-# trainer.format_trends_summary — RHR/HRV prompt block
-# ---------------------------------------------------------------------------
-class TestFormatTrendsSummary:
-    def test_no_data(self):
-        from backend.routes.trainer import format_trends_summary
-        empty = {
-            "rhr_recent_avg": None, "rhr_baseline_avg": None, "rhr_change_pct": None,
-            "hrv_recent_avg": None, "hrv_baseline_avg": None, "hrv_change_pct": None,
-        }
-        assert "No sufficient trend data" in format_trends_summary(empty)
-
-    def test_partial_data_only_rhr(self):
-        from backend.routes.trainer import format_trends_summary
-        trends = {
-            "rhr_recent_avg": 55.0, "rhr_baseline_avg": 52.0, "rhr_change_pct": 5.77,
-            "hrv_recent_avg": None, "hrv_baseline_avg": None, "hrv_change_pct": None,
-        }
-        out = format_trends_summary(trends)
-        assert "Resting heart rate" in out
-        assert "HRV" not in out
 
 
 # ---------------------------------------------------------------------------
