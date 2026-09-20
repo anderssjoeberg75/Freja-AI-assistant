@@ -37,6 +37,15 @@ Status: `todo · in-progress · review · blocked · done` · Priority: `P1 · P
 - Files: `client/visualizer.js`, `client/assets/freja_holo_avatar.png`, `client/index.html`, `client/style.css`, `client/theme.js`
 - Spec: Anders requested replacing the reactor orb with the futuristic holographic particle-wave avatar matching the reference image. The avatar is rendered with 100% background transparency, seamless integration with no box/borders, soft organic speech pulsing in the orange voice core when Freja speaks, and rising neural particles streaming continuously all the way up to the system clock at the top of the HUD. All text ("ASSEMBLING... 99%") and artifact patches were eliminated. Harmonized the HUD theme (electric cyan hue 192 + warm amber accent `#ff9e00`) across logo, vocal badges, equalizer bars, and chat bubbles. Verified across browser subagent.
 
+### [T-094] Embodied AI Humanoid 3D Particle Engine (Reznikov Engineering / Apex Architecture)
+- Owner: antigravity
+- Status: done
+- Priority: P1
+- Created-by: anders
+- Files: `client/humanoid.js`, `client/js/three.min.js`, `client/index.html`, `client/style.css`, `client/visualizer.js`, `client/js/ui-events.js`
+- Spec: Anders requested reading and applying the Reznikov Engineering Apex Humanoid architecture (`https://reznikov-engineering.com/apex/humanoid`) to Freja. Implemented: (1) Three.js WebGL 3D particle point cloud sampled from Freja's holographic avatar (51,710 particles) with local offline vendoring; (2) Spherical cranial 3D depth field with smooth head rotation tracking following cursor/camera, shadow falloff on far side, and luminous electric cyan/amber profile silhouette rim lighting; (3) Face Bloom mood transitions expanding outward in a circular wavefront over ~1s between Idle, Listening, Thinking, and Speaking without image swaps; (4) "The Birth" particle assembly stream raining onto the figure with shockwave finale, Replay and Skip controls; (5) Subtle organic chest breathing (0.2 Hz harmonic pulse anchored low); (6) Dedicated full-screen Humanoid Mode accessible via header button (`#btn-humanoid-mode`), with state preview bar, live voice & text interaction, FX level toggle (High/Eco/Off), camera tracking toggle, and collapsible Technical Diagnostics panel (live FPS, particle mesh count, head angles, audio level); (7) Harmonized state synchronization between embedded HUD visualizer and full-screen humanoid. Verified in browser subagent on port 5000.
+
+
 
 
 ### [T-045] Fix: BigInteger primary keys silently break SQLite autoincrement

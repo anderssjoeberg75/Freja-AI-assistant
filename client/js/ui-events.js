@@ -1223,8 +1223,165 @@ FrejaUIController.prototype.bindEvents = function () {
         });
     }
 
-    // The PT panel's own chat box was removed - its wiring lived here. Training questions
-    // go to the main chat, which now has the live program in its system prompt.
+    // =========================================================================
+    // HUMANOID AVATAR MODE CONTROLS (REZNIKOV / APEX ARCHITECTURE)
+    // =========================================================================
+    const btnHumanoidMode = document.getElementById('btn-humanoid-mode');
+    const humanoidOverlay = document.getElementById('humanoid-overlay');
+    const btnHumanoidExit = document.getElementById('btn-humanoid-exit');
+    const btnHumanoidReplay = document.getElementById('btn-humanoid-replay');
+    const btnHumanoidSkip = document.getElementById('btn-humanoid-skip');
+    const btnHumanoidCamTrack = document.getElementById('btn-humanoid-cam-track');
+    const lblHumanoidCam = document.getElementById('lbl-humanoid-cam');
+    const btnHumanoidFx = document.getElementById('btn-humanoid-fx');
+    const lblHumanoidFx = document.getElementById('lbl-humanoid-fx');
+    const btnHumanoidTechToggle = document.getElementById('btn-humanoid-tech-toggle');
+    const btnCloseTechPanel = document.getElementById('btn-close-tech-panel');
+    const humanoidTechPanel = document.getElementById('humanoid-tech-panel');
+    const moodButtons = document.querySelectorAll('.btn-mood-preview');
+    const btnHumanoidMic = document.getElementById('btn-humanoid-mic');
+    const humanoidTextInput = document.getElementById('humanoid-text-input');
+    const btnHumanoidSend = document.getElementById('btn-humanoid-send');
+
+    const ensureHumanoidEngine = () => {
+        if (!window.humanoidEngine && typeof FrejaHumanoidEngine !== 'undefined') {
+            window.humanoidEngine = new FrejaHumanoidEngine('humanoid-canvas-container');
+        }
+    };
+
+    if (btnHumanoidMode && humanoidOverlay) {
+        btnHumanoidMode.addEventListener('click', () => {
+            if (window.soundSynth) soundSynth.playClick();
+            humanoidOverlay.classList.remove('hidden');
+            ensureHumanoidEngine();
+            if (window.humanoidEngine) {
+                window.humanoidEngine.onWindowResize();
+            }
+            self.writeLog("ENGAGING EMBODIED HUMANOID MODE (APEX PROTOCOL)", "sys");
+        });
+    }
+
+    if (btnHumanoidExit && humanoidOverlay) {
+        btnHumanoidExit.addEventListener('click', () => {
+            if (window.soundSynth) soundSynth.playClick();
+            humanoidOverlay.classList.add('hidden');
+            self.writeLog("RETURNING TO MAIN HUD", "sys");
+        });
+    }
+
+    if (btnHumanoidReplay) {
+        btnHumanoidReplay.addEventListener('click', () => {
+            if (window.soundSynth) soundSynth.playClick();
+            ensureHumanoidEngine();
+            if (window.humanoidEngine) window.humanoidEngine.replayAssembly();
+        });
+    }
+
+    if (btnHumanoidSkip) {
+        btnHumanoidSkip.addEventListener('click', () => {
+            if (window.soundSynth) soundSynth.playClick();
+            ensureHumanoidEngine();
+            if (window.humanoidEngine) window.humanoidEngine.skipAssembly();
+        });
+    }
+
+    // Camera Tracking Toggle
+    if (btnHumanoidCamTrack && lblHumanoidCam) {
+        let camActive = false;
+        btnHumanoidCamTrack.addEventListener('click', async () => {
+            if (window.soundSynth) soundSynth.playClick();
+            camActive = !camActive;
+            lblHumanoidCam.textContent = camActive ? "ON" : "OFF";
+            btnHumanoidCamTrack.classList.toggle('active', camActive);
+            ensureHumanoidEngine();
+            if (window.humanoidEngine) {
+                window.humanoidEngine.setTrackingMode(camActive ? 'camera' : 'mouse');
+            }
+            if (camActive && window.FrejaCamera) {
+                if (!window.FrejaCamera.cameraStream) {
+                    window.FrejaCamera.loadCameraDevices();
+                }
+            }
+        });
+    }
+
+    // FX Cycle: High -> Eco -> Off -> High
+    if (btnHumanoidFx && lblHumanoidFx) {
+        const modes = ['high', 'eco', 'off'];
+        let curIdx = 0;
+        btnHumanoidFx.addEventListener('click', () => {
+            if (window.soundSynth) soundSynth.playClick();
+            curIdx = (curIdx + 1) % modes.length;
+            const newMode = modes[curIdx];
+            lblHumanoidFx.textContent = newMode.toUpperCase();
+            ensureHumanoidEngine();
+            if (window.humanoidEngine) window.humanoidEngine.setFxMode(newMode);
+        });
+    }
+
+    // Technical Diagnostics Panel Toggle
+    if (btnHumanoidTechToggle && humanoidTechPanel) {
+        btnHumanoidTechToggle.addEventListener('click', () => {
+            if (window.soundSynth) soundSynth.playClick();
+            humanoidTechPanel.classList.toggle('collapsed');
+        });
+    }
+    if (btnCloseTechPanel && humanoidTechPanel) {
+        btnCloseTechPanel.addEventListener('click', () => {
+            if (window.soundSynth) soundSynth.playClick();
+            humanoidTechPanel.classList.add('collapsed');
+        });
+    }
+
+    // Mood preview buttons (Idle, Listening, Thinking, Speaking)
+    moodButtons.forEach(btn => {
+        btn.addEventListener('click', () => {
+            if (window.soundSynth) soundSynth.playClick();
+            const mood = btn.dataset.mood;
+            moodButtons.forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+            ensureHumanoidEngine();
+            if (window.humanoidEngine) window.humanoidEngine.setMood(mood);
+            if (window.visualizer) {
+                const reverseMap = {
+                    'IDLE': 'SLEEPING',
+                    'LISTENING': 'LISTENING',
+                    'THINKING': 'PROCESSING',
+                    'SPEAKING': 'SPEAKING'
+                };
+                window.visualizer.state = reverseMap[mood] || 'SLEEPING';
+            }
+        });
+    });
+
+    // Voice microphone in Humanoid mode
+    if (btnHumanoidMic) {
+        btnHumanoidMic.addEventListener('click', () => {
+            const mainMic = document.getElementById('btn-mic');
+            if (mainMic) mainMic.click();
+            btnHumanoidMic.classList.toggle('active', self.speech && self.speech.isListening);
+        });
+    }
+
+    // Text query in Humanoid mode
+    const handleHumanoidSend = () => {
+        if (!humanoidTextInput) return;
+        const text = humanoidTextInput.value.trim();
+        if (!text) return;
+        humanoidTextInput.value = '';
+        if (window.soundSynth) soundSynth.playClick();
+        self.appendChatMessage("user", text, true);
+        self.processUserQuery(text);
+    };
+
+    if (btnHumanoidSend) {
+        btnHumanoidSend.addEventListener('click', handleHumanoidSend);
+    }
+    if (humanoidTextInput) {
+        humanoidTextInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') handleHumanoidSend();
+        });
+    }
 };
 
 FrejaUIController.prototype.pollClientRestart = function() {

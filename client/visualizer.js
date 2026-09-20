@@ -16,7 +16,7 @@ class ArcReactorVisualizer {
         this.ctx = this.canvas.getContext('2d');
         
         // Visualizer States: 'SLEEPING', 'LISTENING', 'PROCESSING', 'SPEAKING'
-        this.state = 'SLEEPING';
+        this._state = 'SLEEPING';
         this.glowHue = 192; // Holographic Cyan
         this.time = 0;
         
@@ -40,6 +40,23 @@ class ArcReactorVisualizer {
         this.initParticles();
         
         this.bindEvents();
+    }
+
+    get state() {
+        return this._state;
+    }
+
+    set state(val) {
+        this._state = val;
+        if (typeof window !== 'undefined' && window.humanoidEngine) {
+            const moodMap = {
+                'SLEEPING': 'IDLE',
+                'LISTENING': 'LISTENING',
+                'PROCESSING': 'THINKING',
+                'SPEAKING': 'SPEAKING'
+            };
+            window.humanoidEngine.setMood(moodMap[val] || 'IDLE');
+        }
     }
 
     setThemeHue(hue) {
