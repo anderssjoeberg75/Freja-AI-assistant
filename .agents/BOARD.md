@@ -35,7 +35,7 @@ Status: `todo · in-progress · review · blocked · done` · Priority: `P1 · P
 - Priority: P1
 - Created-by: anders
 - Files: `client/visualizer.js`, `client/assets/freja_holo_avatar.png`, `client/index.html`, `client/style.css`, `client/theme.js`
-- Spec: Anders requested replacing the reactor orb with the futuristic holographic particle-wave avatar matching the reference image. The avatar is rendered with 100% background transparency, seamless integration with no box/borders, soft organic speech pulsing in the orange voice core when Freja speaks, and rising neural particles streaming high above the head into the open interface space. All text ("ASSEMBLING... 99%") and artifact patches were eliminated. Harmonized the HUD theme (electric cyan hue 192 + warm amber accent `#ff9e00`) across logo, vocal badges, equalizer bars, and chat bubbles. Verified across browser subagent.
+- Spec: Anders requested replacing the reactor orb with the futuristic holographic particle-wave avatar matching the reference image. The avatar is rendered with 100% background transparency, seamless integration with no box/borders, soft organic speech pulsing in the orange voice core when Freja speaks, and rising neural particles streaming continuously all the way up to the system clock at the top of the HUD. All text ("ASSEMBLING... 99%") and artifact patches were eliminated. Harmonized the HUD theme (electric cyan hue 192 + warm amber accent `#ff9e00`) across logo, vocal badges, equalizer bars, and chat bubbles. Verified across browser subagent.
 
 
 

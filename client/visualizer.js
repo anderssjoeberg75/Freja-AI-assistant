@@ -1,8 +1,8 @@
 /**
- * F.R.E.J.A. - Holographic Neural Avatar Visualizer (Transparent & Floating Ether)
+ * F.R.E.J.A. - Holographic Neural Avatar Visualizer
  * 
  * Renders the transparent holographic avatar with floating neural particles that
- * rise high up into the open interface space, and a soft, organic pulsating
+ * stream all the way up to the system clock, and a soft, organic pulsating
  * orange/amber voice core reacting dynamically to speech.
  */
 
@@ -34,9 +34,9 @@ class ArcReactorVisualizer {
         };
         this.img.src = 'assets/freja_holo_avatar.png?v=5';
 
-        // Floating ambient particles system (extended upward flow)
+        // Floating ambient particles system (streaming up to the clock)
         this.particles = [];
-        this.maxParticles = 130;
+        this.maxParticles = 180;
         this.initParticles();
         
         this.bindEvents();
@@ -78,52 +78,58 @@ class ArcReactorVisualizer {
     createParticle(randomY = false) {
         const isSpeaking = this.state === 'SPEAKING';
         const w = this.canvas ? this.canvas.width : 480;
-        const h = this.canvas ? this.canvas.height : 520;
-        const avatarY = 60;
+        const h = this.canvas ? this.canvas.height : 820;
+        
+        // Avatar coordinate offsets (avatar sits in lower portion of the tall canvas)
         const avatarSize = w;
+        const avatarY = h - 520 + 60; // 360
         const cx = w * 0.495;
-        const cyCore = avatarY + avatarSize * 0.425;
-        const headTopY = avatarY + avatarSize * 0.12;
+        const cyCore = avatarY + avatarSize * 0.425; // ~564
+        const headTopY = avatarY + avatarSize * 0.12; // ~418
 
-        // Particle types:
-        // 0 = Crown rising particles (spawning at top of head, rising far up)
-        // 1 = Voice core orange sparks (spawning from mouth, rising up)
-        // 2 = Ambient ether particles (drifting around silhouette)
         const rand = Math.random();
         let isOrange = false;
         let x, y, vy, vx;
+        let maxLife;
 
-        if (rand < 0.50) {
-            // Crown rising particles (rise far up into the space above Freja's head)
-            x = cx + (Math.random() - 0.5) * (avatarSize * 0.28);
-            y = randomY ? Math.random() * headTopY : headTopY + (Math.random() - 0.3) * 35;
-            vy = -0.7 - Math.random() * 1.5; // Upward stream
-            vx = (Math.random() - 0.5) * 0.5;
-            isOrange = Math.random() < 0.15;
-        } else if (rand < 0.75) {
-            // Voice core particles (spawning around mouth)
-            x = cx + (Math.random() - 0.5) * (avatarSize * 0.2);
-            y = randomY ? cyCore - Math.random() * 120 : cyCore + (Math.random() - 0.5) * 40;
-            vy = -0.5 - Math.random() * 1.2;
+        if (rand < 0.65) {
+            // Rising particles streaming all the way up to the clock
+            x = cx + (Math.random() - 0.5) * (avatarSize * 0.3);
+            if (randomY) {
+                // Distribute evenly all the way from head to top of canvas (near clock)
+                y = 15 + Math.random() * (headTopY - 15);
+            } else {
+                // Spawn on top of cranium
+                y = headTopY + (Math.random() - 0.4) * 35;
+            }
+            vy = -1.2 - Math.random() * 1.8; // Strong, smooth upward ascent
+            vx = (Math.random() - 0.5) * 0.6;
+            isOrange = Math.random() < (isSpeaking ? 0.35 : 0.18);
+            maxLife = 200 + Math.random() * 160;
+        } else if (rand < 0.85) {
+            // Voice core sparks from mouth
+            x = cx + (Math.random() - 0.5) * (avatarSize * 0.22);
+            y = randomY ? (cyCore - Math.random() * 220) : (cyCore + (Math.random() - 0.5) * 40);
+            vy = -0.9 - Math.random() * 1.4;
             vx = (Math.random() - 0.5) * 0.6;
             isOrange = true;
+            maxLife = 220 + Math.random() * 140;
         } else {
-            // Shoulder and ambient ether particles
-            x = cx + (Math.random() - 0.5) * (avatarSize * 0.75);
-            y = randomY ? Math.random() * h : avatarY + avatarSize * 0.6 + Math.random() * (avatarSize * 0.35);
-            vy = -0.3 - Math.random() * 0.8;
+            // Ambient ether particles along shoulders
+            x = cx + (Math.random() - 0.5) * (avatarSize * 0.8);
+            y = randomY ? (avatarY + Math.random() * 300) : (avatarY + avatarSize * 0.6 + Math.random() * (avatarSize * 0.35));
+            vy = -0.4 - Math.random() * 0.9;
             vx = (Math.random() - 0.5) * 0.6;
             isOrange = Math.random() < 0.2;
+            maxLife = 180 + Math.random() * 120;
         }
-
-        const maxLife = 140 + Math.random() * 140; // Long lifetime so particles rise all the way to the top
 
         return {
             x,
             y,
             vx,
             vy,
-            size: Math.random() * 2.2 + 0.7,
+            size: Math.random() * 2.2 + 0.8,
             alpha: Math.random() * 0.7 + 0.3,
             maxLife,
             life: randomY ? Math.random() * maxLife : 0,
@@ -184,14 +190,21 @@ class ArcReactorVisualizer {
         // Smooth energy damping
         this.speechEnergy += (this.targetSpeechEnergy - this.speechEnergy) * 0.1;
 
-        // Update particles (allow them to travel continuously upwards past y = 0)
+        const w = this.canvas ? this.canvas.width : 480;
+        const cx = w * 0.495;
+
+        // Update particles (allow them to travel continuously upwards right up to the clock at y <= 5)
         for (let i = 0; i < this.particles.length; i++) {
             const p = this.particles[i];
-            p.x += p.vx + Math.sin(this.time * 1.5 + p.life * 0.05) * 0.25;
+            
+            // Gentle organic swaying that slightly converges towards center as it reaches the clock
+            const centerPull = (p.y < 120) ? ((cx - p.x) * 0.012) : 0;
+            p.x += p.vx + Math.sin(this.time * 1.8 + p.life * 0.04) * 0.3 + centerPull;
             p.y += p.vy;
             p.life++;
-            // Only recycle when they fade out or rise well above canvas
-            if (p.life > p.maxLife || p.y < -30 || p.x < 5 || p.x > this.canvas.width - 5) {
+
+            // Only recycle when they reach the clock (y <= 5) or life expires
+            if (p.life > p.maxLife || p.y < 5 || p.x < 10 || p.x > w - 10) {
                 this.particles[i] = this.createParticle(false);
             }
         }
@@ -207,7 +220,7 @@ class ArcReactorVisualizer {
         ctx.clearRect(0, 0, w, h);
 
         const avatarX = 0;
-        const avatarY = 60;
+        const avatarY = h - 520 + 60; // 360
         const avatarSize = w;
 
         // 1. DRAW TRANSPARENT BASE ARTWORK
@@ -321,17 +334,21 @@ class ArcReactorVisualizer {
         ctx.arc(cx, chestNexusY, 20 * nexusScale, 0, Math.PI * 2);
         ctx.fill();
 
-        // 5. EXTENDED FLOATING & RISING PARTICLES (CONTINUING FAR UPWARD)
+        // 5. EXTENDED FLOATING & RISING PARTICLES STREAMING UP TO THE CLOCK
         for (let i = 0; i < this.particles.length; i++) {
             const p = this.particles[i];
-            const fade = Math.sin((p.life / p.maxLife) * Math.PI);
-            const a = p.alpha * fade;
+            
+            // Fade based on lifetime, and also smoothly fade as it reaches the clock (y < 40)
+            const lifeFade = Math.sin((p.life / p.maxLife) * Math.PI);
+            const heightFade = p.y < 50 ? Math.max(0.1, p.y / 50) : 1.0;
+            const a = p.alpha * lifeFade * heightFade;
+            
             if (p.isOrange) {
-                ctx.fillStyle = `rgba(255, 175, 35, ${a * (isSpeaking ? 0.85 : 0.5)})`;
+                ctx.fillStyle = `rgba(255, 175, 35, ${a * (isSpeaking ? 0.85 : 0.55)})`;
                 ctx.shadowColor = '#e87109';
                 ctx.shadowBlur = 6;
             } else {
-                ctx.fillStyle = `rgba(0, 230, 255, ${a * 0.7})`;
+                ctx.fillStyle = `rgba(0, 230, 255, ${a * 0.75})`;
                 ctx.shadowColor = '#00f0ff';
                 ctx.shadowBlur = 5;
             }
