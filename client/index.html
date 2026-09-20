@@ -64,9 +64,6 @@
                 <button id="btn-settings" class="hud-btn-icon" title="Settings">
                     <i class="fa-solid fa-sliders"></i>
                 </button>
-                <button id="btn-humanoid-mode" class="hud-btn-icon" title="Embodied Humanoid Avatar (Reznikov Engineering / Apex)">
-                    <i class="fa-solid fa-person-rays"></i>
-                </button>
 
                 <div class="voice-badge">
                     <span class="badge-label">V.O.C.A.L.</span>
@@ -181,9 +178,12 @@
 
             <!-- CENTER PANEL: ARC REACTOR CORE & CONTROLS -->
             <section class="center-panel">
-                <!-- 3D Humanoid Avatar Core (Reznikov Engineering / Apex) -->
-                <div class="arc-container" id="arc-container" title="F.R.E.J.A. Neural Humanoid Core">
-                    <div id="humanoid-webgl-mount" class="humanoid-webgl-mount"></div>
+                <!-- Arc Reactor Visualizer -->
+                <div class="arc-container">
+                    <canvas id="arc-canvas" width="400" height="400"></canvas>
+                    <div class="arc-core-inner">
+                        <i class="fa-solid fa-brain glow-brain"></i>
+                    </div>
                 </div>
 
                 <div class="voice-trigger-container">
@@ -696,114 +696,20 @@
     </div>
 
 
-    <!-- FULL-SCREEN HUMANOID AVATAR OVERLAY (REZNIKOV ENGINEERING / APEX) -->
-    <div id="humanoid-overlay" class="humanoid-overlay hidden" aria-label="Freja Humanoid Avatar Mode">
-        <!-- 3D WebGL Canvas Container -->
-        <div id="humanoid-canvas-container" class="humanoid-canvas-container"></div>
-
-        <!-- Top Bar HUD Controls -->
-        <header class="humanoid-top-bar">
-            <div class="humanoid-title-group">
-                <span class="humanoid-badge">APEX PROTOCOL // EMVAR-01</span>
-                <h1 class="humanoid-title">F.R.E.J.A. <span class="accent-text">HUMANOID</span></h1>
-            </div>
-            
-            <div class="humanoid-top-actions">
-                <button id="btn-humanoid-replay" class="humanoid-action-btn" title="Replay Assembly Stream ('The Birth')">
-                    <i class="fa-solid fa-rotate-right"></i> REPLAY
-                </button>
-                <button id="btn-humanoid-skip" class="humanoid-action-btn" title="Skip Assembly Animation">
-                    <i class="fa-solid fa-forward-step"></i> SKIP
-                </button>
-                <button id="btn-humanoid-cam-track" class="humanoid-action-btn" title="Toggle Camera Tracking">
-                    <i class="fa-solid fa-video"></i> CAM: <span id="lbl-humanoid-cam">OFF</span>
-                </button>
-                <button id="btn-humanoid-fx" class="humanoid-action-btn" title="Cycle FX Fidelity">
-                    <i class="fa-solid fa-wand-magic-sparkles"></i> FX: <span id="lbl-humanoid-fx">HIGH</span>
-                </button>
-                <button id="btn-humanoid-tech-toggle" class="humanoid-action-btn" title="Toggle Technical Details Panel">
-                    <i class="fa-solid fa-terminal"></i> DIAGNOSTICS
-                </button>
-                <button id="btn-humanoid-exit" class="humanoid-exit-btn" title="Return to Main HUD">
-                    <i class="fa-solid fa-xmark"></i> EXIT TO HUD
-                </button>
-            </div>
-        </header>
-
-        <!-- Collapsible Technical Details Panel (Collapsed by default per guide) -->
-        <aside id="humanoid-tech-panel" class="humanoid-tech-panel collapsed">
-            <div class="tech-panel-header">
-                <span>TECHNICAL DIAGNOSTICS & TUNING</span>
-                <button id="btn-close-tech-panel" class="tech-close-btn" title="Collapse Panel"><i class="fa-solid fa-chevron-right"></i></button>
-            </div>
-            <div class="tech-panel-body">
-                <div class="tech-stat-row">
-                    <span class="tech-stat-label">RENDER FIDELITY:</span>
-                    <span class="tech-stat-value" id="humanoid-stat-fps">60 FPS</span>
-                </div>
-                <div class="tech-stat-row">
-                    <span class="tech-stat-label">PARTICLE MESH:</span>
-                    <span class="tech-stat-value" id="humanoid-stat-particles">-- pts</span>
-                </div>
-                <div class="tech-stat-row">
-                    <span class="tech-stat-label">HEAD ROTATION:</span>
-                    <span class="tech-stat-value" id="humanoid-stat-angles">X: 0°, Y: 0°</span>
-                </div>
-                <div class="tech-stat-row">
-                    <span class="tech-stat-label">AUDIO LEVEL:</span>
-                    <span class="tech-stat-value" id="humanoid-stat-amp">0%</span>
-                </div>
-                <div class="tech-stat-row">
-                    <span class="tech-stat-label">COLOR ENGINE:</span>
-                    <span class="tech-stat-value">sRGB Additive Bloom</span>
-                </div>
-                <div class="tech-stat-row">
-                    <span class="tech-stat-label">BREATH SYSTEM:</span>
-                    <span class="tech-stat-value">Harmonic Pulse (0.2 Hz)</span>
-                </div>
-            </div>
-        </aside>
-
-        <!-- Bottom Floating Strip: Mood Previews & Live Voice Input -->
-        <footer class="humanoid-bottom-bar">
-            <div class="humanoid-mood-strip">
-                <span class="mood-strip-label">STATE BLOOM PREVIEW:</span>
-                <button class="btn-mood-preview" data-mood="IDLE"><i class="fa-solid fa-moon"></i> IDLE</button>
-                <button class="btn-mood-preview" data-mood="LISTENING"><i class="fa-solid fa-microphone-lines"></i> LISTENING</button>
-                <button class="btn-mood-preview" data-mood="THINKING"><i class="fa-solid fa-brain"></i> THINKING</button>
-                <button class="btn-mood-preview" data-mood="SPEAKING"><i class="fa-solid fa-volume-high"></i> SPEAKING</button>
-            </div>
-
-            <!-- Live Quick-Talk inside Humanoid view -->
-            <div class="humanoid-input-strip">
-                <button id="btn-humanoid-mic" class="humanoid-mic-btn" title="Speak to Freja">
-                    <i class="fa-solid fa-microphone"></i>
-                </button>
-                <input type="text" id="humanoid-text-input" placeholder="Communicate with FREJA in Humanoid mode..." class="humanoid-text-input">
-                <button id="btn-humanoid-send" class="humanoid-send-btn" title="Send text command">
-                    <i class="fa-solid fa-paper-plane"></i>
-                </button>
-            </div>
-        </footer>
-    </div>
-
-    <script src="js/three.min.js"></script>
-    <script src="sound.js?v=39"></script>
-    <script src="visualizer.js?v=45"></script>
-    <script src="humanoid.js?v=1"></script>
-    <script src="speech.js?v=39"></script>
-    <script src="memory.js?v=39"></script>
-    <script src="gemini.js?v=39"></script>
-    <script src="theme.js?v=39"></script>
-    <script src="markdown.js?v=39"></script>
-    <script src="diagnostics.js?v=39"></script>
-    <script src="camera.js?v=39"></script>
-    <script src="js/event-bus.js?v=39"></script>
-    <script src="app.js?v=39"></script>
-    <script src="js/ui-init.js?v=39"></script>
-    <script src="js/ui-events.js?v=39"></script>
-    <script src="js/ui-tools.js?v=39"></script>
-    <script src="js/ui-dashboards.js?v=39"></script>
+    <script src="sound.js?v=38"></script>
+    <script src="visualizer.js?v=38"></script>
+    <script src="speech.js?v=38"></script>
+    <script src="memory.js?v=38"></script>
+    <script src="gemini.js?v=38"></script>
+    <script src="theme.js?v=38"></script>
+    <script src="markdown.js?v=38"></script>
+    <script src="diagnostics.js?v=38"></script>
+    <script src="camera.js?v=38"></script>
+    <script src="js/event-bus.js?v=38"></script>
+    <script src="app.js?v=38"></script>
+    <script src="js/ui-init.js?v=38"></script>
+    <script src="js/ui-events.js?v=38"></script>
+    <script src="js/ui-tools.js?v=38"></script>
+    <script src="js/ui-dashboards.js?v=38"></script>
 </body>
 </html>
-

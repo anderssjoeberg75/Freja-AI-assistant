@@ -43,6 +43,6 @@ window.FrejaTheme = {
         if (document.body.classList.contains('theme-amber')) return 38;
         if (document.body.classList.contains('theme-crimson')) return 355;
         if (document.body.classList.contains('theme-emerald')) return 145;
-        return 192; // Default Neural Cyan matching avatar
+        return 185; // Default Cyan
     }
 };

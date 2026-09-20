@@ -37,13 +37,14 @@ Status: `todo · in-progress · review · blocked · done` · Priority: `P1 · P
 - Files: `client/visualizer.js`, `client/assets/freja_holo_avatar.png`, `client/index.html`, `client/style.css`, `client/theme.js`
 - Spec: Anders requested replacing the reactor orb with the futuristic holographic particle-wave avatar matching the reference image. The avatar is rendered with 100% background transparency, seamless integration with no box/borders, soft organic speech pulsing in the orange voice core when Freja speaks, and rising neural particles streaming continuously all the way up to the system clock at the top of the HUD. All text ("ASSEMBLING... 99%") and artifact patches were eliminated. Harmonized the HUD theme (electric cyan hue 192 + warm amber accent `#ff9e00`) across logo, vocal badges, equalizer bars, and chat bubbles. Verified across browser subagent.
 
-### [T-094] Embodied AI Humanoid 3D Particle Engine (Reznikov Engineering / Apex Architecture)
+### [T-095] Restore original Arc Reactor Core Orb visualizer
 - Owner: antigravity
 - Status: done
 - Priority: P1
 - Created-by: anders
-- Files: `client/humanoid.js`, `client/js/three.min.js`, `client/index.html`, `client/style.css`, `client/visualizer.js`, `client/js/ui-events.js`
-- Spec: Anders requested reading and applying the Reznikov Engineering Apex Humanoid architecture (`https://reznikov-engineering.com/apex/humanoid`) to Freja, and explicitly requested that the 3D humanoid directly replaces the 2D avatar in the center HUD. Implemented: (1) Mounted `FrejaHumanoidEngine` directly in the HUD center panel (`#humanoid-webgl-mount` in `.arc-container`), completely replacing the old 2D avatar canvas; (2) Three.js WebGL 3D particle point cloud sampled from Freja's holographic avatar with local offline vendoring (`three.min.js`); (3) Spherical cranial 3D depth field with real-time head rotation tracking following cursor/camera, shadow falloff on far side, and luminous electric cyan/amber profile silhouette rim lighting; (4) Face Bloom mood transitions expanding outward in a circular wavefront over ~1s between Idle, Listening, Thinking, and Speaking without image swaps; (5) "The Birth" particle assembly stream raining onto the figure with shockwave finale, Replay and Skip controls; (6) Subtle organic chest breathing (0.2 Hz harmonic pulse anchored low); (7) Rising neural particles streaming up to the system clock; (8) Full-screen toggle (`#btn-humanoid-mode` / `#arc-container`) with seamless WebGL canvas container migration and full diagnostic HUD. Verified in browser subagent on port 5000.
+- Files: `client/visualizer.js`, `client/index.html`, `client/style.css`, `client/theme.js`, `client/js/ui-events.js`, `client/humanoid.js` (deleted), `client/js/three.min.js` (deleted)
+- Spec: Anders requested restoring Freja back to the original Arc Reactor Core Orb. Restored `ArcReactorVisualizer` with rotating mechanical arc segments, ticker rings, glowing brain core, radial equalizer spectrum bars, and HUD events. Removed the experimental humanoid engine and vendored three.js. Full pytest suite passing (308 passed, 3 skipped, 0 failed). Verified restored orb running in browser subagent on port 5000.
+
 
 
 
