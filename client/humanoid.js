@@ -237,10 +237,23 @@ class FrejaHumanoidEngine {
         for (let py = 0; py < targetHeight; py += step) {
             for (let px = 0; px < targetWidth; px += step) {
                 const idx = (py * targetWidth + px) * 4;
-                const r = Math.min(1.0, (data[idx] / 255) * 1.35);
-                const g = Math.min(1.0, (data[idx + 1] / 255) * 1.35);
-                const b = Math.min(1.0, (data[idx + 2] / 255) * 1.35);
+                const rNorm = data[idx] / 255;
+                const gNorm = data[idx + 1] / 255;
+                const bNorm = data[idx + 2] / 255;
                 const a = data[idx + 3] / 255;
+
+                // Luminous gamma & brightness boost (lifts dark & mid tones dramatically)
+                let r = Math.min(1.0, Math.pow(rNorm, 0.55) * 1.55);
+                let g = Math.min(1.0, Math.pow(gNorm, 0.55) * 1.55);
+                let b = Math.min(1.0, Math.pow(bNorm, 0.55) * 1.55);
+
+                // Add a bright, luminous floor so the humanoid is clear, vivid, and light
+                const maxVal = Math.max(r, g, b);
+                if (maxVal > 0.03) {
+                    r = Math.min(1.0, r + 0.12);
+                    g = Math.min(1.0, g + 0.18);
+                    b = Math.min(1.0, b + 0.24);
+                }
 
                 // Only keep non-transparent avatar pixels
                 if (a > 0.08 && (r > 0.03 || g > 0.03 || b > 0.03)) {
@@ -307,7 +320,7 @@ class FrejaHumanoidEngine {
         const particleTexture = this.createParticleTexture();
 
         this.particlesMaterial = new THREE.PointsMaterial({
-            size: this.fxMode === 'eco' ? 6.2 : 4.4,
+            size: this.fxMode === 'eco' ? 7.2 : 5.2,
             map: particleTexture,
             transparent: true,
             opacity: 1.0,
@@ -322,14 +335,17 @@ class FrejaHumanoidEngine {
         // Rising neural particles streaming up towards clock
         this.initRisingParticles();
 
-        // Add soft ambient point lights for living atmosphere
-        const cyanLight = new THREE.PointLight(0x00e5ff, 1.4, 1200);
+        // Bright ambient and point lights for a luminous humanoid
+        const cyanLight = new THREE.PointLight(0x00e5ff, 2.2, 1400);
         cyanLight.position.set(0, 100, 300);
         this.scene.add(cyanLight);
 
-        const amberLight = new THREE.PointLight(0xff9e00, 1.0, 900);
+        const amberLight = new THREE.PointLight(0xffb020, 1.8, 1100);
         amberLight.position.set(0, -50, 200);
         this.scene.add(amberLight);
+
+        const fillLight = new THREE.AmbientLight(0x255075, 1.5);
+        this.scene.add(fillLight);
     }
 
     initRisingParticles() {
@@ -412,8 +428,8 @@ class FrejaHumanoidEngine {
 
         const grad = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
         grad.addColorStop(0, 'rgba(255, 255, 255, 1)');
-        grad.addColorStop(0.3, 'rgba(255, 255, 255, 0.95)');
-        grad.addColorStop(0.65, 'rgba(255, 255, 255, 0.45)');
+        grad.addColorStop(0.35, 'rgba(255, 255, 255, 0.98)');
+        grad.addColorStop(0.7, 'rgba(255, 255, 255, 0.55)');
         grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
 
         ctx.fillStyle = grad;
@@ -730,14 +746,14 @@ class FrejaHumanoidEngine {
                 // Normal angle estimation
                 const normalZ = pz / 110.0;
                 if (normalZ < 0.3) {
-                    // Darken far-facing side into clean shadow
-                    const shadow = Math.max(0.2, normalZ / 0.3);
+                    // Gentle shadow, keeps colors luminous and bright
+                    const shadow = Math.max(0.65, normalZ / 0.3);
                     finalR *= shadow;
                     finalG *= shadow;
                     finalB *= shadow;
                 } else if (normalZ < 0.65) {
                     // Brighten silhouette rim into luminous cyan/gold profile line
-                    const rim = (1.0 - normalZ / 0.65) * 0.45;
+                    const rim = (1.0 - normalZ / 0.65) * 0.6;
                     finalR = Math.min(1.0, finalR + rim * 0.8);
                     finalG = Math.min(1.0, finalG + rim * 0.9);
                     finalB = Math.min(1.0, finalB + rim * 1.0);
