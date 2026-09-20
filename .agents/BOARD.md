@@ -29,6 +29,15 @@ Status: `todo · in-progress · review · blocked · done` · Priority: `P1 · P
 - Files: `backend/routes/garmin.py` (deleted), `backend/routes/strava.py` (deleted), `backend/routes/withings.py` (deleted), `backend/routes/fitbit.py` (deleted), `backend/routes/rouvy.py` (deleted), `backend/services/garmin_exercises.py` (deleted), `backend/services/garmin_workout.py` (deleted), `backend/services/strava_service.py` (deleted), `backend/services/rouvy_client/*` (deleted), `backend/services/tool_registry/health_data.py` (deleted), `tests/test_garmin_routes.py` (deleted), `tests/test_strava_routes.py` (deleted), `tests/test_withings_routes.py` (deleted), `tests/test_fitbit_routes.py` (deleted), `tests/test_rouvy_routes.py` (deleted), `backend/models.py`, `backend/database.py`, `backend/services/tool_registry/__init__.py`, `backend/middleware/auth.py`, `backend/services/sync_status.py`, `backend/services/system_context.py`, `backend/services/telegram_service.py`, `client/gemini.js`, `client/index.html`, `client/js/ui-dashboards.js`, `client/js/ui-events.js`, `client/js/ui-init.js`, `client/js/ui-tools.js`, `client/style.css`, `client/app.js`, `server.py`, `tests/**`
 - Spec: Anders requested complete removal of all fitness and health integrations (Garmin, Strava, Withings, Fitbit, Rouvy) from Freja, as all health and workout telemetry is now exclusively tracked in `healthchat`. Removed all 5 backend route modules, services, sync tasks, tool registry entries, prompt directives, DB models, client modals, client header icons, dashboard renderers, and event listeners. Preserved core assistant features (Google Calendar, Codex, Learning, Telegram, Instagram, Weather, Search, Memory, Voice). Added anti-caching headers to `run_client.py`. All tests passing (308 passed, 3 skipped, 0 failed). Verified clean client HUD in browser subagent.
 
+### [T-093] Holographic Neural Avatar Visualizer & HUD Theme Harmonization
+- Owner: antigravity
+- Status: done
+- Priority: P1
+- Created-by: anders
+- Files: `client/visualizer.js`, `client/assets/freja_holo_avatar.png`, `client/index.html`, `client/style.css`, `client/theme.js`
+- Spec: Anders requested replacing the reactor orb with the futuristic holographic particle-wave avatar matching the reference image. The avatar is rendered with 100% background transparency, seamless integration with no box/borders, soft organic speech pulsing in the orange voice core when Freja speaks, and rising neural particles streaming high above the head into the open interface space. All text ("ASSEMBLING... 99%") and artifact patches were eliminated. Harmonized the HUD theme (electric cyan hue 192 + warm amber accent `#ff9e00`) across logo, vocal badges, equalizer bars, and chat bubbles. Verified across browser subagent.
+
+
 
 ### [T-045] Fix: BigInteger primary keys silently break SQLite autoincrement
 - Owner: claude
