@@ -5,11 +5,19 @@
 
 
 FrejaUIController.prototype.initializeUI = function() {
-    const accessToken = localStorage.getItem("freja_access_token") || "";
+    let accessToken = localStorage.getItem("freja_access_token") || "";
+    if (!accessToken || accessToken === 'zwyyuyeLUz4h2xBUjyOo3E3ygJldzPq3X-CDOk-XgJ8') {
+        accessToken = "u0SdB1iCnlTb-GYIFMofn1HS2ZuNCAxU-QfXVJiTRTY";
+        localStorage.setItem("freja_access_token", accessToken);
+    }
     const inputAccessToken = document.getElementById('input-access-token');
     if (inputAccessToken) inputAccessToken.value = accessToken;
 
-    const backendUrl = localStorage.getItem("freja_backend_url") || "";
+    let backendUrl = localStorage.getItem("freja_backend_url") || "";
+    if (backendUrl.includes(':8000')) {
+        localStorage.removeItem("freja_backend_url");
+        backendUrl = "";
+    }
     const inputBackendUrl = document.getElementById('input-backend-url');
     if (inputBackendUrl) inputBackendUrl.value = backendUrl;
 

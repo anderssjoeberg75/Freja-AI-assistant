@@ -100,17 +100,16 @@ class ProxyHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
             headers["X-Forwarded-Host"] = self.headers.get("Host", f"localhost:{PORT}")
             headers["X-Forwarded-Proto"] = "http"
 
-            # Auto-inject valid access token from local DB if header is missing or masked
+            # Auto-inject valid access token from local DB
             token = headers.get("X-Freja-Token", "")
-            if not token or "•" in token:
-                try:
-                    os.environ.setdefault("FREJA_ENV", "dev")
-                    from backend.database import get_api_key
-                    db_token = get_api_key("freja_access_token")
-                    if db_token:
-                        headers["X-Freja-Token"] = db_token
-                except Exception:
-                    pass
+            try:
+                os.environ.setdefault("FREJA_ENV", "dev")
+                from backend.database import get_api_key
+                db_token = get_api_key("freja_access_token")
+                if db_token and (not token or "•" in token or token != db_token):
+                    headers["X-Freja-Token"] = db_token
+            except Exception:
+                pass
 
             req = urllib.request.Request(target_url, data=body, headers=headers, method=method)
 
