@@ -99,171 +99,6 @@ FrejaUIController.prototype.initializeUI = function() {
     const chkUseMem0 = document.getElementById('chk-use-mem0');
     if (chkUseMem0) chkUseMem0.checked = mem0Enabled;
     
-    const garminEmail = localStorage.getItem("freja_garmin_email") || "";
-    const garminPassword = localStorage.getItem("freja_garmin_password") || "";
-    const inputGarminEmail = document.getElementById('input-garmin-email');
-    if (inputGarminEmail) inputGarminEmail.value = garminEmail;
-    const inputGarminPassword = document.getElementById('input-garmin-password');
-    if (inputGarminPassword) inputGarminPassword.value = garminPassword;
-    
-    const stravaClientId = localStorage.getItem("freja_strava_client_id") || "";
-    const stravaClientSecret = localStorage.getItem("freja_strava_client_secret") || "";
-    const stravaRefreshToken = localStorage.getItem("freja_strava_refresh_token") || "";
-    const inputStravaClientId = document.getElementById('input-strava-client-id');
-    if (inputStravaClientId) inputStravaClientId.value = stravaClientId;
-    const inputStravaClientSecret = document.getElementById('input-strava-client-secret');
-    if (inputStravaClientSecret) inputStravaClientSecret.value = stravaClientSecret;
-    const inputStravaRefreshToken = document.getElementById('input-strava-refresh-token');
-    if (inputStravaRefreshToken) inputStravaRefreshToken.value = stravaRefreshToken;
-    
-    // Dynamically build and update Strava authorize link
-    const updateStravaLink = () => {
-        const clientId = inputStravaClientId ? inputStravaClientId.value.trim() : "";
-        const authLink = document.getElementById('lnk-strava-authorize');
-        console.log("[DEBUG STRAVA LINK] clientId:", clientId, "authLink:", authLink);
-        if (authLink) {
-            if (clientId) {
-                authLink.style.display = 'block';
-            } else {
-                authLink.style.display = 'none';
-            }
-        }
-    };
-    if (inputStravaClientId) {
-        inputStravaClientId.addEventListener('input', updateStravaLink);
-        inputStravaClientId.addEventListener('change', updateStravaLink);
-    }
-    const authLink = document.getElementById('lnk-strava-authorize');
-    if (authLink) {
-        authLink.addEventListener('click', async (e) => {
-            e.preventDefault();
-            const clientId = inputStravaClientId ? inputStravaClientId.value.trim() : "";
-            if (!clientId) {
-                alert("Please enter a Client ID first.");
-                return;
-            }
-            let state;
-            try {
-                const stateRes = await fetch('/api/strava/oauth-state');
-                if (!stateRes.ok) throw new Error('oauth-state request failed');
-                state = (await stateRes.json()).state;
-            } catch (err) {
-                alert("Could not start the Strava authorization - please make sure you're logged in and try again.");
-                return;
-            }
-            const redirectUri = window.location.origin + '/api/strava/callback';
-            const oauthUrl = `https://www.strava.com/oauth/authorize?client_id=${clientId}&redirect_uri=${encodeURIComponent(redirectUri)}&response_type=code&scope=activity:read,activity:read_all&state=${encodeURIComponent(state)}`;
-            window.open(oauthUrl, '_blank');
-        });
-    }
-    updateStravaLink();
-        const withingsClientId = localStorage.getItem("freja_withings_client_id") || "";
-    const withingsClientSecret = localStorage.getItem("freja_withings_client_secret") || "";
-    const withingsRefreshToken = localStorage.getItem("freja_withings_refresh_token") || "";
-    const inputWithingsClientId = document.getElementById('input-withings-client-id');
-    if (inputWithingsClientId) inputWithingsClientId.value = withingsClientId;
-    const inputWithingsClientSecret = document.getElementById('input-withings-client-secret');
-    if (inputWithingsClientSecret) inputWithingsClientSecret.value = withingsClientSecret;
-    const inputWithingsRefreshToken = document.getElementById('input-withings-refresh-token');
-    if (inputWithingsRefreshToken) inputWithingsRefreshToken.value = withingsRefreshToken;
-
-    const fitbitClientId = localStorage.getItem("freja_fitbit_client_id") || "";
-    const fitbitClientSecret = localStorage.getItem("freja_fitbit_client_secret") || "";
-    const fitbitRefreshToken = localStorage.getItem("freja_fitbit_refresh_token") || "";
-    const inputFitbitClientId = document.getElementById('input-fitbit-client-id');
-    if (inputFitbitClientId) inputFitbitClientId.value = fitbitClientId;
-    const inputFitbitClientSecret = document.getElementById('input-fitbit-client-secret');
-    if (inputFitbitClientSecret) inputFitbitClientSecret.value = fitbitClientSecret;
-    const inputFitbitRefreshToken = document.getElementById('input-fitbit-refresh-token');
-    if (inputFitbitRefreshToken) inputFitbitRefreshToken.value = fitbitRefreshToken;
-
-    const rouvyEmail = localStorage.getItem("freja_rouvy_email") || "";
-    const rouvyPassword = localStorage.getItem("freja_rouvy_password") || "";
-    const inputRouvyEmail = document.getElementById('input-rouvy-email');
-    if (inputRouvyEmail) inputRouvyEmail.value = rouvyEmail;
-    const inputRouvyEmailModal = document.getElementById('input-rouvy-email-modal');
-    if (inputRouvyEmailModal) inputRouvyEmailModal.value = rouvyEmail;
-    const inputRouvyPassword = document.getElementById('input-rouvy-password');
-    if (inputRouvyPassword) inputRouvyPassword.value = rouvyPassword;
-    const inputRouvyPasswordModal = document.getElementById('input-rouvy-password-modal');
-    if (inputRouvyPasswordModal) inputRouvyPasswordModal.value = rouvyPassword;
-
-    // Dynamically build and update Withings authorize link
-    const updateWithingsLink = () => {
-        const clientId = inputWithingsClientId ? inputWithingsClientId.value.trim() : "";
-        const authLink = document.getElementById('lnk-withings-authorize');
-        if (authLink) {
-            if (clientId) {
-                authLink.style.display = 'block';
-            } else {
-                authLink.style.display = 'none';
-            }
-        }
-    };
-    if (inputWithingsClientId) {
-        inputWithingsClientId.addEventListener('input', updateWithingsLink);
-        inputWithingsClientId.addEventListener('change', updateWithingsLink);
-    }
-    const authLinkWithings = document.getElementById('lnk-withings-authorize');
-    if (authLinkWithings) {
-        authLinkWithings.addEventListener('click', async (e) => {
-            e.preventDefault();
-            const clientId = inputWithingsClientId ? inputWithingsClientId.value.trim() : "";
-            if (!clientId) {
-                alert("Please enter a Client ID first.");
-                return;
-            }
-            let state;
-            try {
-                const stateRes = await fetch('/api/withings/oauth-state');
-                if (!stateRes.ok) throw new Error('oauth-state request failed');
-                state = (await stateRes.json()).state;
-            } catch (err) {
-                alert("Could not start the Withings authorization - please make sure you're logged in and try again.");
-                return;
-            }
-            const redirectUri = window.location.origin + '/api/withings/callback';
-            const oauthUrl = `https://account.withings.com/oauth2_user/authorize2?response_type=code&client_id=${clientId}&state=${encodeURIComponent(state)}&scope=user.metrics,user.activity&redirect_uri=${encodeURIComponent(redirectUri)}`;
-            window.open(oauthUrl, '_blank');
-        });
-    }
-
-    // Dynamically build and update Fitbit authorize link
-    const updateFitbitLink = () => {
-        const clientId = inputFitbitClientId ? inputFitbitClientId.value.trim() : "";
-        const authLink = document.getElementById('lnk-fitbit-authorize');
-        if (authLink) {
-            authLink.style.display = clientId ? 'block' : 'none';
-        }
-    };
-    if (inputFitbitClientId) {
-        inputFitbitClientId.addEventListener('input', updateFitbitLink);
-        inputFitbitClientId.addEventListener('change', updateFitbitLink);
-    }
-    const authLinkFitbit = document.getElementById('lnk-fitbit-authorize');
-    if (authLinkFitbit) {
-        authLinkFitbit.addEventListener('click', async (e) => {
-            e.preventDefault();
-            const clientId = inputFitbitClientId ? inputFitbitClientId.value.trim() : "";
-            if (!clientId) {
-                alert("Please enter a Client ID first.");
-                return;
-            }
-            let state;
-            try {
-                const stateRes = await fetch('/api/fitbit/oauth-state');
-                if (!stateRes.ok) throw new Error('oauth-state request failed');
-                state = (await stateRes.json()).state;
-            } catch (err) {
-                alert("Could not start the Fitbit authorization - please make sure you're logged in and try again.");
-                return;
-            }
-            const redirectUri = window.location.origin + '/api/fitbit/callback';
-            const oauthUrl = `https://www.fitbit.com/oauth2/authorize?response_type=code&client_id=${clientId}&scope=activity%20heartrate%20sleep%20profile&redirect_uri=${encodeURIComponent(redirectUri)}&state=${encodeURIComponent(state)}`;
-            window.open(oauthUrl, '_blank');
-        });
-    }
-
     window.syncKeysFromServer = async function() {
         try {
             const token = localStorage.getItem('freja_access_token') || "";
@@ -279,25 +114,9 @@ FrejaUIController.prototype.initializeUI = function() {
                         if (input) input.value = keys[keyName];
                     }
                 };
-                setKey('input-withings-client-id', 'freja_withings_client_id');
-                setKey('input-withings-client-secret', 'freja_withings_client_secret');
-                setKey('input-withings-refresh-token', 'freja_withings_refresh_token');
-                setKey('input-fitbit-client-id', 'freja_fitbit_client_id');
-                setKey('input-fitbit-client-secret', 'freja_fitbit_client_secret');
-                setKey('input-fitbit-refresh-token', 'freja_fitbit_refresh_token');
-                setKey('input-strava-client-id', 'freja_strava_client_id');
-                setKey('input-strava-client-secret', 'freja_strava_client_secret');
-                setKey('input-strava-refresh-token', 'freja_strava_refresh_token');
-                setKey('input-garmin-email', 'freja_garmin_email');
-                setKey('input-rouvy-email', 'freja_rouvy_email');
-                setKey('input-rouvy-password', 'freja_rouvy_password');
-                setKey('input-rouvy-email-modal', 'freja_rouvy_email');
-                setKey('input-rouvy-password-modal', 'freja_rouvy_password');
                 setKey('input-google-calendar-client-id', 'freja_google_calendar_client_id');
                 setKey('input-google-calendar-client-secret', 'freja_google_calendar_client_secret');
                 setKey('input-google-calendar-refresh-token', 'freja_google_calendar_refresh_token');
-                updateWithingsLink();
-                updateFitbitLink();
             }
         } catch(e) {
             console.warn("Could not sync keys from server:", e);
@@ -423,69 +242,6 @@ FrejaUIController.prototype.initializeUI = function() {
         chkCodexFix.checked = codexFixAllowed;
     }
 
-    const garminAllowed = localStorage.getItem("freja_tool_get_garmin_health_allowed") === "true";
-    const chkGarmin = document.getElementById('chk-tool-get_garmin_health');
-    if (chkGarmin) {
-        chkGarmin.checked = garminAllowed;
-    }
-
-    const capGarmin = document.getElementById('cap-garmin');
-    if (capGarmin) {
-        if (garminAllowed || garminEmail) {
-            capGarmin.classList.add('active');
-        } else {
-            capGarmin.classList.remove('active');
-        }
-    }
-
-    const stravaAllowed = localStorage.getItem("freja_tool_get_strava_data_allowed") === "true";
-    const chkStrava = document.getElementById('chk-tool-get_strava_data');
-    if (chkStrava) {
-        chkStrava.checked = stravaAllowed;
-    }
-
-    const stravaAnalysisAllowed = localStorage.getItem("freja_tool_get_strava_activity_analysis_allowed") === "true";
-    const chkStravaAnalysis = document.getElementById('chk-tool-get_strava_activity_analysis');
-    if (chkStravaAnalysis) {
-        chkStravaAnalysis.checked = stravaAnalysisAllowed;
-    }
-
-    const stravaStatsAllowed = localStorage.getItem("freja_tool_get_strava_athlete_stats_allowed") === "true";
-    const chkStravaStats = document.getElementById('chk-tool-get_strava_athlete_stats');
-    if (chkStravaStats) {
-        chkStravaStats.checked = stravaStatsAllowed;
-    }
-
-    const capStrava = document.getElementById('cap-strava');
-    if (capStrava) {
-        if (stravaAllowed || stravaAnalysisAllowed || stravaStatsAllowed || stravaClientId) {
-            capStrava.classList.add('active');
-        } else {
-            capStrava.classList.remove('active');
-        }
-    }
-
-    const withingsAllowed = localStorage.getItem("freja_tool_get_withings_health_allowed") === "true";
-    const chkWithings = document.getElementById('chk-tool-get_withings_health');
-    if (chkWithings) {
-        chkWithings.checked = withingsAllowed;
-    }
-
-    const rouvyAllowed = localStorage.getItem("freja_tool_get_rouvy_data_allowed") === "true";
-    const chkRouvy = document.getElementById('chk-tool-get_rouvy_data');
-    if (chkRouvy) chkRouvy.checked = rouvyAllowed;
-    const chkRouvyModal = document.getElementById('chk-tool-get_rouvy_data_modal');
-    if (chkRouvyModal) chkRouvyModal.checked = rouvyAllowed;
-
-    const capWithings = document.getElementById('cap-withings');
-    if (capWithings) {
-        if (withingsAllowed) {
-            capWithings.classList.add('active');
-        } else {
-            capWithings.classList.remove('active');
-        }
-    }
-
     const googleCalendarAllowed = localStorage.getItem("freja_tool_manage_google_calendar_allowed") === "true";
     const chkGoogleCalendar = document.getElementById('chk-tool-manage_google_calendar');
     if (chkGoogleCalendar) {
@@ -523,7 +279,4 @@ FrejaUIController.prototype.initializeUI = function() {
     }
 
     this.applyTheme(theme);
-    if (typeof this.loadRouvyFtpGraphUI === 'function') {
-        this.loadRouvyFtpGraphUI();
-    }
 };

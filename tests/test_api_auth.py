@@ -54,11 +54,7 @@ def test_api_keys_endpoint_supports_unmask(db_token):
     assert response.status_code == 200
     assert response.json().get("freja_gemini_apikey") == "test_gemini_key"
 
-def test_api_auth_bypass_strava_callback():
-    client = TestClient(app)
-    # The Strava OAuth callback path should bypass and succeed (or at least not return 401)
-    response = client.get("/api/strava/callback?code=mock_code")
-    assert response.status_code != 401
+
 
 def test_api_auth_bypass_google_calendar_callback():
     client = TestClient(app)

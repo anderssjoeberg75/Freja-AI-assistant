@@ -3,29 +3,14 @@
 import datetime
 
 sync_states = {
-    "garmin": "idle",
-    "strava": "idle",
-    "withings": "idle",
-    "fitbit": "idle",
-    "rouvy": "idle",
     "google_calendar": "idle"
 }
 
 sync_errors = {
-    "garmin": "",
-    "strava": "",
-    "withings": "",
-    "fitbit": "",
-    "rouvy": "",
     "google_calendar": ""
 }
 
 last_sync_times = {
-    "garmin": "",
-    "strava": "",
-    "withings": "",
-    "fitbit": "",
-    "rouvy": "",
     "google_calendar": ""
 }
 

@@ -23,7 +23,7 @@ def test_model_backed_paths_get_a_long_timeout():
 
 def test_plain_data_paths_keep_the_short_timeout():
     """A dead backend must still be noticed quickly on ordinary reads."""
-    for path in ("/api/garmin/data", "/api/keys"):
+    for path in ("/api/system/context", "/api/keys"):
         assert run_client.proxy_timeout_for(path) == run_client.DEFAULT_PROXY_TIMEOUT, path
 
 

@@ -196,7 +196,7 @@ class FrejaUIController {
             const res = await fetch('/api/sync/status');
             if (res.ok) {
                 const statusData = await res.json();
-                ['garmin', 'strava', 'withings', 'fitbit', 'rouvy', 'google_calendar'].forEach(provider => {
+                ['google_calendar'].forEach(provider => {
                     if (statusData.states && statusData.states[provider] === 'syncing') {
                         this.pollSyncStatus(provider);
                     }
@@ -220,16 +220,8 @@ class FrejaUIController {
                 // cached value — for freja_access_token that would break every later
                 // authenticated fetch, since the bullet is not an ISO-8859-1 header value.
                 const SENSITIVE_KEYS = [
-                    "freja_garmin_password",
-                    "freja_rouvy_password",
-                    "freja_strava_client_secret",
-                    "freja_strava_refresh_token",
-                    "freja_withings_client_secret",
-                    "freja_withings_refresh_token",
                     "freja_google_calendar_client_secret",
                     "freja_google_calendar_refresh_token",
-                    "freja_fitbit_client_secret",
-                    "freja_fitbit_refresh_token",
                     "freja_eleven_apikey",
                     "freja_gemini_apikey",
                     "freja_mem0_apikey"
@@ -240,25 +232,9 @@ class FrejaUIController {
                     "freja_gemini_apikey",
                     "freja_eleven_apikey",
                     "freja_mem0_apikey",
-                    "freja_garmin_email",
-                    "freja_garmin_password",
-                    "freja_rouvy_email",
-                    "freja_rouvy_password",
-                    "freja_strava_client_id",
-                    "freja_strava_client_secret",
-                    "freja_strava_refresh_token",
-                    "freja_withings_client_id",
-                    "freja_withings_client_secret",
-                    "freja_withings_refresh_token",
                     "freja_google_calendar_client_id",
                     "freja_google_calendar_client_secret",
                     "freja_google_calendar_refresh_token",
-                    "freja_tool_get_garmin_health_allowed",
-                    "freja_tool_get_rouvy_data_allowed",
-                    "freja_tool_get_strava_data_allowed",
-                    "freja_tool_get_strava_activity_analysis_allowed",
-                    "freja_tool_get_strava_athlete_stats_allowed",
-                    "freja_tool_get_withings_health_allowed",
                     "freja_tool_manage_google_calendar_allowed"
                 ];
 

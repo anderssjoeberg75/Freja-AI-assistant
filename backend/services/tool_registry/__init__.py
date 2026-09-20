@@ -30,13 +30,9 @@ translate tool output into Swedish before replying.
 from ._registry import registry, ToolRegistry, clean_schema, _params_from_pydantic, ToolSpec, Math_round
 
 from . import (
-    weather_search, health_data, calendar, learning, system,
+    weather_search, calendar, learning, system,
     instagram, codex_aliases,
 )
-
-# Re-exported for external callers (backend/routes/tools.py, backend/services/telegram_service.py)
-# and for tests that import specific executors/helpers directly from this package.
-from .health_data import exec_garmin_health, get_garmin_data, get_api_key
 
 # ---------------------------------------------------------------------------
 # DERIVED PUBLIC STRUCTURES + DISPATCH ENTRY POINT

@@ -129,19 +129,6 @@ KEY_ALIASES = {
     'gemini_api_key': 'freja_gemini_apikey',
     'elevenlabs_api_key': 'freja_eleven_apikey',
     'mem0_api_key': 'freja_mem0_apikey',
-    'garmin_email': 'freja_garmin_email',
-    'garmin_password': 'freja_garmin_password',
-    'strava_client_id': 'freja_strava_client_id',
-    'strava_client_secret': 'freja_strava_client_secret',
-    'strava_refresh_token': 'freja_strava_refresh_token',
-    'withings_client_id': 'freja_withings_client_id',
-    'withings_client_secret': 'freja_withings_client_secret',
-    'withings_refresh_token': 'freja_withings_refresh_token',
-    'fitbit_client_id': 'freja_fitbit_client_id',
-    'fitbit_client_secret': 'freja_fitbit_client_secret',
-    'fitbit_refresh_token': 'freja_fitbit_refresh_token',
-    'rouvy_email': 'freja_rouvy_email',
-    'rouvy_password': 'freja_rouvy_password',
     'google_calendar_client_id': 'freja_google_calendar_client_id',
     'google_calendar_client_secret': 'freja_google_calendar_client_secret',
     'google_calendar_refresh_token': 'freja_google_calendar_refresh_token',
@@ -215,7 +202,6 @@ def get_all_api_keys(unmask: bool = False, user_id: int = 1) -> dict:
     non_sensitive_keys = {
         "freja_instagram_business_account_id",
         "freja_instagram_username",
-        "last_sync_garmin",
         "last_sync_google_calendar"
     }
 
@@ -250,9 +236,7 @@ def _ensure_columns():
     try:
         inspector = inspect(engine)
         tables_to_check = [
-            'garmin_health', 'garmin_activities', 'garmin_activity_detail', 'garmin_activity_zones',
-            'garmin_activity_laps', 'garmin_benchmarks', 'garmin_pushed_workouts', 'strava_activities',
-            'withings_measurements', 'fitbit_health', 'google_calendar_events',
+            'google_calendar_events',
             'chat_history', 'api_keys'
         ]
         with engine.begin() as conn:

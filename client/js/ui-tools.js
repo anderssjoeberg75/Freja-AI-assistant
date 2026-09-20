@@ -13,11 +13,6 @@
 const TOOL_DISPLAY_NAMES = {
     "get_weather": "Weather forecast",
     "google_search": "Google search",
-    "get_garmin_health": "Garmin health data",
-    "get_withings_health": "Withings health data",
-    "get_strava_data": "Strava activities",
-    "get_strava_activity_analysis": "Strava activity analysis",
-    "get_strava_athlete_stats": "Strava athlete statistics",
     "manage_google_calendar": "Google Calendar",
     "execute_codex_code": "Code execution",
     "run_code": "Code execution",

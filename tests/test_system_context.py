@@ -76,14 +76,14 @@ def test_block_names_both_machines():
 def test_block_never_contains_a_credential():
     """Integrations are reported as configured / not configured - never by value."""
     secret = "SUPER_SECRET_VALUE_9f3a"
-    backup = get_api_key("freja_strava_client_id")
-    set_api_key("freja_strava_client_id", secret)
+    backup = get_api_key("freja_telegram_bot_token")
+    set_api_key("freja_telegram_bot_token", secret)
     try:
         block = system_context.build_backend_context_block(STATUS, CLIENT_STATUS)
         assert secret not in block
-        assert "Strava configured" in block
+        assert "Telegram configured" in block
     finally:
-        set_api_key("freja_strava_client_id", backup or "")
+        set_api_key("freja_telegram_bot_token", backup or "")
 
 
 def test_block_degrades_instead_of_raising_on_empty_input():

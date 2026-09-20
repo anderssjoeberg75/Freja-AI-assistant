@@ -31,9 +31,6 @@ from backend.services.telegram_service import telegram_worker_loop
 # Import routers
 from backend.routes.settings import router as settings_router
 from backend.routes.search import router as search_router
-from backend.routes.garmin import router as garmin_router
-from backend.routes.strava import router as strava_router
-from backend.routes.withings import router as withings_router
 from backend.routes.gemini_proxy import router as gemini_router
 from backend.routes.elevenlabs_proxy import router as elevenlabs_router
 from backend.routes.mem0_proxy import router as mem0_router
@@ -45,8 +42,6 @@ from backend.routes.google_calendar import router as google_calendar_router
 from backend.routes.tools import router as tools_router
 from backend.routes.learning import router as learning_router
 from backend.routes.llm import router as llm_router
-from backend.routes.fitbit import router as fitbit_router
-from backend.routes.rouvy import router as rouvy_router
 from backend.routes.auth import router as auth_router
 
 # Initialize the database schemas
@@ -127,11 +122,6 @@ app.add_middleware(FrejaAuthMiddleware)
 # Include API routers
 app.include_router(settings_router)
 app.include_router(search_router)
-app.include_router(garmin_router)
-app.include_router(strava_router)
-app.include_router(withings_router)
-app.include_router(fitbit_router)
-app.include_router(rouvy_router)
 app.include_router(gemini_router)
 app.include_router(elevenlabs_router)
 app.include_router(mem0_router)

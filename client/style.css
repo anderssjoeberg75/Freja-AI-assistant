@@ -1573,28 +1573,19 @@ body {
     transform: scale(1.1);
 }
 
-/* Strava & Other Tool API Details accordion styling */
-.strava-api-details summary::-webkit-details-marker,
+/* Tool API Details accordion styling */
 .memory-api-details summary::-webkit-details-marker,
-.garmin-api-details summary::-webkit-details-marker,
-.withings-api-details summary::-webkit-details-marker,
 .google-calendar-api-details summary::-webkit-details-marker {
     display: none;
 }
-.strava-api-details summary,
 .memory-api-details summary,
-.garmin-api-details summary,
-.withings-api-details summary,
 .google-calendar-api-details summary {
     display: flex;
     align-items: center;
     justify-content: space-between;
     list-style: none;
 }
-.strava-api-details summary::after,
 .memory-api-details summary::after,
-.garmin-api-details summary::after,
-.withings-api-details summary::after,
 .google-calendar-api-details summary::after {
     content: '\f078'; /* FontAwesome angle-down */
     font-family: 'Font Awesome 6 Free';
@@ -1603,10 +1594,7 @@ body {
     font-size: 10px;
     color: var(--color-primary);
 }
-.strava-api-details[open] summary::after,
 .memory-api-details[open] summary::after,
-.garmin-api-details[open] summary::after,
-.withings-api-details[open] summary::after,
 .google-calendar-api-details[open] summary::after {
     transform: rotate(180deg);
 }
@@ -2002,7 +1990,7 @@ body.light-mode .log-time {
     color: #94a3b8;
 }
 
-/* Modal Inner Container Panels (Garmin, Strava) */
+/* Modal Inner Container Panels */
 body.light-mode .weekly-workouts-list,
 .dashboard-card-box {
     display: flex;
@@ -2027,12 +2015,6 @@ body.light-mode .google-calendar-list,
 body.light-mode .google-calendar-api-details,
 body.light-mode .telegram-form,
 body.light-mode .telegram-list,
-body.light-mode .withings-form,
-body.light-mode .withings-list,
-body.light-mode .withings-api-details,
-body.light-mode .garmin-form,
-body.light-mode .garmin-list,
-body.light-mode .garmin-api-details,
 body.light-mode .add-memory-container,
 body.light-mode .memories-list,
 body.light-mode .memory-api-details,
@@ -2061,8 +2043,6 @@ body.light-mode .weekly-workouts-list > div {
 body.light-mode .weekly-workouts-list div,
 body.light-mode .google-calendar-list div,
 body.light-mode .telegram-list div,
-body.light-mode .withings-list div,
-body.light-mode .garmin-list div,
 body.light-mode .memories-list div,
 body.light-mode .knowledge-list div {
     color: #334155 !important;
@@ -2172,10 +2152,7 @@ body.light-mode .hud-panel [style*="color:var(--color-primary)"] {
 }
 
 /* Accordion details dropdown summary arrows override */
-body.light-mode .strava-api-details summary::after,
 body.light-mode .memory-api-details summary::after,
-body.light-mode .garmin-api-details summary::after,
-body.light-mode .withings-api-details summary::after,
 body.light-mode .google-calendar-api-details summary::after {
     color: #0f172a !important;
 }
@@ -2212,12 +2189,6 @@ body.light-mode .google-calendar-list div[style*="#ff3b30"],
 body.light-mode .telegram-list div[style*="rgb(255, 59, 48)"],
 body.light-mode .telegram-list div[style*="rgb(255,59,48)"],
 body.light-mode .telegram-list div[style*="#ff3b30"],
-body.light-mode .withings-list div[style*="rgb(255, 59, 48)"],
-body.light-mode .withings-list div[style*="rgb(255,59,48)"],
-body.light-mode .withings-list div[style*="#ff3b30"],
-body.light-mode .garmin-list div[style*="rgb(255, 59, 48)"],
-body.light-mode .garmin-list div[style*="rgb(255,59,48)"],
-body.light-mode .garmin-list div[style*="#ff3b30"],
 body.light-mode .memories-list div[style*="rgb(255, 59, 48)"],
 body.light-mode .memories-list div[style*="rgb(255,59,48)"],
 body.light-mode .memories-list div[style*="#ff3b30"],

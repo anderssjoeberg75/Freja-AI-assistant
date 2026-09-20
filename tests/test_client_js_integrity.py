@@ -52,10 +52,11 @@ def test_dashboard_methods_the_hud_calls_are_defined():
     """
     source = (CLIENT_JS_DIR / "js" / "ui-dashboards.js").read_text(encoding="utf-8")
     required = [
-        "loadGarminDashboardUI",
-        "loadStravaDashboardUI",
-        "loadWithingsDashboardUI",
         "loadGoogleCalendarDashboardUI",
+        "loadTelegramDashboardUI",
+        "loadMemoryVaultUI",
+        "loadLearningVaultUI",
+        "loadCredentialsUI",
     ]
     missing = [
         name for name in required

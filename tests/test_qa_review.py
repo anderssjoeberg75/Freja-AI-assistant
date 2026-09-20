@@ -186,9 +186,9 @@ class TestDatabaseKeys:
     def test_alias_round_trip(self):
         from backend.database import set_api_key, get_api_key
         # Writing the new name also writes the legacy alias, and vice versa.
-        set_api_key("freja_strava_client_id", "QA_alias_value")
-        assert get_api_key("freja_strava_client_id") == "QA_alias_value"
-        assert get_api_key("strava_client_id") == "QA_alias_value"  # legacy alias resolves
+        set_api_key("freja_google_calendar_client_id", "QA_alias_value")
+        assert get_api_key("freja_google_calendar_client_id") == "QA_alias_value"
+        assert get_api_key("google_calendar_client_id") == "QA_alias_value"  # legacy alias resolves
 
     def test_sensitive_values_are_masked(self):
         from backend.database import set_api_key, get_all_api_keys
@@ -236,48 +236,6 @@ class _FakePage:
 
 
 class TestFixedBugs:
-    @pytest.fixture
-    def _seed_strava(self):
-        """Insert 5 QA activities all dated TODAY; clean up after."""
-        today = datetime.date.today()
-        rows = [("QA_TEST_today", "Löpning", today.strftime("%Y-%m-%d")) for _ in range(5)]
-        with get_db_connection() as conn:
-            cur = conn.cursor()
-            cur.executemany(
-                "INSERT INTO strava_activities (name, type, date, distance, moving_time) "
-                "VALUES (?, ?, ?, 1000.0, 300)", rows
-            )
-            conn.commit()
-        yield today
-        with get_db_connection() as conn:
-            cur = conn.cursor()
-            cur.execute("DELETE FROM strava_activities WHERE name LIKE 'QA_TEST_%'")
-            conn.commit()
-
-    def test_strava_days_should_be_a_date_window(self, _seed_strava):
-        from backend.routes.strava import get_strava_data
-        # All 5 QA activities are dated today, so a correct "last 3 days" query must return
-        # every one of them. A LIMIT-based query would cap the whole result at 3 rows.
-        results = asyncio.run(get_strava_data(days=3))
-        qa = [r for r in results if str(r.get("name", "")) == "QA_TEST_today"]
-        assert len(qa) == 5, (
-            f"expected all 5 same-day activities within the window, got {len(qa)} "
-            "(days is being used as a row LIMIT, not a date window)"
-        )
-
-    def test_strava_excludes_activities_outside_the_window(self, _seed_strava):
-        from backend.routes.strava import get_strava_data
-        old_date = (datetime.date.today() - datetime.timedelta(days=40)).strftime("%Y-%m-%d")
-        with get_db_connection() as conn:
-            conn.execute(
-                "INSERT INTO strava_activities (name, type, date, distance, moving_time) "
-                "VALUES ('QA_TEST_old', 'Löpning', ?, 1000.0, 300)", (old_date,)
-            )
-            conn.commit()
-        names = [str(r.get("name", "")) for r in asyncio.run(get_strava_data(days=7))]
-        assert "QA_TEST_old" not in names, "a 40-day-old activity must fall outside days=7"
-        assert "QA_TEST_today" in names
-
     def test_search_dedup_does_not_readmit_a_seen_link_via_title_fallback(self, monkeypatch):
         """A result whose link was already added must not slip back in under the title-fallback
         branch just because a later copy has a slightly different title (previously the elif

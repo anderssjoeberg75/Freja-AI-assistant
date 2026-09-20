@@ -319,7 +319,7 @@ def test_post_keys_rejects_protected_key_names(db_token):
     headers = {"X-Freja-Token": db_token}
     original_token = get_api_key("freja_access_token")
 
-    for protected_key in ("freja_access_token", "last_sync_garmin", "freja_client_hostname", "garmin_backfill_range"):
+    for protected_key in ("freja_access_token", "last_sync_google_calendar", "freja_client_hostname"):
         response = client.post("/api/keys", json={protected_key: "attacker-controlled-value"}, headers=headers)
         assert response.status_code == 400
 
