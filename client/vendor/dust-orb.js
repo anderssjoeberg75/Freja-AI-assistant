@@ -34,7 +34,7 @@ const VERTEX = `
   precision highp sampler3D;
   uniform mat4 modelViewMatrix,projectionMatrix;
   uniform sampler3D uNoise;
-  uniform float uTime,uEnergy,uLight,uRatio,uDensity,uGas,uPulse,uVoice;
+  uniform float uTime,uEnergy,uLight,uRatio,uDensity,uGas,uPulse,uVoice,uLightBg;
   uniform vec4 uModes;
   uniform vec2 uPointer,uRotate;
   in vec3 position;
@@ -76,18 +76,44 @@ const VERTEX = `
     float heat=exp(-dot(p-emberA,p-emberA)*2.9)+.55*exp(-dot(p-emberB,p-emberB)*5.);
     float flicker=.72+.16*sin(t*2.6+sin(t*1.1))+.08*sin(t*6.7);
     heat*=uLight*(.65+anger*1.6+speak*syllable*.9+uPulse*.8)*flicker;
-    vec3 dust=vec3(.52,.56,.57);
-    dust=mix(dust,vec3(.42,.64,.71),listen*.55);
-    dust=mix(dust,vec3(.63,.56,.46),think*.35);
-    dust=mix(dust,vec3(.44,.65,.60),speak*.45);
-    vec3 ember=mix(vec3(1.,.23,.075),vec3(.14,.55,.92),listen);
-    ember=mix(ember,vec3(1.,.55,.12),think);ember=mix(ember,vec3(.20,.94,.63),speak);ember=mix(ember,vec3(1.,.055,.024),anger);
+
+    // Dark mode palette (luminous particles on black)
+    vec3 darkDust=vec3(.52,.56,.57);
+    darkDust=mix(darkDust,vec3(.42,.64,.71),listen*.55);
+    darkDust=mix(darkDust,vec3(.63,.56,.46),think*.35);
+    darkDust=mix(darkDust,vec3(.44,.65,.60),speak*.45);
+
+    vec3 darkEmber=mix(vec3(1.,.23,.075),vec3(.14,.55,.92),listen);
+    darkEmber=mix(darkEmber,vec3(1.,.55,.12),think);
+    darkEmber=mix(darkEmber,vec3(.20,.94,.63),speak);
+    darkEmber=mix(darkEmber,vec3(1.,.055,.024),anger);
+
+    // Light background palette: rich contrast so particles stand out on white
+    vec3 lightDust=vec3(.18,.25,.34);
+    lightDust=mix(lightDust,vec3(.04,.34,.58),listen*.75);
+    lightDust=mix(lightDust,vec3(.62,.32,.05),think*.65);
+    lightDust=mix(lightDust,vec3(.05,.50,.32),speak*.65);
+
+    vec3 lightEmber=mix(vec3(.82,.14,.04),vec3(.04,.42,.82),listen);
+    lightEmber=mix(lightEmber,vec3(.82,.38,.04),think);
+    lightEmber=mix(lightEmber,vec3(.04,.64,.38),speak);
+    lightEmber=mix(lightEmber,vec3(.88,.04,.04),anger);
+
+    vec3 dust=mix(darkDust,lightDust,uLightBg);
+    vec3 ember=mix(darkEmber,lightEmber,uLightBg);
+
     float front=smoothstep(-1.5,1.2,p.z);
     float edge=.55+.45*pow(abs(normalize(q).z),.65);
-    vColor=dust*(.48+front*.53)*edge+ember*heat*(uGas>.5?2.3:.30);
+    vColor=dust*(.48+front*.53)*edge+ember*heat*(uGas>.5?mix(2.3,1.4,uLightBg):mix(.30,.55,uLightBg));
     float size=mix(.70,1.70,aSeed.z);
-    vAlpha=(.22+aSeed.y*.22)*mix(.48,1.,front)*(1.-fringe*.53)*uDensity;
-    if(uGas>.5){size=mix(18.,42.,aSeed.z);vColor=ember*heat*2.3;vAlpha=.027*uDensity;}
+    float alphaBase=mix((.22+aSeed.y*.22)*mix(.48,1.,front)*(1.-fringe*.53),
+                        (.45+aSeed.y*.35)*mix(.65,1.,front)*(1.-fringe*.35), uLightBg);
+    vAlpha=alphaBase*uDensity;
+    if(uGas>.5){
+      size=mix(18.,42.,aSeed.z);
+      vColor=ember*heat*mix(2.3,1.2,uLightBg);
+      vAlpha=mix(.027,.045,uLightBg)*uDensity;
+    }
     vec4 mv=modelViewMatrix*vec4(p,1.);
     gl_Position=projectionMatrix*mv;
     gl_PointSize=clamp(size*uRatio*(4.3/-mv.z),uGas>.5?4.:.8,uGas>.5?52.:3.8);
@@ -154,6 +180,7 @@ class DustOrb extends HTMLElement {
           height: 100%;
           min-height: 200px;
           contain: layout style;
+          background: transparent !important;
         }
         canvas {
           width: 100%;
@@ -162,28 +189,20 @@ class DustOrb extends HTMLElement {
           touch-action: pan-y;
           outline: none;
           cursor: grab;
+          background: transparent !important;
         }
         canvas:active {
           cursor: grabbing;
         }
         canvas:focus-visible {
-          outline: 1px solid var(--color-primary, #00f0ff);
-          outline-offset: -8px;
-          border-radius: 8px;
+          outline: none;
         }
         .message {
-          position: absolute;
-          bottom: 10px;
-          left: 20px;
-          right: 20px;
-          text-align: center;
-          font: 11px/1.5 var(--font-mono, monospace);
-          color: var(--color-text-muted, #7e9bb6);
-          pointer-events: none;
+          display: none !important;
         }
       </style>
       <canvas tabindex="0" role="img" aria-label="Living dust cloud. Drag to rotate. Click or press Space to send a pulse."></canvas>
-      <div class="message" role="status"></div>
+      <div class="message" role="status" style="display:none;"></div>
     `;
 
     this._canvas = this.shadowRoot.querySelector('canvas');
@@ -216,12 +235,10 @@ class DustOrb extends HTMLElement {
       this._lost = true;
       cancelAnimationFrame(this._frame);
       this._frame = 0;
-      this._message.textContent = 'Graphics paused. Waiting for the browser to restore them.';
     }, { signal });
 
     this._canvas.addEventListener('webglcontextrestored', () => {
       this._lost = false;
-      this._message.textContent = '';
       this._resize();
       this._schedule();
     }, { signal });
@@ -303,6 +320,24 @@ class DustOrb extends HTMLElement {
     }
   }
 
+  _isLightMode() {
+    try {
+      if (typeof document === 'undefined') return false;
+      if (document.body.classList.contains('light-mode')) return true;
+      if (document.documentElement.classList.contains('light-mode')) return true;
+      const bg = window.getComputedStyle(document.body).backgroundColor;
+      if (bg) {
+        const match = bg.match(/\d+/g);
+        if (match && match.length >= 3) {
+          const r = +match[0], g = +match[1], b = +match[2];
+          // If luminance is high (> 180), treat as light background
+          if ((r * 0.299 + g * 0.587 + b * 0.114) > 180) return true;
+        }
+      }
+    } catch (e) {}
+    return false;
+  }
+
   _build() {
     try {
       const T = window.THREE;
@@ -311,7 +346,8 @@ class DustOrb extends HTMLElement {
       this._renderer = new T.WebGLRenderer({
         canvas: this._canvas,
         alpha: true,
-        antialias: false,
+        premultipliedAlpha: false,
+        antialias: true,
         powerPreference: 'low-power',
         preserveDrawingBuffer: true
       });
@@ -343,6 +379,8 @@ class DustOrb extends HTMLElement {
       this._noise.unpackAlignment = 1;
       this._noise.needsUpdate = true;
 
+      const isLight = this._isLightMode();
+
       const make = (count, gas) => {
         const geometry = new T.BufferGeometry();
         const positions = new Float32Array(count * 3);
@@ -371,6 +409,7 @@ class DustOrb extends HTMLElement {
           uRatio: { value: 1 },
           uDensity: { value: 1 },
           uGas: { value: gas ? 1 : 0 },
+          uLightBg: { value: isLight ? 1 : 0 },
           uModes: { value: new T.Vector4() },
           uPointer: { value: new T.Vector2() },
           uRotate: { value: new T.Vector2() },
@@ -386,7 +425,7 @@ class DustOrb extends HTMLElement {
           transparent: true,
           depthTest: false,
           depthWrite: false,
-          blending: T.AdditiveBlending
+          blending: isLight ? T.NormalBlending : T.AdditiveBlending
         });
 
         const points = new T.Points(geometry, material);
@@ -429,7 +468,6 @@ class DustOrb extends HTMLElement {
           seed: r()
         };
       });
-      this._message.textContent = 'Compatibility mode · 5,000 particles';
       console.warn('Dust Orb: using Canvas 2D compatibility mode.', error.message);
     }
   }
@@ -624,20 +662,31 @@ class DustOrb extends HTMLElement {
     const age = t - this._press;
     const impulse = pulse ?? (age >= 0 && age < 2 ? Math.sin(Math.min(age / .12, 1) * Math.PI / 2) * Math.exp(-age * 2.8) : 0);
 
+    const isLight = this._isLightMode();
+    const lightVal = isLight ? 1.0 : 0.0;
+
     if (this._fallback) {
-      this._renderCPU(t, weights, energy, light);
+      this._renderCPU(t, weights, energy, light, isLight);
       return { weights, count: 5000, fallback: true };
     }
 
     const density = Math.pow(200000 / this._count, .43);
+    const T = window.THREE;
+    const targetBlending = isLight ? T.NormalBlending : T.AdditiveBlending;
+
     for (const layer of [this._dust, this._gas]) {
       if (!layer) continue;
+      if (layer.material.blending !== targetBlending) {
+        layer.material.blending = targetBlending;
+        layer.material.needsUpdate = true;
+      }
       const u = layer.uniforms;
       u.uTime.value = t;
       u.uEnergy.value = clamp(energy);
       u.uLight.value = clamp(light);
       u.uRatio.value = this._ratio || 1;
       u.uDensity.value = layer === this._dust ? density : 1;
+      u.uLightBg.value = lightVal;
       u.uModes.value.set(...weights.slice(1));
       u.uPointer.value.set(pointer.x, pointer.y);
       u.uRotate.value.set(rotation.x, rotation.y);
@@ -650,24 +699,29 @@ class DustOrb extends HTMLElement {
     return { weights, count: this._count, fallback: false };
   }
 
-  _renderCPU(t, weights, energy, light) {
+  _renderCPU(t, weights, energy, light, isLight = false) {
     const c = this._ctx, w = this._w, h = this._h, scale = Math.min(w, h) * .33;
     c.clearRect(0, 0, w, h);
     const warm = weights[2] + weights[4];
-    const r = warm > 0.3 ? 220 : 155, g = weights[4] > .5 ? 85 : 180, b = weights[4] > .5 ? 65 : 193;
+    let r = warm > 0.3 ? 220 : 155, g = weights[4] > .5 ? 85 : 180, b = weights[4] > .5 ? 65 : 193;
+    if (isLight) {
+      r = Math.floor(r * 0.4);
+      g = Math.floor(g * 0.4);
+      b = Math.floor(b * 0.4);
+    }
     const glow = c.createRadialGradient(w * .5, h * .5, 0, w * .5, h * .5, scale);
-    glow.addColorStop(0, `rgba(${r},${g},${b},${light * .08})`);
+    glow.addColorStop(0, `rgba(${r},${g},${b},${light * (isLight ? .14 : .08)})`);
     glow.addColorStop(1, 'rgba(0,0,0,0)');
     c.fillStyle = glow;
     c.fillRect(0, 0, w, h);
-    c.fillStyle = `rgba(${r},${g},${b},.34)`;
+    c.fillStyle = `rgba(${r},${g},${b},${isLight ? .65 : .34})`;
     for (const q of this._cpu) {
       const n = Math.sin(q.y * 5 + t * .3) * Math.cos(q.z * 4 - t * .2) * (.12 + energy * .10);
       const a = t * .035 + this._rotation.x;
       const x = q.x * Math.cos(a) + q.z * Math.sin(a);
       const z = -q.x * Math.sin(a) + q.z * Math.cos(a);
       const perspective = 3.5 / (3.5 - z);
-      c.fillRect(w * .5 + x * (1 + n) * scale * perspective, h * .5 + q.y * (1 + n) * scale * perspective, 1.1, 1.1);
+      c.fillRect(w * .5 + x * (1 + n) * scale * perspective, h * .5 + q.y * (1 + n) * scale * perspective, 1.2, 1.2);
     }
   }
 
