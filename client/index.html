@@ -124,34 +124,6 @@
 
                     <hr class="panel-divider">
 
-                    <!-- Visual Scanner Widget -->
-                    <div class="visual-scanner">
-                        <h3><i class="fa-solid fa-eye"></i> NEURAL OPTICS SCANNER</h3>
-                        <div class="webcam-container">
-                            <video id="webcam-video" autoplay playsinline muted></video>
-                            <div class="scanner-overlay">
-                                <div class="scanner-line"></div>
-                                <div class="scanner-reticle"></div>
-                                <span class="scanner-status" id="scanner-status">OPTICS OFFLINE</span>
-                            </div>
-                        </div>
-                        <div class="control-row" style="margin-top: 10px;">
-                            <label for="select-camera">Camera Input</label>
-                            <select id="select-camera" class="hud-select">
-                                <option value="off" selected>Scanner off</option>
-                            </select>
-                        </div>
-                        <div class="control-row-toggle" style="margin-top: 8px;">
-                            <span style="font-size: 11px; color: var(--color-text-muted);">Auto-send video stream</span>
-                            <label class="hud-switch">
-                                <input type="checkbox" id="chk-auto-optics" checked>
-                                <span class="slider"></span>
-                            </label>
-                        </div>
-                    </div>
-
-                    <hr class="panel-divider">
-
                     <!-- Speech Settings Shortcuts -->
                     <div class="quick-settings">
                         <h3>QUICK CONTROLS</h3>
@@ -245,6 +217,43 @@
                     <button id="btn-send-text" class="hud-btn-send" title="Skicka">
                         <i class="fa-solid fa-paper-plane"></i>
                     </button>
+                </div>
+            </section>
+
+            <!-- NEURAL OPTICS SCANNER PANEL (Placed to the left of Chat Hub) -->
+            <section class="hud-panel optics-panel">
+                <div class="panel-header">
+                    <i class="fa-solid fa-eye icon-accent"></i>
+                    <h2>NEURAL OPTICS SCANNER</h2>
+                </div>
+                <div class="panel-content">
+                    <div class="visual-scanner">
+                        <div class="webcam-container">
+                            <video id="webcam-video" autoplay playsinline muted></video>
+                            <div class="scanner-overlay">
+                                <div class="scanner-line"></div>
+                                <div class="scanner-reticle"></div>
+                                <span class="scanner-status" id="scanner-status">OPTICS OFFLINE</span>
+                            </div>
+                        </div>
+                        <div class="control-row" style="margin-top: 14px;">
+                            <label for="select-camera">Camera Input</label>
+                            <select id="select-camera" class="hud-select">
+                                <option value="off" selected>Scanner off</option>
+                            </select>
+                        </div>
+                        <div class="control-row-toggle" style="margin-top: 12px;">
+                            <span style="font-size: 11px; color: var(--color-text-muted);">Auto-send video stream</span>
+                            <label class="hud-switch">
+                                <input type="checkbox" id="chk-auto-optics" checked>
+                                <span class="slider"></span>
+                            </label>
+                        </div>
+                    </div>
+                </div>
+                <div class="panel-footer">
+                    <span>SENSOR: OPTIC-01</span>
+                    <span>STANDBY</span>
                 </div>
             </section>
 

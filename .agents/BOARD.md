@@ -13,6 +13,14 @@ Status: `todo · in-progress · review · blocked · done` · Priority: `P1 · P
 
 ## Active
 
+### [T-098] Relocate Optics Scanner & Camera Input to Left of Neural Chat Hub
+- Owner: antigravity
+- Status: done
+- Priority: P1
+- Created-by: anders
+- Files: `client/index.html`, `client/style.css`
+- Spec: Anders requested removing the Optics Scanner and Camera Input controls from the left diagnostics panel and placing them to the left of the Neural Chat Hub. Extracted `.visual-scanner` from `left-panel` and placed it into a dedicated `.optics-panel` immediately preceding `.right-panel`. Configured 4-column HUD grid layout (`310px 1fr 320px 380px` and ultrawide `340px 1fr 340px 420px`). Retained living dust orb, soundwaves, and preserved all DOM IDs (`#webcam-video`, `#scanner-status`, `#select-camera`, `#chk-auto-optics`). Verified via browser automation and test suite (308 passed).
+
 ### [T-097] Modern Dark Glassmorphism UI & Ambient Audio Visuals for Freja
 - Owner: antigravity
 - Status: done

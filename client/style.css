@@ -284,10 +284,34 @@ body {
 
 .hud-main {
     display: grid;
-    grid-template-columns: 340px 1fr 390px;
+    grid-template-columns: 310px 1fr 320px 380px;
     gap: 18px;
     flex: 1;
     height: calc(100vh - 110px);
+}
+
+@media (min-width: 2400px) {
+    .hud-main {
+        grid-template-columns: 340px 1fr 340px 420px;
+        gap: 22px;
+    }
+}
+
+@media (max-width: 1550px) {
+    .hud-main {
+        grid-template-columns: 270px 1fr 280px 340px;
+        gap: 12px;
+    }
+}
+
+.optics-panel {
+    display: flex;
+    flex-direction: column;
+}
+
+.optics-panel .visual-scanner {
+    display: flex;
+    flex-direction: column;
 }
 
 .hud-panel {
