@@ -13,6 +13,14 @@ Status: `todo · in-progress · review · blocked · done` · Priority: `P1 · P
 
 ## Active
 
+### [T-096] Configure Windows Autostart for Freja Client HUD
+- Owner: antigravity
+- Status: done
+- Priority: P1
+- Created-by: anders
+- Files: `scripts/setup_autostart.ps1`
+- Spec: Anders requested configuring Freja to automatically start when the computer boots/logs in. Investigated existing Windows startup configuration and identified that an existing startup shortcut (`FREJA Assistant.lnk` in `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup`) was pointing to the legacy path `C:\Users\ander\Documents\projekt\Freja assistent\Freja-AI-assistant\start-freja.bat` which no longer exists. Created reusable script `scripts/setup_autostart.ps1` and repaired the Windows Startup shortcut to point to `D:\projekt\Freja assistent\Freja-AI-assistant\start-freja.bat` with minimized window style (7) and working directory set to the project root. Tested and verified shortcut properties.
+
 ### [T-091] Complete removal of Personal Trainer (PT) subsystem (migrated to healthchat)
 - Owner: antigravity
 - Status: done
