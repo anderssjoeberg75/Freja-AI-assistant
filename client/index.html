@@ -178,11 +178,16 @@
 
             <!-- CENTER PANEL: ARC REACTOR CORE & CONTROLS -->
             <section class="center-panel">
-                <!-- Arc Reactor Visualizer -->
-                <div class="arc-container">
-                    <canvas id="arc-canvas" width="400" height="400"></canvas>
-                    <div class="arc-core-inner">
-                        <i class="fa-solid fa-brain glow-brain"></i>
+                <!-- Living Dust Orb Visualizer (Dust ORB No.004) -->
+                <div class="dust-orb-stage" id="dust-orb-container">
+                    <div class="orb-stage-header">
+                        <span class="orb-title"><i class="fa-solid fa-atom"></i> DUST ORB No.004</span>
+                        <span class="orb-stats" id="orb-stats">80,000 specks · 60 fps</span>
+                    </div>
+                    <dust-orb id="freja-orb"></dust-orb>
+                    <div class="orb-stage-footer">
+                        <span class="orb-status-chip status-idle" id="orb-status-chip">IDLE</span>
+                        <span class="orb-drag-hint">DRAG TO ROTATE · CLICK TO PULSE</span>
                     </div>
                 </div>
 
@@ -696,9 +701,11 @@
     </div>
 
 
-    <script src="sound.js?v=38"></script>
-    <script src="visualizer.js?v=38"></script>
-    <script src="speech.js?v=38"></script>
+    <script src="vendor/three.min.js"></script>
+    <script src="vendor/dust-orb.js"></script>
+    <script src="sound.js?v=39"></script>
+    <script src="visualizer.js?v=39"></script>
+    <script src="speech.js?v=39"></script>
     <script src="memory.js?v=38"></script>
     <script src="gemini.js?v=38"></script>
     <script src="theme.js?v=38"></script>

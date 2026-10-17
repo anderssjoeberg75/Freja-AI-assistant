@@ -34,15 +34,19 @@ FrejaUIController.prototype.bindEvents = function () {
             console.warn("[CAMERA] Device load warning:", e);
         }
 
-        // Initiate canvas visualizer animations
+        // Initiate Dust Orb visualizer animations
         try {
-            if (typeof ArcReactorVisualizer !== 'undefined') {
-                window.visualizer = new ArcReactorVisualizer('arc-canvas');
+            if (typeof DustOrbVisualizer !== 'undefined') {
+                window.visualizer = new DustOrbVisualizer('freja-orb');
+                window.visualizer.setThemeHue(self.getCurrentThemeHue());
+                window.visualizer.startAnimation();
+            } else if (typeof ArcReactorVisualizer !== 'undefined') {
+                window.visualizer = new ArcReactorVisualizer('freja-orb');
                 window.visualizer.setThemeHue(self.getCurrentThemeHue());
                 window.visualizer.startAnimation();
             }
         } catch (e) {
-            console.warn("[VISUALIZER] Canvas init warning:", e);
+            console.warn("[VISUALIZER] Orb init warning:", e);
         }
 
         // Ask permission for microphone in background

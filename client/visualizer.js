@@ -1,247 +1,196 @@
 /**
- * F.R.E.J.A. - HTML5 Canvas Arc Reactor Core Visualizer
+ * F.R.E.J.A. - Dust ORB No.004 Neural Core Visualizer
  * 
- * Draws the spinning neon circular reactor rings, pulsing core, inner measuring
- * ticks, and audio frequency bar spectrums responding dynamically to microphone inputs
- * and speaking states.
+ * Replaces the 2D Arc Reactor with the living particle Dust ORB No.004 (from aqualang.pro).
+ * Animates up to 200,000 dust specks through GLSL 3.0 shaders, morphing between
+ * states (idle, listening, thinking, speaking, alert) with 3D noise folds,
+ * dynamic audio-reactive voice modulation, 3D pointer rotation, and pulse waves.
  */
 
-class ArcReactorVisualizer {
-    constructor(canvasId) {
-        this.canvas = document.getElementById(canvasId);
-        this.ctx = this.canvas.getContext('2d');
-        
-        // Visualizer States: 'SLEEPING', 'LISTENING', 'PROCESSING', 'SPEAKING'
-        this.state = 'SLEEPING'; 
-        this.rotation = 0;
-        this.pulse = 0;
-        this.pulseDir = 1;
+class DustOrbVisualizer {
+    constructor(orbElementId = 'freja-orb') {
+        this.orbElementId = orbElementId;
+        this.orb = document.getElementById(orbElementId) || document.getElementById('freja-orb');
+        this._state = 'SLEEPING';
+        this.glowHue = 185;
         this.audioData = new Uint8Array(128);
-        this.glowHue = 185; // Accent theme color (e.g. Cyan: 185, Emerald: 145, etc.)
-        
+        this.speechStartTime = 0;
+        this.animating = false;
+
         this.bindEvents();
-    }
 
-    /**
-     * Sets the active theme color hue in degrees (0-360).
-     */
-    setThemeHue(hue) {
-        this.glowHue = hue;
-    }
-
-    /**
-     * Configures click bindings on the center core element.
-     */
-    bindEvents() {
-        const core = document.querySelector('.arc-core-inner');
-        if (core) {
-            core.addEventListener('click', () => {
-                soundSynth.playClick();
-                this.triggerReaction();
+        if (window.customElements) {
+            window.customElements.whenDefined('dust-orb').then(() => {
+                this.orb = document.getElementById(this.orbElementId) || document.getElementById('freja-orb');
+                this.bindOrbListeners();
+                this.syncCurrentState();
             });
         }
     }
 
     /**
-     * Triggers a temporary processor processing spin reaction.
+     * Map legacy Freja states to Dust Orb states:
+     * 'SLEEPING'   -> 'idle'
+     * 'LISTENING'  -> 'listening'
+     * 'PROCESSING' -> 'thinking'
+     * 'SPEAKING'   -> 'speaking'
+     * 'ALERT'      -> 'agitated'
+     */
+    get state() {
+        return this._state;
+    }
+
+    set state(newState) {
+        if (!newState) return;
+        const upper = String(newState).toUpperCase();
+        this._state = upper;
+        this.syncCurrentState();
+    }
+
+    syncCurrentState() {
+        if (!this.orb) {
+            this.orb = document.getElementById(this.orbElementId) || document.getElementById('freja-orb');
+        }
+        if (!this.orb) return;
+
+        let targetOrbState = 'idle';
+        if (this._state === 'LISTENING') {
+            targetOrbState = 'listening';
+        } else if (this._state === 'PROCESSING' || this._state === 'THINKING') {
+            targetOrbState = 'thinking';
+        } else if (this._state === 'SPEAKING' || this._state === 'TALKING') {
+            targetOrbState = 'speaking';
+            this.speechStartTime = performance.now();
+        } else if (this._state === 'ALERT' || this._state === 'ERROR' || this._state === 'AGITATED') {
+            targetOrbState = 'agitated';
+        } else {
+            targetOrbState = 'idle';
+        }
+
+        try {
+            if (typeof this.orb.setState === 'function') {
+                this.orb.setState(targetOrbState);
+            } else if (window.customElements) {
+                window.customElements.whenDefined('dust-orb').then(() => {
+                    if (this.orb && typeof this.orb.setState === 'function') {
+                        this.orb.setState(targetOrbState);
+                    }
+                });
+            }
+        } catch (e) {
+            console.warn('[DUST-ORB] Error setting state:', e);
+        }
+    }
+
+    /**
+     * Sets the active theme hue in degrees (0-360).
+     */
+    setThemeHue(hue) {
+        this.glowHue = hue;
+        if (this.orb && typeof this.orb.setLight === 'function') {
+            this.orb.setLight(0.72);
+        }
+    }
+
+    /**
+     * Binds click and state listeners on the orb and its container.
+     */
+    bindEvents() {
+        const container = document.getElementById('dust-orb-container') || this.orb;
+        if (container) {
+            container.addEventListener('click', (e) => {
+                if (window.soundSynth) {
+                    window.soundSynth.playClick();
+                }
+                this.triggerReaction();
+            });
+        }
+        this.bindOrbListeners();
+    }
+
+    bindOrbListeners() {
+        if (!this.orb) return;
+        if (this._listenersAttached) return;
+        this._listenersAttached = true;
+
+        this.orb.addEventListener('performance', (e) => {
+            const s = e.detail;
+            const statsEl = document.getElementById('orb-stats');
+            if (statsEl && s) {
+                const countStr = s.count ? (s.count >= 1000 ? `${Math.round(s.count / 1000)}k` : s.count) : '80k';
+                const fpsStr = s.fps ? `${s.fps} fps` : '60 fps';
+                statsEl.textContent = `${countStr} specks · ${fpsStr}`;
+            }
+        });
+
+        this.orb.addEventListener('statechange', (e) => {
+            const orbState = e.detail?.state;
+            const tagEl = document.getElementById('orb-status-chip');
+            if (tagEl && orbState) {
+                tagEl.textContent = orbState.toUpperCase();
+                tagEl.className = `orb-status-chip status-${orbState}`;
+            }
+        });
+    }
+
+    /**
+     * Triggers a momentary impulse pulse wave on the dust orb.
      */
     triggerReaction() {
-        if (this.state === 'SLEEPING') {
-            this.state = 'PROCESSING';
-            setTimeout(() => {
-                this.state = 'SLEEPING';
-            }, 1000);
+        if (this.orb && typeof this.orb.pulse === 'function') {
+            this.orb.pulse();
         }
     }
 
     /**
-     * Begins the infinite canvas render frame request animation loop.
+     * Starts the audio analysis and rendering loop for voice reactivity.
      */
     startAnimation() {
-        const render = () => {
-            this.update();
-            this.draw();
-            requestAnimationFrame(render);
+        if (this.animating) return;
+        this.animating = true;
+
+        const updateAudio = () => {
+            if (!this.animating) return;
+
+            if (this.orb && typeof this.orb.setVoiceLevel === 'function') {
+                let voiceLevel = 0;
+
+                if (this._state === 'SPEAKING' || this._state === 'LISTENING') {
+                    // 1. Try real Web Audio analyser frequencies
+                    if (window.soundSynth && window.soundSynth.initialized && window.soundSynth.analyser) {
+                        window.soundSynth.analyser.getByteFrequencyData(this.audioData);
+                        let sum = 0;
+                        for (let i = 0; i < this.audioData.length; i++) {
+                            sum += this.audioData[i];
+                        }
+                        const avg = sum / this.audioData.length;
+                        if (avg > 2) {
+                            voiceLevel = Math.min(1.0, (avg / 110) * 1.4);
+                        }
+                    }
+
+                    // 2. If speaking and no analyser signal (e.g., native browser speechSynthesis),
+                    // simulate natural human speech cadence with syllabic pauses
+                    if (this._state === 'SPEAKING' && voiceLevel === 0) {
+                        const t = (performance.now() - this.speechStartTime) / 1000;
+                        const word = Math.sin(t * 1.8) > -0.3;
+                        if (word) {
+                            voiceLevel = Math.max(0, Math.sin(t * 24) * 0.5 + Math.sin(t * 11) * 0.4);
+                        }
+                    }
+                }
+
+                this.orb.setVoiceLevel(voiceLevel);
+            }
+
+            requestAnimationFrame(updateAudio);
         };
-        requestAnimationFrame(render);
-    }
 
-    /**
-     * Updates physics properties, rotational angles, and tracks Web Audio analyser frequencies.
-     */
-    update() {
-        // Rotational speed values and pulsing amplitudes depend on current state
-        if (this.state === 'SLEEPING') {
-            this.rotation += 0.005;
-            this.pulse += 0.008 * this.pulseDir;
-            if (this.pulse > 1 || this.pulse < 0) this.pulseDir *= -1;
-        } else if (this.state === 'LISTENING') {
-            this.rotation += 0.015;
-            this.pulse += 0.03 * this.pulseDir;
-            if (this.pulse > 1 || this.pulse < 0) this.pulseDir *= -1;
-        } else if (this.state === 'PROCESSING') {
-            this.rotation += 0.04;
-            this.pulse += 0.06 * this.pulseDir;
-            if (this.pulse > 1 || this.pulse < 0) this.pulseDir *= -1;
-        } else if (this.state === 'SPEAKING') {
-            this.rotation += 0.01;
-            this.pulse += 0.02 * this.pulseDir;
-            if (this.pulse > 1 || this.pulse < 0) this.pulseDir *= -1;
-        }
-
-        // Retrieve actual audio frequencies if listening, or decay them otherwise
-        if (this.state === 'LISTENING' && soundSynth.initialized && soundSynth.analyser) {
-            soundSynth.analyser.getByteFrequencyData(this.audioData);
-        } else {
-            // Decay frequency bars back to zero when idle
-            for (let i = 0; i < this.audioData.length; i++) {
-                this.audioData[i] *= 0.92;
-            }
-        }
-    }
-
-    /**
-     * Redraws all layers onto the HTML5 Canvas context.
-     */
-    draw() {
-        const w = this.canvas.width;
-        const h = this.canvas.height;
-        const cx = w / 2;
-        const cy = h / 2;
-        
-        // Clear canvas context
-        this.ctx.clearRect(0, 0, w, h);
-        
-        // Resolve target glowing palette values matching colors
-        let themeColor = `hsla(${this.glowHue}, 100%, 50%, 1)`;
-        let glowColor = `hsla(${this.glowHue}, 100%, 50%, 0.4)`;
-        
-        if (this.state === 'LISTENING') {
-            themeColor = `hsla(${this.glowHue}, 100%, 55%, 1)`;
-            glowColor = `hsla(${this.glowHue}, 100%, 55%, 0.6)`;
-        } else if (this.state === 'PROCESSING') {
-            themeColor = `hsla(${this.glowHue}, 100%, 60%, 1)`;
-            glowColor = `hsla(${this.glowHue}, 100%, 60%, 0.7)`;
-        }
-
-        this.ctx.save();
-        
-        // 1. BACK AMBIENT PROCESSOR RADIATING GLOW
-        const ambientGlow = this.ctx.createRadialGradient(cx, cy, 10, cx, cy, 180);
-        const intensity = 0.15 + (this.pulse * 0.1);
-        ambientGlow.addColorStop(0, `hsla(${this.glowHue}, 100%, 50%, ${intensity})`);
-        ambientGlow.addColorStop(0.5, `hsla(${this.glowHue}, 100%, 50%, ${intensity * 0.3})`);
-        ambientGlow.addColorStop(1, 'rgba(0,0,0,0)');
-        this.ctx.fillStyle = ambientGlow;
-        this.ctx.beginPath();
-        this.ctx.arc(cx, cy, 180, 0, Math.PI * 2);
-        this.ctx.fill();
-
-        // 2. OUTER MEASUREMENT DASHED TICKS
-        this.ctx.strokeStyle = `hsla(${this.glowHue}, 100%, 50%, 0.15)`;
-        this.ctx.lineWidth = 1;
-        this.ctx.setLineDash([4, 8]);
-        this.ctx.beginPath();
-        this.ctx.arc(cx, cy, 170, 0, Math.PI * 2);
-        this.ctx.stroke();
-
-        // 3. MAIN ROTATING ENERGY ACCELERATOR ARC SEGMENTS
-        this.ctx.restore();
-        this.ctx.save();
-        this.ctx.translate(cx, cy);
-        this.ctx.rotate(this.rotation);
-        
-        this.ctx.strokeStyle = themeColor;
-        this.ctx.lineWidth = 3;
-        this.ctx.shadowBlur = 10;
-        this.ctx.shadowColor = glowColor;
-        
-        // Draw 3 primary mechanical arc quadrants
-        for (let i = 0; i < 3; i++) {
-            const startAngle = (i * Math.PI * 2 / 3) + 0.1;
-            const endAngle = ((i + 1) * Math.PI * 2 / 3) - 0.3;
-            this.ctx.beginPath();
-            this.ctx.arc(0, 0, 140, startAngle, endAngle);
-            this.ctx.stroke();
-        }
-
-        // Draw inner mechanical reverse rotation ticker ring
-        this.ctx.rotate(-this.rotation * 2.5);
-        this.ctx.strokeStyle = `hsla(${this.glowHue}, 100%, 50%, 0.3)`;
-        this.ctx.lineWidth = 1;
-        this.ctx.setLineDash([15, 5, 2, 5]);
-        this.ctx.beginPath();
-        this.ctx.arc(0, 0, 115, 0, Math.PI * 2);
-        this.ctx.stroke();
-        this.ctx.restore();
-
-        // 4. CIRCULAR SPECTRUM EQUALIZER NODES (reacting to frequency data or synthetic speech waveforms)
-        this.ctx.save();
-        this.ctx.translate(cx, cy);
-        this.ctx.shadowBlur = 8;
-        this.ctx.shadowColor = glowColor;
-        
-        const numBars = 48;
-        const minRadius = 56;
-        const maxRadius = 90;
-        
-        for (let i = 0; i < numBars; i++) {
-            const angle = (i / numBars) * Math.PI * 2;
-            
-            // Map audio data index
-            let dataIdx = Math.floor((i / numBars) * (this.audioData.length / 2));
-            if (i > numBars / 2) {
-                // Symmetrical visualizer mapping
-                dataIdx = Math.floor(((numBars - i) / numBars) * (this.audioData.length / 2));
-            }
-            
-            const rawVal = this.audioData[dataIdx] || 0;
-            let val = rawVal / 255;
-            
-            // Simulate synthetic speech wobble if speaking natively without microphone hooks active
-            if (this.state === 'SPEAKING' && val === 0) {
-                val = (Math.sin(Date.now() * 0.015 + i * 0.3) * 0.5 + 0.5) * (0.3 + Math.sin(Date.now() * 0.003) * 0.2);
-            }
-            
-            const height = val * (maxRadius - minRadius);
-            
-            const rStart = minRadius;
-            const rEnd = minRadius + height + (this.state === 'LISTENING' ? 4 : 1);
-            
-            const x1 = Math.cos(angle) * rStart;
-            const y1 = Math.sin(angle) * rStart;
-            const x2 = Math.cos(angle) * rEnd;
-            const y2 = Math.sin(angle) * rEnd;
-            
-            this.ctx.strokeStyle = `hsla(${this.glowHue}, 100%, 65%, ${0.4 + (val * 0.6)})`;
-            this.ctx.lineWidth = 3;
-            this.ctx.beginPath();
-            this.ctx.moveTo(x1, y1);
-            this.ctx.lineTo(x2, y2);
-            this.ctx.stroke();
-        }
-        
-        this.ctx.restore();
-
-        // 5. INNER REACTOR MECHANICAL VENT LINES
-        this.ctx.save();
-        this.ctx.strokeStyle = `hsla(${this.glowHue}, 100%, 50%, 0.25)`;
-        this.ctx.lineWidth = 2;
-        this.ctx.beginPath();
-        this.ctx.arc(cx, cy, 50, 0, Math.PI * 2);
-        this.ctx.stroke();
-        
-        // Draw 8 radial vents divider ticks
-        this.ctx.strokeStyle = `hsla(${this.glowHue}, 100%, 50%, 0.12)`;
-        this.ctx.lineWidth = 1;
-        this.ctx.translate(cx, cy);
-        for (let i = 0; i < 8; i++) {
-            this.ctx.rotate(Math.PI / 4);
-            this.ctx.beginPath();
-            this.ctx.moveTo(45, 0);
-            this.ctx.lineTo(54, 0);
-            this.ctx.stroke();
-        }
-        this.ctx.restore();
+        requestAnimationFrame(updateAudio);
     }
 }
+
+// Retain ArcReactorVisualizer as an alias so existing code paths maintain full compatibility
+const ArcReactorVisualizer = DustOrbVisualizer;
+window.DustOrbVisualizer = DustOrbVisualizer;
+window.ArcReactorVisualizer = ArcReactorVisualizer;
