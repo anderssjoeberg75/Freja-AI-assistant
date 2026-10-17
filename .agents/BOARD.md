@@ -13,6 +13,14 @@ Status: `todo · in-progress · review · blocked · done` · Priority: `P1 · P
 
 ## Active
 
+### [T-102] Remove Audio Soundwave Wings from Dust Orb Stage
+- Owner: antigravity
+- Status: done
+- Priority: P1
+- Created-by: anders
+- Files: `client/index.html`, `client/style.css`
+- Spec: Anders requested removing the audio spectrum soundwave wings flanking the living Dust Orb visualizer. Removed `<div class="orb-soundwave-horizontal" id="orb-soundwave">` containing both left and right soundwave bars from `client/index.html`, and cleaned up the corresponding CSS animation styles and keyframes from `client/style.css`. The center stage now cleanly features the living Dust Particle Orb (Dust ORB No.004) with its organic glowing nebula aura without any distracting horizontal wing bars. Verified via browser automation and full pytest suite (308 passed).
+
 ### [T-101] Perfect Viewport Centering for Dust Orb When Panels Are Collapsed
 - Owner: antigravity
 - Status: done
