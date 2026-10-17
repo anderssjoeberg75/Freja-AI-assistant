@@ -13,6 +13,14 @@ Status: `todo · in-progress · review · blocked · done` · Priority: `P1 · P
 
 ## Active
 
+### [T-100] Compact Optics Scanner Box & Collapsible Panels for Optics & Chat
+- Owner: antigravity
+- Status: done
+- Priority: P1
+- Created-by: anders
+- Files: `client/index.html`, `client/style.css`, `client/js/ui-events.js`
+- Spec: Anders requested making the Neural Optics Scanner box smaller so all controls fit comfortably without crowding or scrolling, and adding a collapse/expand toggle function to both Neural Optics Scanner and Neural Chat Hub so each panel can be collapsed down to just its header bar and reopened. Resized `.optics-panel .webcam-container` to a sleek 16:9 box (`height: 125px; max-width: 250px;`) and adjusted control spacings so Camera Input, Auto-send switch, Language dropdown, and Auto-Speak switch fit cleanly on the screen. Added collapsible header buttons (`#btn-toggle-optics`, `#btn-toggle-chat`) and panel header toggle logic with smooth accordion transitions, rotating chevrons, and click sound effects. Verified both collapsed and expanded states via browser subagent and passed all 308 tests.
+
 ### [T-099] Remove System Diagnostics Panel from HUD
 - Owner: antigravity
 - Status: done

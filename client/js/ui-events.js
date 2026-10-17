@@ -206,6 +206,47 @@ FrejaUIController.prototype.bindEvents = function () {
         });
     }
 
+    // Collapsible panels handler (Neural Optics Scanner & Neural Chat Hub)
+    const setupCollapsiblePanel = (panelId, btnId) => {
+        const panel = document.getElementById(panelId);
+        const btn = document.getElementById(btnId);
+        if (!panel) return;
+
+        const togglePanel = (e) => {
+            if (e) {
+                if (e.target.closest('#btn-clear-chat')) return;
+                e.stopPropagation();
+            }
+            const isCollapsed = panel.classList.toggle('is-collapsed');
+            if (btn) {
+                const icon = btn.querySelector('i');
+                if (icon) {
+                    icon.className = isCollapsed ? 'fa-solid fa-chevron-down' : 'fa-solid fa-chevron-up';
+                }
+                btn.setAttribute('title', isCollapsed ? 'Expandera panel' : 'Fäll ihop panel');
+            }
+            try { soundSynth.playClick(); } catch (err) {}
+            const panelName = panelId.replace('panel-', '').toUpperCase();
+            self.writeLog(`${panelName} PANEL ${isCollapsed ? 'COLLAPSED' : 'EXPANDED'}`, "sys");
+        };
+
+        if (btn) {
+            btn.addEventListener('click', togglePanel);
+        }
+
+        const header = panel.querySelector('.panel-header');
+        if (header) {
+            header.addEventListener('click', (e) => {
+                if (panel.classList.contains('is-collapsed') || e.target.closest('h2, .icon-accent')) {
+                    togglePanel(e);
+                }
+            });
+        }
+    };
+
+    setupCollapsiblePanel('panel-optics', 'btn-toggle-optics');
+    setupCollapsiblePanel('panel-chat', 'btn-toggle-chat');
+
     // Clear Chat button click trigger
     const btnClearChat = document.getElementById('btn-clear-chat');
     if (btnClearChat) {

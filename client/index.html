@@ -147,10 +147,15 @@
             </section>
 
             <!-- NEURAL OPTICS SCANNER PANEL (Placed to the left of Chat Hub) -->
-            <section class="hud-panel optics-panel">
+            <section class="hud-panel optics-panel" id="panel-optics">
                 <div class="panel-header">
                     <i class="fa-solid fa-eye icon-accent"></i>
                     <h2>NEURAL OPTICS SCANNER</h2>
+                    <div class="panel-header-actions">
+                        <button class="panel-header-btn btn-panel-collapse" id="btn-toggle-optics" title="Fäll ihop / expandera">
+                            <i class="fa-solid fa-chevron-up"></i>
+                        </button>
+                    </div>
                 </div>
                 <div class="panel-content">
                     <div class="visual-scanner">
@@ -205,13 +210,18 @@
             </section>
 
             <!-- RIGHT PANEL: CHAT HUB & TERMINAL LOG -->
-            <section class="hud-panel right-panel">
+            <section class="hud-panel right-panel" id="panel-chat">
                 <div class="panel-header">
                     <i class="fa-solid fa-comments icon-accent"></i>
                     <h2>NEURAL CHAT HUB</h2>
-                    <button id="btn-clear-chat" class="panel-header-btn" title="Clear the chat history">
-                        <i class="fa-solid fa-trash-can"></i>
-                    </button>
+                    <div class="panel-header-actions">
+                        <button id="btn-clear-chat" class="panel-header-btn btn-danger" title="Clear the chat history">
+                            <i class="fa-solid fa-trash-can"></i>
+                        </button>
+                        <button class="panel-header-btn btn-panel-collapse" id="btn-toggle-chat" title="Fäll ihop / expandera">
+                            <i class="fa-solid fa-chevron-up"></i>
+                        </button>
+                    </div>
                 </div>
                 
                 <!-- Chats will be listed here -->
