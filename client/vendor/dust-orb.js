@@ -73,7 +73,10 @@ const VERTEX = `
     p.xz=rotate(t*.035+uRotate.x)*p.xz;p.yz=rotate(.12*sin(t*.16)+uRotate.y)*p.yz;
     vec3 emberA=vec3(.28*sin(t*.42),-.18+.18*cos(t*.36),.35);
     vec3 emberB=vec3(-.36,.30*sin(t*.53),-.10);
-    float heat=exp(-dot(p-emberA,p-emberA)*2.9)+.55*exp(-dot(p-emberB,p-emberB)*5.);
+
+    // Intense central core point heat (focused at center radius < 0.65)
+    float centerHeat = exp(-dot(p, p) * 3.6);
+    float heat = exp(-dot(p-emberA,p-emberA)*2.9) + .55*exp(-dot(p-emberB,p-emberB)*5.) + centerHeat * 2.4;
     float flicker=.72+.16*sin(t*2.6+sin(t*1.1))+.08*sin(t*6.7);
     heat*=uLight*(.65+anger*1.6+speak*syllable*.9+uPulse*.8)*flicker;
 
@@ -83,10 +86,12 @@ const VERTEX = `
     darkDust=mix(darkDust,vec3(.63,.56,.46),think*.35);
     darkDust=mix(darkDust,vec3(.44,.65,.60),speak*.45);
 
-    vec3 darkEmber=mix(vec3(1.,.23,.075),vec3(.14,.55,.92),listen);
+    // Deep burning crimson red for dark mode core
+    vec3 redCoreDark = vec3(1.0, 0.04, 0.02);
+    vec3 darkEmber=mix(redCoreDark,vec3(.14,.55,.92),listen);
     darkEmber=mix(darkEmber,vec3(1.,.55,.12),think);
     darkEmber=mix(darkEmber,vec3(.20,.94,.63),speak);
-    darkEmber=mix(darkEmber,vec3(1.,.055,.024),anger);
+    darkEmber=mix(darkEmber,vec3(1.,.02,.01),anger);
 
     // Light background palette: rich contrast so particles stand out on white
     vec3 lightDust=vec3(.18,.25,.34);
@@ -94,25 +99,32 @@ const VERTEX = `
     lightDust=mix(lightDust,vec3(.62,.32,.05),think*.65);
     lightDust=mix(lightDust,vec3(.05,.50,.32),speak*.65);
 
-    vec3 lightEmber=mix(vec3(.82,.14,.04),vec3(.04,.42,.82),listen);
+    // Deep ruby red for light mode core
+    vec3 redCoreLight = vec3(0.92, 0.04, 0.03);
+    vec3 lightEmber=mix(redCoreLight,vec3(.04,.42,.82),listen);
     lightEmber=mix(lightEmber,vec3(.82,.38,.04),think);
     lightEmber=mix(lightEmber,vec3(.04,.64,.38),speak);
-    lightEmber=mix(lightEmber,vec3(.88,.04,.04),anger);
+    lightEmber=mix(lightEmber,vec3(.92,.02,.02),anger);
 
     vec3 dust=mix(darkDust,lightDust,uLightBg);
     vec3 ember=mix(darkEmber,lightEmber,uLightBg);
 
+    // Make the exact center point intensely red
+    vec3 pureRed = mix(vec3(1.0, 0.03, 0.02), vec3(0.88, 0.04, 0.02), uLightBg);
+    ember = mix(ember, pureRed, centerHeat * 0.90);
+
     float front=smoothstep(-1.5,1.2,p.z);
     float edge=.55+.45*pow(abs(normalize(q).z),.65);
-    vColor=dust*(.48+front*.53)*edge+ember*heat*(uGas>.5?mix(2.3,1.4,uLightBg):mix(.30,.55,uLightBg));
+    vColor=dust*(.48+front*.53)*edge+ember*heat*(uGas>.5?mix(2.6,1.5,uLightBg):mix(.35,.65,uLightBg));
     float size=mix(.70,1.70,aSeed.z);
     float alphaBase=mix((.22+aSeed.y*.22)*mix(.48,1.,front)*(1.-fringe*.53),
                         (.45+aSeed.y*.35)*mix(.65,1.,front)*(1.-fringe*.35), uLightBg);
-    vAlpha=alphaBase*uDensity;
+    vAlpha=alphaBase*uDensity + centerHeat * 0.25;
     if(uGas>.5){
       size=mix(18.,42.,aSeed.z);
-      vColor=ember*heat*mix(2.3,1.2,uLightBg);
-      vAlpha=mix(.027,.045,uLightBg)*uDensity;
+      vec3 gasRed = mix(vec3(1.0, 0.04, 0.02), vec3(0.90, 0.03, 0.02), uLightBg);
+      vColor=mix(ember, gasRed, 0.82)*heat*mix(2.8,1.5,uLightBg);
+      vAlpha=mix(.038,.065,uLightBg)*uDensity;
     }
     vec4 mv=modelViewMatrix*vec4(p,1.);
     gl_Position=projectionMatrix*mv;
@@ -702,13 +714,9 @@ class DustOrb extends HTMLElement {
   _renderCPU(t, weights, energy, light, isLight = false) {
     const c = this._ctx, w = this._w, h = this._h, scale = Math.min(w, h) * .33;
     c.clearRect(0, 0, w, h);
-    const warm = weights[2] + weights[4];
-    let r = warm > 0.3 ? 220 : 155, g = weights[4] > .5 ? 85 : 180, b = weights[4] > .5 ? 65 : 193;
-    if (isLight) {
-      r = Math.floor(r * 0.4);
-      g = Math.floor(g * 0.4);
-      b = Math.floor(b * 0.4);
-    }
+    let r = isLight ? 210 : 255;
+    let g = weights[4] > .5 ? 20 : (isLight ? 25 : 35);
+    let b = weights[4] > .5 ? 15 : (isLight ? 20 : 30);
     const glow = c.createRadialGradient(w * .5, h * .5, 0, w * .5, h * .5, scale);
     glow.addColorStop(0, `rgba(${r},${g},${b},${light * (isLight ? .14 : .08)})`);
     glow.addColorStop(1, 'rgba(0,0,0,0)');
