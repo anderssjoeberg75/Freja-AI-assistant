@@ -540,17 +540,17 @@ body {
     padding: 20px;
 }
 
-/* Living Dust Orb Stage - Fully transparent to adapt to any background */
+/* Living Dust Orb Stage - 2x size, fully transparent */
 .dust-orb-stage {
-    width: 390px;
-    height: 390px;
+    width: min(780px, 62vh);
+    height: min(780px, 62vh);
     max-width: 90vw;
     aspect-ratio: 1;
     position: relative;
     display: flex;
     justify-content: center;
     align-items: center;
-    margin-bottom: 20px;
+    margin-bottom: 15px;
     background: transparent !important;
     border: none !important;
     box-shadow: none !important;
