@@ -13,6 +13,14 @@ Status: `todo · in-progress · review · blocked · done` · Priority: `P1 · P
 
 ## Active
 
+### [T-099] Remove System Diagnostics Panel from HUD
+- Owner: antigravity
+- Status: done
+- Priority: P1
+- Created-by: anders
+- Files: `client/index.html`, `client/style.css`
+- Spec: Anders requested removing the System Diagnostics panel entirely from the HUD. Removed `<section class="hud-panel left-panel">` containing CPU, Neural Temp, RAM, and Network Latency gauges. Relocated `QUICK CONTROLS` (Language select and Auto-Speak switch) cleanly into `.optics-panel` below camera controls so quick settings and DOM event bindings remain functional. Updated `.hud-main` to a spacious 3-column layout (`1fr 340px 420px`, ultrawide `1fr 380px 460px`) giving the central Dust Particle Orb visualizer expansive room on the left/center while keeping Neural Optics Scanner and Neural Chat Hub docked to the right. Verified in browser subagent and full pytest suite (308 passed).
+
 ### [T-098] Relocate Optics Scanner & Camera Input to Left of Neural Chat Hub
 - Owner: antigravity
 - Status: done

@@ -74,80 +74,6 @@
 
         <!-- MAIN LAYOUT -->
         <main class="hud-main">
-            <!-- LEFT PANEL: DIAGNOSTICS & SYSTEM CONFIG -->
-            <section class="hud-panel left-panel">
-                <div class="panel-header">
-                    <i class="fa-solid fa-gauge-high icon-accent"></i>
-                    <h2>SYSTEM DIAGNOSTICS</h2>
-                </div>
-                <div class="panel-content">
-                    <!-- Gauge animations -->
-                    <div class="diag-group">
-                        <div class="diag-label">
-                            <span>CORES LOAD</span>
-                            <span class="diag-val" id="val-cpu">24%</span>
-                        </div>
-                        <div class="progress-bar-container">
-                            <div class="progress-bar" id="bar-cpu" style="width: 24%"></div>
-                        </div>
-                    </div>
-
-                    <div class="diag-group">
-                        <div class="diag-label">
-                            <span>NEURAL TEMP</span>
-                            <span class="diag-val" id="val-temp">42.8 °C</span>
-                        </div>
-                        <div class="progress-bar-container">
-                            <div class="progress-bar" id="bar-temp" style="width: 42.8%"></div>
-                        </div>
-                    </div>
-
-                    <div class="diag-group">
-                        <div class="diag-label">
-                            <span>COGNITIVE RAM</span>
-                            <span class="diag-val" id="val-ram">6.2 GB / 16 GB</span>
-                        </div>
-                        <div class="progress-bar-container">
-                            <div class="progress-bar" id="bar-ram" style="width: 38.7%"></div>
-                        </div>
-                    </div>
-
-                    <div class="diag-group">
-                        <div class="diag-label">
-                            <span>NETWORK LATENCY</span>
-                            <span class="diag-val" id="val-ping">12 ms</span>
-                        </div>
-                        <div class="progress-bar-container">
-                            <div class="progress-bar" id="bar-ping" style="width: 12%"></div>
-                        </div>
-                    </div>
-
-                    <hr class="panel-divider">
-
-                    <!-- Speech Settings Shortcuts -->
-                    <div class="quick-settings">
-                        <h3>QUICK CONTROLS</h3>
-                        <div class="control-row">
-                            <label for="select-lang-quick">Language</label>
-                            <select id="select-lang-quick" class="hud-select">
-                                <option value="sv-SE" selected>Svenska (SE)</option>
-                                <option value="en-US">English (US)</option>
-                            </select>
-                        </div>
-                        <div class="control-row-toggle">
-                            <span>Auto-Speak Responses</span>
-                            <label class="hud-switch">
-                                <input type="checkbox" id="chk-autospeak" checked>
-                                <span class="slider"></span>
-                            </label>
-                        </div>
-                    </div>
-                </div>
-                <div class="panel-footer">
-                    <span>SECTOR: 09A64FAF</span>
-                </div>
-            </section>
-
             <!-- CENTER PANEL: ARC REACTOR CORE & CONTROLS -->
             <section class="center-panel">
                 <!-- Living Dust Orb Visualizer (Dust ORB No.004) -->
@@ -246,6 +172,27 @@
                             <span style="font-size: 11px; color: var(--color-text-muted);">Auto-send video stream</span>
                             <label class="hud-switch">
                                 <input type="checkbox" id="chk-auto-optics" checked>
+                                <span class="slider"></span>
+                            </label>
+                        </div>
+                    </div>
+
+                    <hr class="panel-divider">
+
+                    <!-- Speech Settings Shortcuts -->
+                    <div class="quick-settings">
+                        <h3>QUICK CONTROLS</h3>
+                        <div class="control-row">
+                            <label for="select-lang-quick">Language</label>
+                            <select id="select-lang-quick" class="hud-select">
+                                <option value="sv-SE" selected>Svenska (SE)</option>
+                                <option value="en-US">English (US)</option>
+                            </select>
+                        </div>
+                        <div class="control-row-toggle">
+                            <span>Auto-Speak Responses</span>
+                            <label class="hud-switch">
+                                <input type="checkbox" id="chk-autospeak" checked>
                                 <span class="slider"></span>
                             </label>
                         </div>
