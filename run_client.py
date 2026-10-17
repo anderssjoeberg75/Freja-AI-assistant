@@ -17,7 +17,21 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parent
 CLIENT_DIR = PROJECT_ROOT / "client"
 PORT = int(os.environ.get("CLIENT_PORT", "5000"))
-BACKEND_TARGET = os.environ.get("BACKEND_URL", "http://localhost:8888")
+
+def _detect_backend_target() -> str:
+    if "BACKEND_URL" in os.environ:
+        return os.environ["BACKEND_URL"]
+    # Check if dedicated backend or localhost is reachable
+    for candidate in ("http://192.168.107.15:8888", "http://localhost:8888"):
+        try:
+            req = urllib.request.Request(candidate.rstrip("/") + "/", method="GET")
+            urllib.request.urlopen(req, timeout=1).close()
+            return candidate
+        except Exception:
+            pass
+    return "http://192.168.107.15:8888"
+
+BACKEND_TARGET = _detect_backend_target()
 
 # Most API calls are database reads that answer in milliseconds, so a short timeout is the
 # right way to notice a dead backend. Model-backed endpoints are a different animal: they
@@ -101,7 +115,7 @@ class ProxyHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                 os.environ.setdefault("FREJA_ENV", "dev")
                 from backend.database import get_api_key
                 db_token = get_api_key("freja_access_token")
-                if db_token and (not token or "•" in token or token != db_token):
+                if db_token and (not token or "•" in token):
                     headers["X-Freja-Token"] = db_token
             except Exception:
                 pass
