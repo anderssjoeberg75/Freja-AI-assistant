@@ -181,9 +181,15 @@ class DustOrbVisualizer {
                 }
 
                 this.orb.setVoiceLevel(voiceLevel);
-            }
 
-            requestAnimationFrame(updateAudio);
+                const swEl = document.getElementById('orb-soundwave');
+                if (swEl) {
+                    if (this._state === 'SPEAKING' || this._state === 'LISTENING' || voiceLevel > 0.05) {
+                        swEl.classList.add('active');
+                    } else {
+                        swEl.classList.remove('active');
+                    }
+                }
         };
 
         requestAnimationFrame(updateAudio);

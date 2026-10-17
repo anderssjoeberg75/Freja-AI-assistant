@@ -13,6 +13,14 @@ Status: `todo · in-progress · review · blocked · done` · Priority: `P1 · P
 
 ## Active
 
+### [T-097] Modern Dark Glassmorphism UI & Ambient Audio Visuals for Freja
+- Owner: antigravity
+- Status: done
+- Priority: P1
+- Created-by: anders
+- Files: `client/style.css`, `client/index.html`, `client/visualizer.js`, `client/js/ui-events.js`
+- Spec: Anders requested a modern, stylish dark redesign of Freja with rich animations while keeping the living Dust Orb (No.004) intact. Redesigned the entire interface to default to deep space obsidian dark mode (`#03060f` with radial cosmic gradient) and eliminated the washed-out light mode default. Upgraded all panels to luxury dark glassmorphism (`rgba(8, 14, 26, 0.75)`, `backdrop-filter: blur(24px)`, rounded 20px corners, subtle cyan/violet gradient border glow). Modernized telemetry gauges with rounded pill progress bars and glowing leading-edge sparks. Preserved the central living dust orb while adding an organic breathing cosmic nebula aura and flanking animated audio spectrum soundwave wings that react to vocal states. Replaced text command bar and mic button with modern floating pill and circular reactor trigger with dashed rotation and breathing ripple rings. Modernized chat bubbles and terminal logs. Verified clean live UI in browser and passed all 308 tests.
+
 ### [T-096] Configure Windows Autostart for Freja Client HUD
 - Owner: antigravity
 - Status: done
