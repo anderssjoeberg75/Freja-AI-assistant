@@ -288,6 +288,8 @@ body {
     gap: 20px;
     flex: 1;
     height: calc(100vh - 110px);
+    position: relative;
+    transition: grid-template-columns 0.4s cubic-bezier(0.16, 1, 0.3, 1), gap 0.4s ease;
 }
 
 @media (min-width: 2400px) {
@@ -302,6 +304,63 @@ body {
         grid-template-columns: 1fr 300px 360px;
         gap: 14px;
     }
+}
+
+/* Individual Panel Collapsed States in Grid */
+.hud-main.optics-collapsed {
+    grid-template-columns: 1fr 240px 420px;
+}
+@media (min-width: 2400px) {
+    .hud-main.optics-collapsed {
+        grid-template-columns: 1fr 260px 460px;
+    }
+}
+
+.hud-main.chat-collapsed {
+    grid-template-columns: 1fr 340px 240px;
+}
+@media (min-width: 2400px) {
+    .hud-main.chat-collapsed {
+        grid-template-columns: 1fr 380px 260px;
+    }
+}
+
+/* BOTH PANELS COLLAPSED: PERFECTLY CENTER THE LIVING ORB ACROSS ENTIRE VIEWPORT */
+.hud-main.both-collapsed {
+    grid-template-columns: 1fr !important;
+    gap: 0 !important;
+}
+
+.hud-main.both-collapsed .center-panel {
+    grid-column: 1 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 auto !important;
+    display: flex !important;
+    flex-direction: column !important;
+    justify-content: center !important;
+    align-items: center !important;
+    transition: all 0.4s cubic-bezier(0.16, 1, 0.3, 1) !important;
+}
+
+.hud-main.both-collapsed .optics-panel {
+    position: absolute !important;
+    top: 0 !important;
+    right: 286px !important;
+    width: 270px !important;
+    z-index: 50 !important;
+    background: rgba(8, 14, 26, 0.95) !important;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.8), 0 0 16px rgba(0, 240, 255, 0.15) !important;
+}
+
+.hud-main.both-collapsed .right-panel {
+    position: absolute !important;
+    top: 0 !important;
+    right: 0 !important;
+    width: 270px !important;
+    z-index: 50 !important;
+    background: rgba(8, 14, 26, 0.95) !important;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.8), 0 0 16px rgba(0, 240, 255, 0.15) !important;
 }
 
 .optics-panel {

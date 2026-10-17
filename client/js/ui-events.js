@@ -207,6 +207,24 @@ FrejaUIController.prototype.bindEvents = function () {
     }
 
     // Collapsible panels handler (Neural Optics Scanner & Neural Chat Hub)
+    const updateMainGridState = () => {
+        const hudMain = document.querySelector('.hud-main');
+        if (!hudMain) return;
+        const panelOptics = document.getElementById('panel-optics');
+        const panelChat = document.getElementById('panel-chat');
+        const opticsCollapsed = panelOptics?.classList.contains('is-collapsed') || false;
+        const chatCollapsed = panelChat?.classList.contains('is-collapsed') || false;
+
+        hudMain.classList.toggle('both-collapsed', opticsCollapsed && chatCollapsed);
+        hudMain.classList.toggle('optics-collapsed', opticsCollapsed && !chatCollapsed);
+        hudMain.classList.toggle('chat-collapsed', chatCollapsed && !opticsCollapsed);
+
+        // Notify Dust Orb and Visualizer to center/resize immediately
+        setTimeout(() => {
+            window.dispatchEvent(new Event('resize'));
+        }, 100);
+    };
+
     const setupCollapsiblePanel = (panelId, btnId) => {
         const panel = document.getElementById(panelId);
         const btn = document.getElementById(btnId);
@@ -228,6 +246,7 @@ FrejaUIController.prototype.bindEvents = function () {
             try { soundSynth.playClick(); } catch (err) {}
             const panelName = panelId.replace('panel-', '').toUpperCase();
             self.writeLog(`${panelName} PANEL ${isCollapsed ? 'COLLAPSED' : 'EXPANDED'}`, "sys");
+            updateMainGridState();
         };
 
         if (btn) {

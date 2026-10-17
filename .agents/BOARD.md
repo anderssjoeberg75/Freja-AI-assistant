@@ -13,6 +13,14 @@ Status: `todo · in-progress · review · blocked · done` · Priority: `P1 · P
 
 ## Active
 
+### [T-101] Perfect Viewport Centering for Dust Orb When Panels Are Collapsed
+- Owner: antigravity
+- Status: done
+- Priority: P1
+- Created-by: anders
+- Files: `client/style.css`, `client/js/ui-events.js`
+- Spec: Anders requested centering the Dust Orb on the screen when the panels (Neural Optics Scanner and Neural Chat Hub) are collapsed. Configured dynamic grid states in `ui-events.js` (`updateMainGridState()`) and CSS rules for `.hud-main.both-collapsed`. When both panels are collapsed, `.hud-main` switches to `grid-template-columns: 1fr !important`, `.center-panel` spans the full viewport width with `margin: 0 auto; justify-content: center; align-items: center;`, and the two collapsed header bars dock cleanly at the top-right corner (`top: 0; right: 286px` and `top: 0; right: 0`). Verified via browser automation: in 3440px viewport, orb center X measured at exactly 1720px (0px deviation from exact mathematical screen center). Re-opening either or both panels smoothly restores their in-flow grid columns. Full pytest suite passed (308 passed).
+
 ### [T-100] Compact Optics Scanner Box & Collapsible Panels for Optics & Chat
 - Owner: antigravity
 - Status: done
