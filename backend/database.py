@@ -100,7 +100,19 @@ def get_db_connection():
     else:
         conn = engine.raw_connection()
         try:
+            if hasattr(conn, "rollback"):
+                try:
+                    conn.rollback()
+                except Exception:
+                    pass
             yield _QmarkCompatConnection(conn)
+        except Exception:
+            if hasattr(conn, "rollback"):
+                try:
+                    conn.rollback()
+                except Exception:
+                    pass
+            raise
         finally:
             conn.close()
 
@@ -172,24 +184,26 @@ def set_api_key(key_name: str, value: str, user_id: int = 1):
     with get_db_connection() as conn:
         cursor = conn.cursor()
         for k in keys_to_set:
-            try:
-                cursor.execute(
-                    """
-                    INSERT INTO api_keys (user_id, key_name, key_value)
-                    VALUES (?, ?, ?)
-                    ON CONFLICT(user_id, key_name) DO UPDATE SET key_value = excluded.key_value
-                    """,
-                    (user_id, k, encrypted),
-                )
-            except (sqlite3.OperationalError, Exception):
-                cursor.execute(
-                    """
-                    INSERT INTO api_keys (user_id, key_name, key_value)
-                    VALUES (?, ?, ?)
-                    ON CONFLICT(key_name) DO UPDATE SET key_value = excluded.key_value, user_id = excluded.user_id
-                    """,
-                    (user_id, k, encrypted),
-                )
+            cursor.execute(
+                "UPDATE api_keys SET key_value = ?, user_id = ? WHERE key_name = ? AND (user_id = ? OR user_id IS NULL)",
+                (encrypted, user_id, k, user_id),
+            )
+            if cursor.rowcount == 0:
+                try:
+                    cursor.execute(
+                        "INSERT INTO api_keys (user_id, key_name, key_value) VALUES (?, ?, ?)",
+                        (user_id, k, encrypted),
+                    )
+                except Exception:
+                    if hasattr(conn, "rollback"):
+                        try:
+                            conn.rollback()
+                        except Exception:
+                            pass
+                    cursor.execute(
+                        "UPDATE api_keys SET key_value = ? WHERE key_name = ?",
+                        (encrypted, k),
+                    )
         conn.commit()
 
 
@@ -264,16 +278,17 @@ def init_db():
             new_token = secrets.token_urlsafe(32)
             try:
                 db.execute(
-                    text("INSERT INTO api_keys (user_id, key_name, key_value) VALUES (1, 'freja_access_token', :val) ON CONFLICT(user_id, key_name) DO UPDATE SET key_value = EXCLUDED.key_value"),
+                    text("INSERT INTO api_keys (user_id, key_name, key_value) VALUES (1, 'freja_access_token', :val)"),
                     {"val": encrypt_value(new_token)}
                 )
+                db.commit()
             except Exception:
+                db.rollback()
                 db.execute(
-                    text("INSERT INTO api_keys (user_id, key_name, key_value) VALUES (1, 'freja_access_token', :val) ON CONFLICT(key_name) DO UPDATE SET key_value = EXCLUDED.key_value"),
+                    text("UPDATE api_keys SET key_value = :val WHERE key_name = 'freja_access_token' AND (user_id = 1 OR user_id IS NULL)"),
                     {"val": encrypt_value(new_token)}
                 )
-            db.commit()
-            db.commit()
+                db.commit()
             print("[FREJA] Generated a new secure access token.")
         else:
             decrypted_token = decrypt_value(row[0]).strip()

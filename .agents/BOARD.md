@@ -13,6 +13,14 @@ Status: `todo · in-progress · review · blocked · done` · Priority: `P1 · P
 
 ## Active
 
+### [T-103] Fix PostgreSQL Transaction Abort in Settings Save and Connection Pool
+- Owner: antigravity
+- Status: done
+- Priority: P1
+- Created-by: anders
+- Files: `backend/database.py`
+- Spec: User encountered "Fel vid sparning: current transaction is aborted, commands ignored until end of transaction block" when saving settings/keys in the admin portal. In PostgreSQL, any failed query immediately marks the entire transaction block as aborted, causing subsequent queries on the same connection or transaction block to fail until rolled back. In `backend/database.py`, `set_api_key()` previously attempted `INSERT ... ON CONFLICT(user_id, key_name)` followed by `ON CONFLICT(key_name)` in an `except` block without rolling back the transaction, which caused `InFailedSqlTransaction` whenever table schema or constraints varied. Replaced the conflict-prone upsert with database-agnostic `UPDATE` + fallback `INSERT` on `rowcount == 0` with explicit rollback protection. Added connection sanitization (`conn.rollback()`) to `get_db_connection()` context manager on both checkout and exceptions to guarantee clean connection state in connection pooling. Also sanitized fallback in `init_db()`. All 308 tests pass.
+
 ### [T-102] Remove Audio Soundwave Wings from Dust Orb Stage
 - Owner: antigravity
 - Status: done
