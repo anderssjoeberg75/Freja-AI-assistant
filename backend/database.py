@@ -185,25 +185,19 @@ def set_api_key(key_name: str, value: str, user_id: int = 1):
         cursor = conn.cursor()
         for k in keys_to_set:
             cursor.execute(
-                "UPDATE api_keys SET key_value = ?, user_id = ? WHERE key_name = ? AND (user_id = ? OR user_id IS NULL)",
-                (encrypted, user_id, k, user_id),
+                "SELECT 1 FROM api_keys WHERE key_name = ? AND (user_id = ? OR user_id IS NULL)",
+                (k, user_id),
             )
-            if cursor.rowcount == 0:
-                try:
-                    cursor.execute(
-                        "INSERT INTO api_keys (user_id, key_name, key_value) VALUES (?, ?, ?)",
-                        (user_id, k, encrypted),
-                    )
-                except Exception:
-                    if hasattr(conn, "rollback"):
-                        try:
-                            conn.rollback()
-                        except Exception:
-                            pass
-                    cursor.execute(
-                        "UPDATE api_keys SET key_value = ? WHERE key_name = ?",
-                        (encrypted, k),
-                    )
+            if cursor.fetchone():
+                cursor.execute(
+                    "UPDATE api_keys SET key_value = ?, user_id = ? WHERE key_name = ? AND (user_id = ? OR user_id IS NULL)",
+                    (encrypted, user_id, k, user_id),
+                )
+            else:
+                cursor.execute(
+                    "INSERT INTO api_keys (user_id, key_name, key_value) VALUES (?, ?, ?)",
+                    (user_id, k, encrypted),
+                )
         conn.commit()
 
 
