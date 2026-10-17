@@ -287,16 +287,37 @@ FrejaUIController.prototype.bindEvents = function () {
         });
     }
 
-    // Test Voice button click trigger
+    // Test Voice button click trigger (Native Web Speech)
     const btnTestVoice = document.getElementById('btn-test-voice');
     if (btnTestVoice) {
         btnTestVoice.addEventListener('click', () => {
             soundSynth.playClick();
             const sv = self.speech.lang === 'sv-SE';
             const testMsg = sv
-                ? "Detta är en testsekvens för Frejas röstgränssnitt."
+                ? "Detta är en testsekvens för Frejas standardröst."
                 : "This is a diagnostic vocal sequence for Freya.";
-            self.speech.speak(testMsg);
+            self.speech.speakNative(testMsg);
+        });
+    }
+
+    // Test ElevenLabs Voice button click trigger
+    const btnTestElevenVoice = document.getElementById('btn-test-eleven-voice');
+    if (btnTestElevenVoice) {
+        btnTestElevenVoice.addEventListener('click', () => {
+            soundSynth.playClick();
+            const selectElevenVoiceEl = document.getElementById('select-eleven-voice');
+            if (selectElevenVoiceEl) {
+                self.speech.elevenVoice = selectElevenVoiceEl.value;
+            }
+            const inputCustomEl = document.getElementById('input-eleven-custom-voice');
+            if (inputCustomEl) {
+                self.speech.elevenCustomVoice = inputCustomEl.value.trim();
+            }
+            const sv = self.speech.lang === 'sv-SE';
+            const testMsg = sv
+                ? "Hej Anders! Detta är en testsekvens med ElevenLabs neuronnätsröst för Freja."
+                : "Hello Anders! This is a test sequence using ElevenLabs neural voice synthesis for Freya.";
+            self.speech.speakElevenLabs(testMsg, false);
         });
     }
 

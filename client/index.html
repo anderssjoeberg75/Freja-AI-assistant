@@ -254,13 +254,19 @@
 
                 <div class="settings-group">
                     <label for="select-eleven-voice">ElevenLabs Voice Presets</label>
-                    <select id="select-eleven-voice" class="hud-select">
-                        <option value="21m00Tcm4TlvDq8ikWAM" selected>Rachel (Varm & Tydlig - Kvinna)</option>
-                        <option value="ErXwobaYiN019PkySvjV">Antoni (professional &amp; deep - male)</option>
-                        <option value="EXAVITQu4vr4xnSDxMaL">Bella (clear &amp; natural - female)</option>
-                        <option value="pNInz6obpm5mJsZJQIEX">Adam (classic voice - male)</option>
-                        <option value="custom">-- Enter a custom Voice ID --</option>
-                    </select>
+                    <div style="display: flex; gap: 8px;">
+                        <select id="select-eleven-voice" class="hud-select" style="flex: 1;">
+                            <option value="21m00Tcm4TlvDq8ikWAM" selected>Rachel (Varm & Tydlig - Kvinna)</option>
+                            <option value="ErXwobaYiN019PkySvjV">Antoni (professional &amp; deep - male)</option>
+                            <option value="EXAVITQu4vr4xnSDxMaL">Bella (clear &amp; natural - female)</option>
+                            <option value="pNInz6obpm5mJsZJQIEX">Adam (classic voice - male)</option>
+                            <option value="custom">-- Enter a custom Voice ID --</option>
+                            <option value="off">-- Inaktiverad (använd webbläsarröst) --</option>
+                        </select>
+                        <button type="button" id="btn-test-eleven-voice" class="hud-btn btn-secondary" style="padding: 0 12px; height: 32px;" title="Test the ElevenLabs voice">
+                            <i class="fa-solid fa-volume-high"></i>
+                        </button>
+                    </div>
                 </div>
 
                 <div class="settings-group" id="group-eleven-custom" style="display: none;">

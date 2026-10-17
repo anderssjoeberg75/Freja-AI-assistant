@@ -13,6 +13,14 @@ Status: `todo · in-progress · review · blocked · done` · Priority: `P1 · P
 
 ## Active
 
+### [T-104] Activate ElevenLabs Neural Speech Synthesis When API Key Configured in Backend
+- Owner: antigravity
+- Status: done
+- Priority: P1
+- Created-by: anders
+- Files: `client/speech.js`, `client/app.js`, `client/js/ui-init.js`, `client/js/ui-events.js`, `client/index.html`
+- Spec: User reported that ElevenLabs voices were not being used despite an active ElevenLabs API key saved in the backend. Investigation revealed that the client speech engine only checked `this.elevenApiKey`, which relied on `localStorage.getItem("freja_eleven_apikey")`. However, `freja_eleven_apikey` was intentionally scrubbed from `localStorage` on page load for client-side security (preventing plaintext API keys in the browser), and `/api/keys` masks sensitive keys (`"••••••••"`), meaning `this.elevenApiKey` remained empty string (`""`). Consequently, `this.speak()` always bypassed ElevenLabs and fell back to `speakNative()`. Furthermore, ElevenLabs TTS requests are executed server-side via `/api/elevenlabs/tts/{voice_id}`, which reads the credential directly from the backend database—the browser only needs a boolean flag indicating server-side configuration. Fixed by: (1) adding `checkBackendConfig()` in `client/speech.js` and updating `client/app.js` to set `this.speech.elevenApiKey = "configured"` when `keys.freja_eleven_apikey` or `keys.elevenlabs_api_key` exists on the server, (2) honoring an explicit disable option (`elevenVoice !== 'off'`) while defaulting to presets like Rachel, (3) adding `-- Inaktiverad (använd webbläsarröst) --` option in `client/index.html`, and (4) adding a dedicated test button (`#btn-test-eleven-voice`) in `client/index.html` and `client/js/ui-events.js` so users can audition ElevenLabs neural voices directly from the settings panel. All 308 tests pass.
+
 ### [T-103] Fix PostgreSQL Transaction Abort in Settings Save and Connection Pool
 - Owner: antigravity
 - Status: done

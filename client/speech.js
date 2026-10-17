@@ -19,9 +19,9 @@ class FrejaSpeechEngine {
         this.autoSpeak = true;
         
         // ElevenLabs API Configurations
-        this.elevenApiKey = "";
-        this.elevenVoice = "21m00Tcm4TlvDq8ikWAM"; // Default: Rachel voice
-        this.elevenCustomVoice = "";
+        this.elevenApiKey = localStorage.getItem("freja_eleven_apikey") || "";
+        this.elevenVoice = localStorage.getItem("freja_eleven_voice") || "21m00Tcm4TlvDq8ikWAM";
+        this.elevenCustomVoice = localStorage.getItem("freja_eleven_custom_voice") || "";
         this.activeElevenNode = null;
         
         // Orchestrator callbacks
@@ -32,6 +32,28 @@ class FrejaSpeechEngine {
         
         this.initRecognition();
         this.initVoices();
+        this.checkBackendConfig();
+    }
+
+    /**
+     * Checks if ElevenLabs API key is configured on the backend server.
+     */
+    async checkBackendConfig() {
+        try {
+            const res = await fetch("/api/keys");
+            if (res.ok) {
+                const keys = await res.json();
+                const elevenVal = keys.freja_eleven_apikey || keys.elevenlabs_api_key;
+                if (elevenVal && elevenVal.trim() !== "" && elevenVal !== "e4984cf824dd4f39f489d3dd4ed6f22518700d4ad0f9a8077a7915a85b23b81d") {
+                    this.elevenApiKey = "configured";
+                    console.log("[SPEECH] ElevenLabs neural speech enabled via backend API key.");
+                    return true;
+                }
+            }
+        } catch (e) {
+            console.warn("[SPEECH] Backend ElevenLabs check failed:", e);
+        }
+        return false;
     }
 
     /**
@@ -231,7 +253,8 @@ class FrejaSpeechEngine {
             return Promise.resolve();
         }
 
-        if (this.elevenApiKey) {
+        const elevenEnabled = Boolean(this.elevenApiKey) && this.elevenVoice !== 'off';
+        if (elevenEnabled) {
             return this.speakElevenLabs(cleanText, wasListening);
         }
 
