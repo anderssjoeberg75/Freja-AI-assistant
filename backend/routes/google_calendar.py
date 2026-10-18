@@ -3,6 +3,7 @@
 import asyncio
 import datetime
 from urllib.parse import quote, urlparse
+from zoneinfo import ZoneInfo
 import httpx
 from backend.services.http_client import shared_client
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, BackgroundTasks
@@ -13,7 +14,6 @@ from backend.models import User
 from backend.routes.auth import get_current_user
 from backend.origins import origin_of, is_allowed_origin
 from backend.services.sync_status import set_sync_state
-from backend.services.time_utils import today_local
 
 router = APIRouter()
 
@@ -225,6 +225,13 @@ async def get_google_calendar_sync(background_tasks: BackgroundTasks):
         "status": "syncing",
         "message": "Google Calendar sync started in the background."
     }
+
+def today_local() -> datetime.date:
+    try:
+        return datetime.datetime.now(ZoneInfo("Europe/Stockholm")).date()
+    except Exception:
+        return datetime.date.today()
+
 
 def core_get_calendar_data(days: int = 30) -> list[dict]:
     """Retrieves cached calendar events from the local SQLite database."""
