@@ -273,7 +273,20 @@ class FrejaUIController {
                 // Refresh components keys if already instantiated
                 if (this.gemini) this.gemini.loadApiKey();
                 if (this.memory) this.memory.loadSettings();
-                if (this.speech) this.speech.elevenApiKey = localStorage.getItem("freja_eleven_apikey") || "";
+                const elevenServerKey = keys.freja_eleven_apikey || keys.elevenlabs_api_key;
+                const hasElevenOnServer = Boolean(
+                    elevenServerKey &&
+                    elevenServerKey.trim() !== "" &&
+                    elevenServerKey !== "e4984cf824dd4f39f489d3dd4ed6f22518700d4ad0f9a8077a7915a85b23b81d"
+                );
+                if (this.speech) {
+                    if (hasElevenOnServer) {
+                        this.speech.elevenApiKey = "configured";
+                        console.log("[SPEECH] ElevenLabs voice synthesis activated via backend API key.");
+                    } else {
+                        this.speech.elevenApiKey = localStorage.getItem("freja_eleven_apikey") || "";
+                    }
+                }
                 
                 this.writeLog("API KEYS SYNCHRONIZED WITH DATABASE", "sys");
             } else {

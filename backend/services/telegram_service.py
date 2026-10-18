@@ -359,9 +359,9 @@ async def telegram_worker_loop():
                         with get_db_connection() as conn:
                             cursor = conn.cursor()
                             cursor.execute('''
-                                INSERT INTO chat_history (sender, content, timestamp, channel)
-                                VALUES (?, ?, ?, ?)
-                            ''', ("user", text, datetime.datetime.now().isoformat(), "telegram"))
+                                INSERT INTO chat_history (user_id, sender, content, timestamp, channel)
+                                VALUES (?, ?, ?, ?, ?)
+                            ''', (1, "user", text, datetime.datetime.now().isoformat(), "telegram"))
                             conn.commit()
                     except Exception as db_err:
                         print(f"[TELEGRAM] Error saving user message to database: {db_err}")
@@ -502,9 +502,9 @@ async def telegram_worker_loop():
                         with get_db_connection() as conn:
                             cursor = conn.cursor()
                             cursor.execute('''
-                                INSERT INTO chat_history (sender, content, timestamp, channel)
-                                VALUES (?, ?, ?, ?)
-                            ''', ("assistant", reply_text, datetime.datetime.now().isoformat(), "telegram"))
+                                INSERT INTO chat_history (user_id, sender, content, timestamp, channel)
+                                VALUES (?, ?, ?, ?, ?)
+                            ''', (1, "assistant", reply_text, datetime.datetime.now().isoformat(), "telegram"))
                             conn.commit()
                     except Exception as db_err:
                         print(f"[TELEGRAM] Error saving assistant response to database: {db_err}")

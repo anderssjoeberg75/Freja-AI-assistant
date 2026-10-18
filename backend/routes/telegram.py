@@ -1,15 +1,19 @@
 """Telegram integration API route router using FastAPI."""
 
 import os
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request, Depends
 from backend.database import set_api_key
+from backend.models import User
+from backend.routes.auth import get_current_user_from_token
 from backend.services.telegram_service import get_telegram_config, recent_messages
 
 router = APIRouter()
 
 @router.get("/api/telegram/status")
-async def get_telegram_status():
+async def get_telegram_status(current_user: User = Depends(get_current_user_from_token)):
     """Gets current status and recent processed messages for the Telegram integration."""
+    if not current_user.is_active or current_user.id != 1:
+        raise HTTPException(status_code=403, detail="Åtkomst nekad: Endast administratören har tillgång till Telegram-status.")
     try:
         token, chat_id = get_telegram_config()
         is_active = bool(token and chat_id)
@@ -26,8 +30,10 @@ async def get_telegram_status():
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.post("/api/telegram/config")
-async def post_telegram_config(request: Request):
+async def post_telegram_config(request: Request, current_user: User = Depends(get_current_user_from_token)):
     """Saves Telegram bot token and authorized chat ID to SQLite database."""
+    if not current_user.is_active or current_user.id != 1:
+        raise HTTPException(status_code=403, detail="Åtkomst nekad: Endast administratören kan konfigurera Telegram.")
     try:
         data = await request.json()
         token = data.get("token", "").strip()

@@ -24,6 +24,8 @@ class DustOrbVisualizer {
                 this.orb = document.getElementById(this.orbElementId) || document.getElementById('freja-orb');
                 this.bindOrbListeners();
                 this.syncCurrentState();
+                const themeHue = window.FrejaTheme ? window.FrejaTheme.getCurrentThemeHue() : (this.glowHue || 188);
+                this.setThemeHue(themeHue);
             });
         }
     }
@@ -87,8 +89,13 @@ class DustOrbVisualizer {
      */
     setThemeHue(hue) {
         this.glowHue = hue;
-        if (this.orb && typeof this.orb.setLight === 'function') {
-            this.orb.setLight(0.72);
+        if (this.orb) {
+            if (typeof this.orb.setHue === 'function') {
+                this.orb.setHue(hue);
+            }
+            if (typeof this.orb.setLight === 'function') {
+                this.orb.setLight(0.85);
+            }
         }
     }
 
@@ -181,6 +188,15 @@ class DustOrbVisualizer {
                 }
 
                 this.orb.setVoiceLevel(voiceLevel);
+
+                const swEl = document.getElementById('orb-soundwave');
+                if (swEl) {
+                    if (this._state === 'SPEAKING' || this._state === 'LISTENING' || voiceLevel > 0.05) {
+                        swEl.classList.add('active');
+                    } else {
+                        swEl.classList.remove('active');
+                    }
+                }
             }
 
             requestAnimationFrame(updateAudio);

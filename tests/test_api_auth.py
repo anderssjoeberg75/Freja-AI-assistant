@@ -8,6 +8,13 @@ def db_token():
     # Retrieve the actual token stored in the database to use in the tests
     return get_api_key('freja_access_token') or "freja1234"
 
+@pytest.fixture(autouse=True)
+def reset_auth_state():
+    from backend.middleware.auth import reset_auth_lockout
+    reset_auth_lockout()
+    yield
+    reset_auth_lockout()
+
 def test_api_auth_no_token():
     client = TestClient(app)
     # Requests without a token must be rejected

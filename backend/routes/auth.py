@@ -75,29 +75,47 @@ def create_access_token(user_id: int, email: str) -> str:
     return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGORITHM)
 
 
-def get_current_user_from_token(token: str = Depends(oauth2_scheme)) -> User:
-    if not token:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Authentication required"
-        )
-    try:
-        payload = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGORITHM])
-        user_id = int(payload.get("sub"))
-    except (jwt.PyJWTError, ValueError, TypeError):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid or expired token"
-        )
-
-    with get_db_session() as db:
-        user = db.query(User).filter(User.id == user_id, User.is_active == 1).first()
-        if not user:
+def get_current_user_from_token(request: Request, token: str | None = Depends(oauth2_scheme)) -> User:
+    if token:
+        try:
+            payload = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGORITHM])
+            user_id = int(payload.get("sub"))
+        except (jwt.PyJWTError, ValueError, TypeError):
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="User not found"
+                detail="Invalid or expired token"
             )
-        return user
+
+        with get_db_session() as db:
+            user = db.query(User).filter(User.id == user_id, User.is_active == 1).first()
+            if not user:
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="User not found"
+                )
+            return user
+
+    # Support master token authentication via X-Freja-Token for admin user (user_id = 1)
+    if request:
+        freja_token = request.headers.get("X-Freja-Token")
+        if freja_token:
+            try:
+                from backend.database import get_api_key
+                expected = get_api_key("freja_access_token")
+                import secrets
+                if expected and secrets.compare_digest(freja_token.strip(), expected.strip()):
+                    with get_db_session() as db:
+                        user = db.query(User).filter(User.id == 1, User.is_active == 1).first()
+                        if not user:
+                            user = User(id=1, email="admin@freja.local", password_hash="", name="Admin", is_active=1)
+                        return user
+            except Exception:
+                pass
+
+    raise HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Authentication required"
+    )
 
 
 def get_current_user(token: str | None = Depends(oauth2_scheme)) -> User:

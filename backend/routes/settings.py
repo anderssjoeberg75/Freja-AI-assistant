@@ -18,7 +18,7 @@ from fastapi.responses import FileResponse, Response
 from backend.config import PROJECT_ROOT, DB_FILE
 from backend.database import get_all_api_keys, get_api_key, set_api_key
 from backend.models import User
-from backend.routes.auth import get_current_user
+from backend.routes.auth import get_current_user, get_current_user_from_token
 
 router = APIRouter()
 
@@ -91,7 +91,8 @@ class MemoryLogHandler(logging.Handler):
     def emit(self, record):
         try:
             msg = self.format(record)
-            add_system_log(record.levelname, msg)
+            sanitized = re.sub(r'([?&](?:token|key|password|secret)=)[^&\s]+', r'\1[REDACTED]', msg)
+            add_system_log(record.levelname, sanitized)
         except Exception:
             pass
 
@@ -210,9 +211,11 @@ async def update_from_github():
         raise HTTPException(status_code=500, detail=f"Uppdateringsfel: {str(e)}")
 
 @router.post("/api/system/setup-postgres")
-async def setup_postgres():
+async def setup_postgres(current_user: User = Depends(get_current_user_from_token)):
     """Configures PostgreSQL user 'freja' with a secure random password, creates 'frejadb',
     installs psycopg2-binary, and migrates all data from SQLite keys.db to PostgreSQL."""
+    if not current_user.is_active or current_user.id != 1:
+        raise HTTPException(status_code=403, detail="Åtkomst nekad: Endast administratören kan konfigurera databasmotorn.")
     try:
         db_pass = secrets.token_urlsafe(24)
         db_user = "freja"
@@ -267,17 +270,17 @@ async def setup_postgres():
             "status": "success",
             "message": "PostgreSQL-användare skapad, databas initierad och all data migrerad! Servern startar om...",
             "db_user": db_user,
-            "db_name": db_name,
-            "db_password": db_pass,
-            "connection_url": target_url
+            "db_name": db_name
         }
     except Exception as e:
         add_system_log("ERROR", f"PostgreSQL setup failure: {e}")
         raise HTTPException(status_code=500, detail=f"PostgreSQL-inställningsfel: {str(e)}")
 
 @router.get("/api/system/logs")
-async def get_system_logs():
+async def get_system_logs(current_user: User = Depends(get_current_user_from_token)):
     """Returns recent system logs for the admin terminal monitor."""
+    if not current_user.is_active or current_user.id != 1:
+        raise HTTPException(status_code=403, detail="Åtkomst nekad: Endast administratören har tillgång till systemloggar.")
     return {"logs": list(SYSTEM_LOGS)}
 
 @router.delete("/api/system/logs")

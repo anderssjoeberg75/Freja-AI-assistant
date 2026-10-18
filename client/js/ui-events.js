@@ -206,6 +206,66 @@ FrejaUIController.prototype.bindEvents = function () {
         });
     }
 
+    // Collapsible panels handler (Neural Optics Scanner & Neural Chat Hub)
+    const updateMainGridState = () => {
+        const hudMain = document.querySelector('.hud-main');
+        if (!hudMain) return;
+        const panelOptics = document.getElementById('panel-optics');
+        const panelChat = document.getElementById('panel-chat');
+        const opticsCollapsed = panelOptics?.classList.contains('is-collapsed') || false;
+        const chatCollapsed = panelChat?.classList.contains('is-collapsed') || false;
+
+        hudMain.classList.toggle('both-collapsed', opticsCollapsed && chatCollapsed);
+        hudMain.classList.toggle('optics-collapsed', opticsCollapsed && !chatCollapsed);
+        hudMain.classList.toggle('chat-collapsed', chatCollapsed && !opticsCollapsed);
+
+        // Notify Dust Orb and Visualizer to center/resize immediately
+        setTimeout(() => {
+            window.dispatchEvent(new Event('resize'));
+        }, 100);
+    };
+
+    const setupCollapsiblePanel = (panelId, btnId) => {
+        const panel = document.getElementById(panelId);
+        const btn = document.getElementById(btnId);
+        if (!panel) return;
+
+        const togglePanel = (e) => {
+            if (e) {
+                if (e.target.closest('#btn-clear-chat')) return;
+                e.stopPropagation();
+            }
+            const isCollapsed = panel.classList.toggle('is-collapsed');
+            if (btn) {
+                const icon = btn.querySelector('i');
+                if (icon) {
+                    icon.className = isCollapsed ? 'fa-solid fa-chevron-down' : 'fa-solid fa-chevron-up';
+                }
+                btn.setAttribute('title', isCollapsed ? 'Expandera panel' : 'Fäll ihop panel');
+            }
+            try { soundSynth.playClick(); } catch (err) {}
+            const panelName = panelId.replace('panel-', '').toUpperCase();
+            self.writeLog(`${panelName} PANEL ${isCollapsed ? 'COLLAPSED' : 'EXPANDED'}`, "sys");
+            updateMainGridState();
+        };
+
+        if (btn) {
+            btn.addEventListener('click', togglePanel);
+        }
+
+        const header = panel.querySelector('.panel-header');
+        if (header) {
+            header.addEventListener('click', (e) => {
+                if (panel.classList.contains('is-collapsed') || e.target.closest('h2, .icon-accent')) {
+                    togglePanel(e);
+                }
+            });
+        }
+    };
+
+    setupCollapsiblePanel('panel-optics', 'btn-toggle-optics');
+    setupCollapsiblePanel('panel-chat', 'btn-toggle-chat');
+
     // Clear Chat button click trigger
     const btnClearChat = document.getElementById('btn-clear-chat');
     if (btnClearChat) {
@@ -227,16 +287,37 @@ FrejaUIController.prototype.bindEvents = function () {
         });
     }
 
-    // Test Voice button click trigger
+    // Test Voice button click trigger (Native Web Speech)
     const btnTestVoice = document.getElementById('btn-test-voice');
     if (btnTestVoice) {
         btnTestVoice.addEventListener('click', () => {
             soundSynth.playClick();
             const sv = self.speech.lang === 'sv-SE';
             const testMsg = sv
-                ? "Detta är en testsekvens för Frejas röstgränssnitt."
+                ? "Detta är en testsekvens för Frejas standardröst."
                 : "This is a diagnostic vocal sequence for Freya.";
-            self.speech.speak(testMsg);
+            self.speech.speakNative(testMsg);
+        });
+    }
+
+    // Test ElevenLabs Voice button click trigger
+    const btnTestElevenVoice = document.getElementById('btn-test-eleven-voice');
+    if (btnTestElevenVoice) {
+        btnTestElevenVoice.addEventListener('click', () => {
+            soundSynth.playClick();
+            const selectElevenVoiceEl = document.getElementById('select-eleven-voice');
+            if (selectElevenVoiceEl) {
+                self.speech.elevenVoice = selectElevenVoiceEl.value;
+            }
+            const inputCustomEl = document.getElementById('input-eleven-custom-voice');
+            if (inputCustomEl) {
+                self.speech.elevenCustomVoice = inputCustomEl.value.trim();
+            }
+            const sv = self.speech.lang === 'sv-SE';
+            const testMsg = sv
+                ? "Hej Anders! Detta är en testsekvens med ElevenLabs neuronnätsröst för Freja."
+                : "Hello Anders! This is a test sequence using ElevenLabs neural voice synthesis for Freya.";
+            self.speech.speakElevenLabs(testMsg, false);
         });
     }
 
@@ -412,21 +493,27 @@ FrejaUIController.prototype.bindEvents = function () {
         });
     }
 
-    // Toggle Access Token visibility mask
-    const btnToggleAccessToken = document.getElementById('btn-toggle-access-token');
-    const inputAccessTokenField = document.getElementById('input-access-token');
-    if (btnToggleAccessToken && inputAccessTokenField) {
-        btnToggleAccessToken.addEventListener('click', () => {
-            soundSynth.playClick();
-            if (inputAccessTokenField.type === 'password') {
-                inputAccessTokenField.type = 'text';
-                btnToggleAccessToken.innerHTML = '<i class="fa-solid fa-eye-slash"></i>';
-            } else {
-                inputAccessTokenField.type = 'password';
-                btnToggleAccessToken.innerHTML = '<i class="fa-solid fa-eye"></i>';
-            }
-        });
+    // Helper function to wire password visibility toggling with accessible aria-label
+    function wireToggleVisibility(btnId, inputId) {
+        const btn = document.getElementById(btnId);
+        const input = document.getElementById(inputId);
+        if (btn && input) {
+            btn.setAttribute('aria-label', 'Visa/dölj lösenord');
+            btn.addEventListener('click', () => {
+                if (window.soundSynth) soundSynth.playClick();
+                if (input.type === 'password') {
+                    input.type = 'text';
+                    btn.innerHTML = '<i class="fa-solid fa-eye-slash"></i>';
+                } else {
+                    input.type = 'password';
+                    btn.innerHTML = '<i class="fa-solid fa-eye"></i>';
+                }
+            });
+        }
     }
+
+    // Toggle Access Token visibility mask
+    wireToggleVisibility('btn-toggle-access-token', 'input-access-token');
 
     // Login Submit action for auth overlay
     const btnSubmitLogin = document.getElementById('btn-submit-login');
@@ -466,66 +553,11 @@ FrejaUIController.prototype.bindEvents = function () {
         });
     }
 
-    // Toggle Login Token visibility mask
-    const btnToggleLoginToken = document.getElementById('btn-toggle-login-token');
-    if (btnToggleLoginToken && inputLoginToken) {
-        btnToggleLoginToken.addEventListener('click', () => {
-            soundSynth.playClick();
-            if (inputLoginToken.type === 'password') {
-                inputLoginToken.type = 'text';
-                btnToggleLoginToken.innerHTML = '<i class="fa-solid fa-eye-slash"></i>';
-            } else {
-                inputLoginToken.type = 'password';
-                btnToggleLoginToken.innerHTML = '<i class="fa-solid fa-eye"></i>';
-            }
-        });
-    }
-
-    // Toggle API Keys visibility masks
-    const btnToggleKey = document.getElementById('btn-toggle-key');
-    const inputApiKey = document.getElementById('input-api-key');
-    if (btnToggleKey && inputApiKey) {
-        btnToggleKey.addEventListener('click', () => {
-            soundSynth.playClick();
-            if (inputApiKey.type === 'password') {
-                inputApiKey.type = 'text';
-                btnToggleKey.innerHTML = '<i class="fa-solid fa-eye-slash"></i>';
-            } else {
-                inputApiKey.type = 'password';
-                btnToggleKey.innerHTML = '<i class="fa-solid fa-eye"></i>';
-            }
-        });
-    }
-
-    const btnToggleElevenKey = document.getElementById('btn-toggle-eleven-key');
-    const inputElevenKey = document.getElementById('input-eleven-key');
-    if (btnToggleElevenKey && inputElevenKey) {
-        btnToggleElevenKey.addEventListener('click', () => {
-            soundSynth.playClick();
-            if (inputElevenKey.type === 'password') {
-                inputElevenKey.type = 'text';
-                btnToggleElevenKey.innerHTML = '<i class="fa-solid fa-eye-slash"></i>';
-            } else {
-                inputElevenKey.type = 'password';
-                btnToggleElevenKey.innerHTML = '<i class="fa-solid fa-eye"></i>';
-            }
-        });
-    }
-
-    const btnToggleMem0Key = document.getElementById('btn-toggle-mem0-key');
-    const inputMem0Key = document.getElementById('input-mem0-key');
-    if (btnToggleMem0Key && inputMem0Key) {
-        btnToggleMem0Key.addEventListener('click', () => {
-            soundSynth.playClick();
-            if (inputMem0Key.type === 'password') {
-                inputMem0Key.type = 'text';
-                btnToggleMem0Key.innerHTML = '<i class="fa-solid fa-eye-slash"></i>';
-            } else {
-                inputMem0Key.type = 'password';
-                btnToggleMem0Key.innerHTML = '<i class="fa-solid fa-eye"></i>';
-            }
-        });
-    }
+    // Toggle Login Token and API Keys visibility masks
+    wireToggleVisibility('btn-toggle-login-token', 'input-login-token');
+    wireToggleVisibility('btn-toggle-key', 'input-api-key');
+    wireToggleVisibility('btn-toggle-eleven-key', 'input-eleven-key');
+    wireToggleVisibility('btn-toggle-mem0-key', 'input-mem0-key');
 
     // Toggle Memory Vault Overlay modal
     const btnMemory = document.getElementById('btn-memory');
@@ -570,35 +602,8 @@ FrejaUIController.prototype.bindEvents = function () {
     }
 
     // Toggle Google Calendar API config password visibility
-    const btnToggleGoogleSecret = document.getElementById('btn-toggle-google-calendar-secret');
-    const inputGoogleSecret = document.getElementById('input-google-calendar-client-secret');
-    if (btnToggleGoogleSecret && inputGoogleSecret) {
-        btnToggleGoogleSecret.addEventListener('click', () => {
-            soundSynth.playClick();
-            if (inputGoogleSecret.type === 'password') {
-                inputGoogleSecret.type = 'text';
-                btnToggleGoogleSecret.innerHTML = '<i class="fa-solid fa-eye-slash"></i>';
-            } else {
-                inputGoogleSecret.type = 'password';
-                btnToggleGoogleSecret.innerHTML = '<i class="fa-solid fa-eye"></i>';
-            }
-        });
-    }
-
-    const btnToggleGoogleToken = document.getElementById('btn-toggle-google-calendar-token');
-    const inputGoogleToken = document.getElementById('input-google-calendar-refresh-token');
-    if (btnToggleGoogleToken && inputGoogleToken) {
-        btnToggleGoogleToken.addEventListener('click', () => {
-            soundSynth.playClick();
-            if (inputGoogleToken.type === 'password') {
-                inputGoogleToken.type = 'text';
-                btnToggleGoogleToken.innerHTML = '<i class="fa-solid fa-eye-slash"></i>';
-            } else {
-                inputGoogleToken.type = 'password';
-                btnToggleGoogleToken.innerHTML = '<i class="fa-solid fa-eye"></i>';
-            }
-        });
-    }
+    wireToggleVisibility('btn-toggle-google-calendar-secret', 'input-google-calendar-client-secret');
+    wireToggleVisibility('btn-toggle-google-calendar-token', 'input-google-calendar-refresh-token');
 
     // Save Google Calendar API settings from Google Calendar modal
     const btnSaveGoogleCalendarApi = document.getElementById('btn-save-google-calendar-api');
@@ -1010,7 +1015,7 @@ FrejaUIController.prototype.bindEvents = function () {
     // Light interface mode toggle handler
     const chkLightMode = document.getElementById('chk-light-mode');
     if (chkLightMode) {
-        const isLight = localStorage.getItem("freja_light_mode") !== "false";
+        const isLight = localStorage.getItem("freja_light_mode") === "true";
         chkLightMode.checked = isLight;
         
         chkLightMode.addEventListener('change', (e) => {

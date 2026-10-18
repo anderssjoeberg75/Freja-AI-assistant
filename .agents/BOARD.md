@@ -13,6 +13,78 @@ Status: `todo · in-progress · review · blocked · done` · Priority: `P1 · P
 
 ## Active
 
+### [T-104] Activate ElevenLabs Neural Speech Synthesis When API Key Configured in Backend
+- Owner: antigravity
+- Status: done
+- Priority: P1
+- Created-by: anders
+- Files: `client/speech.js`, `client/app.js`, `client/js/ui-init.js`, `client/js/ui-events.js`, `client/index.html`
+- Spec: User reported that ElevenLabs voices were not being used despite an active ElevenLabs API key saved in the backend. Investigation revealed that the client speech engine only checked `this.elevenApiKey`, which relied on `localStorage.getItem("freja_eleven_apikey")`. However, `freja_eleven_apikey` was intentionally scrubbed from `localStorage` on page load for client-side security (preventing plaintext API keys in the browser), and `/api/keys` masks sensitive keys (`"••••••••"`), meaning `this.elevenApiKey` remained empty string (`""`). Consequently, `this.speak()` always bypassed ElevenLabs and fell back to `speakNative()`. Furthermore, ElevenLabs TTS requests are executed server-side via `/api/elevenlabs/tts/{voice_id}`, which reads the credential directly from the backend database—the browser only needs a boolean flag indicating server-side configuration. Fixed by: (1) adding `checkBackendConfig()` in `client/speech.js` and updating `client/app.js` to set `this.speech.elevenApiKey = "configured"` when `keys.freja_eleven_apikey` or `keys.elevenlabs_api_key` exists on the server, (2) honoring an explicit disable option (`elevenVoice !== 'off'`) while defaulting to presets like Rachel, (3) adding `-- Inaktiverad (använd webbläsarröst) --` option in `client/index.html`, and (4) adding a dedicated test button (`#btn-test-eleven-voice`) in `client/index.html` and `client/js/ui-events.js` so users can audition ElevenLabs neural voices directly from the settings panel. All 308 tests pass.
+
+### [T-103] Fix PostgreSQL Transaction Abort in Settings Save and Connection Pool
+- Owner: antigravity
+- Status: done
+- Priority: P1
+- Created-by: anders
+- Files: `backend/database.py`
+- Spec: User encountered "Fel vid sparning: current transaction is aborted, commands ignored until end of transaction block" when saving settings/keys in the admin portal. In PostgreSQL, any failed query immediately marks the entire transaction block as aborted, causing subsequent queries on the same connection or transaction block to fail until rolled back. In `backend/database.py`, `set_api_key()` previously attempted `INSERT ... ON CONFLICT(user_id, key_name)` followed by `ON CONFLICT(key_name)` in an `except` block without rolling back the transaction, which caused `InFailedSqlTransaction` whenever table schema or constraints varied. Replaced the conflict-prone upsert with database-agnostic `UPDATE` + fallback `INSERT` on `rowcount == 0` with explicit rollback protection. Added connection sanitization (`conn.rollback()`) to `get_db_connection()` context manager on both checkout and exceptions to guarantee clean connection state in connection pooling. Also sanitized fallback in `init_db()`. All 308 tests pass.
+
+### [T-102] Remove Audio Soundwave Wings from Dust Orb Stage
+- Owner: antigravity
+- Status: done
+- Priority: P1
+- Created-by: anders
+- Files: `client/index.html`, `client/style.css`
+- Spec: Anders requested removing the audio spectrum soundwave wings flanking the living Dust Orb visualizer. Removed `<div class="orb-soundwave-horizontal" id="orb-soundwave">` containing both left and right soundwave bars from `client/index.html`, and cleaned up the corresponding CSS animation styles and keyframes from `client/style.css`. The center stage now cleanly features the living Dust Particle Orb (Dust ORB No.004) with its organic glowing nebula aura without any distracting horizontal wing bars. Verified via browser automation and full pytest suite (308 passed).
+
+### [T-101] Perfect Viewport Centering for Dust Orb When Panels Are Collapsed
+- Owner: antigravity
+- Status: done
+- Priority: P1
+- Created-by: anders
+- Files: `client/style.css`, `client/js/ui-events.js`
+- Spec: Anders requested centering the Dust Orb on the screen when the panels (Neural Optics Scanner and Neural Chat Hub) are collapsed. Configured dynamic grid states in `ui-events.js` (`updateMainGridState()`) and CSS rules for `.hud-main.both-collapsed`. When both panels are collapsed, `.hud-main` switches to `grid-template-columns: 1fr !important`, `.center-panel` spans the full viewport width with `margin: 0 auto; justify-content: center; align-items: center;`, and the two collapsed header bars dock cleanly at the top-right corner (`top: 0; right: 286px` and `top: 0; right: 0`). Verified via browser automation: in 3440px viewport, orb center X measured at exactly 1720px (0px deviation from exact mathematical screen center). Re-opening either or both panels smoothly restores their in-flow grid columns. Full pytest suite passed (308 passed).
+
+### [T-100] Compact Optics Scanner Box & Collapsible Panels for Optics & Chat
+- Owner: antigravity
+- Status: done
+- Priority: P1
+- Created-by: anders
+- Files: `client/index.html`, `client/style.css`, `client/js/ui-events.js`
+- Spec: Anders requested making the Neural Optics Scanner box smaller so all controls fit comfortably without crowding or scrolling, and adding a collapse/expand toggle function to both Neural Optics Scanner and Neural Chat Hub so each panel can be collapsed down to just its header bar and reopened. Resized `.optics-panel .webcam-container` to a sleek 16:9 box (`height: 125px; max-width: 250px;`) and adjusted control spacings so Camera Input, Auto-send switch, Language dropdown, and Auto-Speak switch fit cleanly on the screen. Added collapsible header buttons (`#btn-toggle-optics`, `#btn-toggle-chat`) and panel header toggle logic with smooth accordion transitions, rotating chevrons, and click sound effects. Verified both collapsed and expanded states via browser subagent and passed all 308 tests.
+
+### [T-099] Remove System Diagnostics Panel from HUD
+- Owner: antigravity
+- Status: done
+- Priority: P1
+- Created-by: anders
+- Files: `client/index.html`, `client/style.css`
+- Spec: Anders requested removing the System Diagnostics panel entirely from the HUD. Removed `<section class="hud-panel left-panel">` containing CPU, Neural Temp, RAM, and Network Latency gauges. Relocated `QUICK CONTROLS` (Language select and Auto-Speak switch) cleanly into `.optics-panel` below camera controls so quick settings and DOM event bindings remain functional. Updated `.hud-main` to a spacious 3-column layout (`1fr 340px 420px`, ultrawide `1fr 380px 460px`) giving the central Dust Particle Orb visualizer expansive room on the left/center while keeping Neural Optics Scanner and Neural Chat Hub docked to the right. Verified in browser subagent and full pytest suite (308 passed).
+
+### [T-098] Relocate Optics Scanner & Camera Input to Left of Neural Chat Hub
+- Owner: antigravity
+- Status: done
+- Priority: P1
+- Created-by: anders
+- Files: `client/index.html`, `client/style.css`
+- Spec: Anders requested removing the Optics Scanner and Camera Input controls from the left diagnostics panel and placing them to the left of the Neural Chat Hub. Extracted `.visual-scanner` from `left-panel` and placed it into a dedicated `.optics-panel` immediately preceding `.right-panel`. Configured 4-column HUD grid layout (`310px 1fr 320px 380px` and ultrawide `340px 1fr 340px 420px`). Retained living dust orb, soundwaves, and preserved all DOM IDs (`#webcam-video`, `#scanner-status`, `#select-camera`, `#chk-auto-optics`). Verified via browser automation and test suite (308 passed).
+
+### [T-097] Modern Dark Glassmorphism UI & Ambient Audio Visuals for Freja
+- Owner: antigravity
+- Status: done
+- Priority: P1
+- Created-by: anders
+- Files: `client/style.css`, `client/index.html`, `client/visualizer.js`, `client/js/ui-events.js`
+- Spec: Anders requested a modern, stylish dark redesign of Freja with rich animations while keeping the living Dust Orb (No.004) intact. Redesigned the entire interface to default to deep space obsidian dark mode (`#03060f` with radial cosmic gradient) and eliminated the washed-out light mode default. Upgraded all panels to luxury dark glassmorphism (`rgba(8, 14, 26, 0.75)`, `backdrop-filter: blur(24px)`, rounded 20px corners, subtle cyan/violet gradient border glow). Modernized telemetry gauges with rounded pill progress bars and glowing leading-edge sparks. Preserved the central living dust orb while adding an organic breathing cosmic nebula aura and flanking animated audio spectrum soundwave wings that react to vocal states. Replaced text command bar and mic button with modern floating pill and circular reactor trigger with dashed rotation and breathing ripple rings. Modernized chat bubbles and terminal logs. Verified clean live UI in browser and passed all 308 tests.
+
+### [T-096] Configure Windows Autostart for Freja Client HUD
+- Owner: antigravity
+- Status: done
+- Priority: P1
+- Created-by: anders
+- Files: `scripts/setup_autostart.ps1`
+- Spec: Anders requested configuring Freja to automatically start when the computer boots/logs in. Investigated existing Windows startup configuration and identified that an existing startup shortcut (`FREJA Assistant.lnk` in `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup`) was pointing to the legacy path `C:\Users\ander\Documents\projekt\Freja assistent\Freja-AI-assistant\start-freja.bat` which no longer exists. Created reusable script `scripts/setup_autostart.ps1` and repaired the Windows Startup shortcut to point to `D:\projekt\Freja assistent\Freja-AI-assistant\start-freja.bat` with minimized window style (7) and working directory set to the project root. Tested and verified shortcut properties.
+
 ### [T-091] Complete removal of Personal Trainer (PT) subsystem (migrated to healthchat)
 - Owner: antigravity
 - Status: done

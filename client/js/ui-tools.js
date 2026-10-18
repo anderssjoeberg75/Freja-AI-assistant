@@ -210,10 +210,14 @@ FrejaUIController.prototype.appendPermissionRequest = function(tool, args, resol
     msgDiv.className = 'chat-msg system-msg permission-request-msg';
 
     const argsStr = JSON.stringify(args, null, 2);
+    const safeArgsStr = window.FrejaMarkdown && window.FrejaMarkdown.escapeHTML 
+        ? window.FrejaMarkdown.escapeHTML(argsStr) 
+        : String(argsStr).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    const safeToolName = String(tool.displayName || tool.name || '').replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
     const warningText = isGitPush
         ? `FREJA wants to run <strong>git push</strong> and publish local commits to the remote. This is not easily reversible and always requires confirmation, regardless of earlier settings for Git operations.`
-        : `FREJA is requesting access to the <strong>${tool.displayName || tool.name}</strong> tool in order to complete your request.`;
+        : `FREJA is requesting access to the <strong>${safeToolName}</strong> tool in order to complete your request.`;
 
     // git push can never be permanently allowed from this dialog - only "allow once" or "deny".
     const allowAlwaysButton = isGitPush ? '' :
@@ -228,7 +232,7 @@ FrejaUIController.prototype.appendPermissionRequest = function(tool, args, resol
             <p style="font-size: 11px; margin: 6px 0; line-height: 1.4; color: #f8f9fa;">
                 ${warningText}
             </p>
-            <div style="background: rgba(0,0,0,0.6); border: 1px solid rgba(253, 214, 99, 0.2); border-radius: 4px; padding: 6px; font-family: var(--font-mono); font-size: 10px; color: #fdd663; margin-bottom: 10px; white-space: pre-wrap;">Arguments: ${argsStr}</div>
+            <div style="background: rgba(0,0,0,0.6); border: 1px solid rgba(253, 214, 99, 0.2); border-radius: 4px; padding: 6px; font-family: var(--font-mono); font-size: 10px; color: #fdd663; margin-bottom: 10px; white-space: pre-wrap;">Arguments: ${safeArgsStr}</div>
             <div style="display: flex; gap: 8px;">
                 <button class="hud-btn btn-primary btn-allow-once" style="background: #fdd663; border-color: #fdd663; color: #000; font-size: 10px; padding: 4px 10px;">Allow once</button>
                 ${allowAlwaysButton}

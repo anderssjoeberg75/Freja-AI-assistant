@@ -17,7 +17,21 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parent
 CLIENT_DIR = PROJECT_ROOT / "client"
 PORT = int(os.environ.get("CLIENT_PORT", "5000"))
-BACKEND_TARGET = os.environ.get("BACKEND_URL", "http://localhost:8888")
+
+def _detect_backend_target() -> str:
+    if "BACKEND_URL" in os.environ:
+        return os.environ["BACKEND_URL"]
+    # Check if dedicated backend or localhost is reachable
+    for candidate in ("http://192.168.107.15:8888", "http://localhost:8888"):
+        try:
+            req = urllib.request.Request(candidate.rstrip("/") + "/", method="GET")
+            urllib.request.urlopen(req, timeout=1).close()
+            return candidate
+        except Exception:
+            pass
+    return "http://192.168.107.15:8888"
+
+BACKEND_TARGET = _detect_backend_target()
 
 # Most API calls are database reads that answer in milliseconds, so a short timeout is the
 # right way to notice a dead backend. Model-backed endpoints are a different animal: they
@@ -95,16 +109,8 @@ class ProxyHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
             headers["X-Forwarded-Host"] = self.headers.get("Host", f"localhost:{PORT}")
             headers["X-Forwarded-Proto"] = "http"
 
-            # Auto-inject valid access token from local DB
-            token = headers.get("X-Freja-Token", "")
-            try:
-                os.environ.setdefault("FREJA_ENV", "dev")
-                from backend.database import get_api_key
-                db_token = get_api_key("freja_access_token")
-                if db_token and (not token or "•" in token or token != db_token):
-                    headers["X-Freja-Token"] = db_token
-            except Exception:
-                pass
+            # Forward caller's headers as-is without injecting backend secrets
+            # The client must supply its own Authorization header or X-Freja-Token
 
             req = urllib.request.Request(target_url, data=body, headers=headers, method=method)
 
@@ -221,7 +227,8 @@ def run_client_server(auto_open=True):
 
     handler = ProxyHTTPRequestHandler
     ThreadingTCPServer.allow_reuse_address = True
-    with ThreadingTCPServer(("0.0.0.0", PORT), handler) as httpd:
+    bind_host = os.environ.get("CLIENT_HOST", "127.0.0.1")
+    with ThreadingTCPServer((bind_host, PORT), handler) as httpd:
         try:
             httpd.serve_forever()
         except KeyboardInterrupt:

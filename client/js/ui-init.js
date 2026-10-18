@@ -73,7 +73,9 @@ FrejaUIController.prototype.initializeUI = function() {
 
     const inputElevenKey = document.getElementById('input-eleven-key');
     if (inputElevenKey) inputElevenKey.value = elevenKey;
-    this.speech.elevenApiKey = elevenKey;
+    if (elevenKey) {
+        this.speech.elevenApiKey = elevenKey;
+    }
 
 
     const selectElevenVoice = document.getElementById('select-eleven-voice');
