@@ -680,12 +680,6 @@ async def codex_git_ops_impl(args: dict) -> dict:
     return _git_result(action, " ".join(cmd_list), res)
 
 
-async def call_gemini_api(prompt: str, system_instruction: str = "",
-                           max_tokens: int = 2048, timeout: float = 60.0) -> str:
-    """Queries the LLM (Ollama first, Gemini fallback) - kept as a thin wrapper for existing callers."""
-    return await llm_client.generate_text(prompt, system_instruction, timeout=timeout, max_tokens=max_tokens)
-
-
 AUDIT_MAX_CHARS = 180000
 AUDIT_REPORT_SEPARATOR = "\n---AUDIT_REPORT_FULL---\n"
 
@@ -768,7 +762,7 @@ Use emojis to make the report more readable (e.g. 🔴 for critical errors, ⚠�
         # prompt of up to AUDIT_MAX_CHARS characters - the default 60s timeout and small
         # token cap were sized for short replies, not this. Ollama in particular is
         # prompt-evaluation-dominated cost, so a large prompt plausibly needs well over 60s.
-        report_text = await call_gemini_api(prompt, system_instruction, max_tokens=8000, timeout=180.0)
+        report_text = await llm_client.generate_text(prompt, system_instruction, max_tokens=8000, timeout=180.0)
     except Exception as e:
         return {"error": f"Failed to generate the code review: {str(e)}"}
         
@@ -887,7 +881,7 @@ can be written directly to the file.
 """
         
         try:
-            fixed_code = await call_gemini_api(
+            fixed_code = await llm_client.generate_text(
                 prompt,
                 "You are an AI coding assistant that answers with clean code only, without markdown wrappers.",
                 max_tokens=4000,

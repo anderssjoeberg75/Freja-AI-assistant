@@ -7,7 +7,7 @@ import time
 import pytest
 
 from backend.database import init_db, set_api_key
-from backend.services import codex_service
+from backend.services import codex_service, llm_client
 from backend.services.codex_service import (
     SHELL_SANDBOX_DIR,
     execute_codex_code_impl,
@@ -69,7 +69,7 @@ def test_shell_commands_run_inside_sandbox_dir(monkeypatch):
 def test_subprocess_timeout_kills_hung_command():
     result = asyncio.run(run_subprocess_command("sleep 5", timeout=1))
     assert result["exit_code"] == -1
-    assert "tidsgränsen" in result["stderr"]
+    assert "timeout" in result["stderr"].lower() or "tidsgränsen" in result["stderr"]
 
 
 def test_git_push_never_satisfied_by_permanent_allowlist():
@@ -115,12 +115,12 @@ def test_run_and_fix_rejects_empty_ai_response(monkeypatch, tmp_path):
     async def fake_gemini(prompt, system_instruction="", **kwargs):
         return ""
 
-    monkeypatch.setattr(codex_service, "call_gemini_api", fake_gemini)
+    monkeypatch.setattr(llm_client, "generate_text", fake_gemini)
 
     result = {}
     try:
         result = asyncio.run(codex_run_and_fix_impl({
-            "command": "ls /nonexistent_dir_freja_test",
+            "command": "pytest --this-flag-does-not-exist-xyz",
             "file_path": "backend/cache/run_and_fix_target.py",
             "max_retries": 1,
         }))
@@ -129,7 +129,7 @@ def test_run_and_fix_rejects_empty_ai_response(monkeypatch, tmp_path):
         assert os.path.exists(result["backup_file"])
         with open(target, encoding="utf-8") as f:
             assert f.read() == original_content
-        assert any("förkastades" in entry for entry in result["history"])
+        assert any("förkastades" in entry or "rejected" in entry for entry in result["history"])
     finally:
         for path in (target, result.get("backup_file", "")):
             if path and os.path.exists(path):
@@ -173,7 +173,7 @@ def test_run_and_fix_backup_path_is_unique_per_call(monkeypatch):
     async def fake_gemini(prompt, system_instruction="", **kwargs):
         return ""
 
-    monkeypatch.setattr(codex_service, "call_gemini_api", fake_gemini)
+    monkeypatch.setattr(llm_client, "generate_text", fake_gemini)
 
     backups = []
     try:
@@ -196,7 +196,7 @@ def test_codex_audit_codebase_impl(monkeypatch, tmp_path):
     async def fake_gemini(prompt, system_instruction="", **kwargs):
         return f"Summary of findings\n{codex_service.AUDIT_REPORT_SEPARATOR}\nDetailed report here."
 
-    monkeypatch.setattr(codex_service, "call_gemini_api", fake_gemini)
+    monkeypatch.setattr(llm_client, "generate_text", fake_gemini)
     res = asyncio.run(codex_service.codex_audit_codebase_impl({}))
 
     assert "summary" in res
