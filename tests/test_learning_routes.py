@@ -78,9 +78,11 @@ async def test_learn_topic_trims_whitespace_for_dedup(monkeypatch):
     monkeypatch.setattr(learning_service, "perform_search", _fake_perform_search)
     monkeypatch.setattr(learning_service, "async_playwright", lambda: _FakePlaywright())
 
-    async def fake_gemini(prompt, system_instruction=""):
-        return json.dumps({"summary": "En sammanfattning.", "detailed_notes": "Detaljer."})
-    monkeypatch.setattr(learning_service, "call_gemini_learning_api", fake_gemini)
+    from backend.services import llm_client
+
+    async def fake_gemini(prompt, schema=None, system_instruction="", temperature=0.2):
+        return {"summary": "En sammanfattning.", "detailed_notes": "Detaljer."}
+    monkeypatch.setattr(llm_client, "generate_json", fake_gemini)
 
     with get_db_connection() as conn:
         conn.execute("DELETE FROM learned_knowledge WHERE topic = 'growing onions test'")
@@ -117,10 +119,12 @@ async def test_learn_topic_does_not_persist_when_cancelled_during_synthesis(monk
 
     run = LearningRun()
 
-    async def fake_gemini_that_cancels_mid_call(prompt, system_instruction=""):
+    from backend.services import llm_client
+
+    async def fake_gemini_that_cancels_mid_call(prompt, schema=None, system_instruction="", temperature=0.2):
         run.aborted = True  # simulate a cancel request arriving while Gemini is running
-        return json.dumps({"summary": "En sammanfattning.", "detailed_notes": "Detaljer."})
-    monkeypatch.setattr(learning_service, "call_gemini_learning_api", fake_gemini_that_cancels_mid_call)
+        return {"summary": "En sammanfattning.", "detailed_notes": "Detaljer."}
+    monkeypatch.setattr(llm_client, "generate_json", fake_gemini_that_cancels_mid_call)
 
     with get_db_connection() as conn:
         conn.execute("DELETE FROM learned_knowledge WHERE topic = 'cancelled mid synthesis test'")

@@ -61,13 +61,6 @@ def get_domain_credentials(domain: str):
     pwd = get_api_key(password_key)
     return user, pwd
 
-async def call_gemini_learning_api(prompt: str, system_instruction: str = "") -> str:
-    """Queries the LLM (Ollama first, Gemini fallback) for learning synthesis, asking for
-    freeform JSON text. Kept as a thin wrapper - callers here parse the returned text
-    themselves rather than going through llm_client.generate_json's schema path."""
-    from backend.services import llm_client
-    result = await llm_client.generate_json(prompt, schema=None, system_instruction=system_instruction, temperature=0.2)
-    return json.dumps(result, ensure_ascii=False)
 
 async def learn_topic_impl(topic: str, progress_callback=None, run: "LearningRun" = None) -> dict:
     """
@@ -225,17 +218,8 @@ You MUST answer with a valid JSON object having exactly the following fields:
     )
     
     try:
-        response_text = await call_gemini_learning_api(prompt, system_prompt)
-        
-        # Clean potential markdown wrapping if returned
-        if response_text.startswith("```json"):
-            response_text = response_text.split("```json", 1)[1]
-        if response_text.startswith("```"):
-            response_text = response_text.split("```", 1)[1]
-        if response_text.endswith("```"):
-            response_text = response_text.rsplit("```", 1)[0]
-            
-        data = json.loads(response_text.strip())
+        from backend.services import llm_client
+        data = await llm_client.generate_json(prompt, schema=None, system_instruction=system_prompt, temperature=0.2)
         summary = data.get("summary", "")
         detailed_notes = data.get("detailed_notes", "")
     except Exception as gemini_err:
