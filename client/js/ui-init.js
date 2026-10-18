@@ -68,7 +68,11 @@ FrejaUIController.prototype.initializeUI = function() {
         elevenKey = "";
         localStorage.removeItem("freja_eleven_apikey");
     }
-    const elevenVoice = localStorage.getItem("freja_eleven_voice") || "21m00Tcm4TlvDq8ikWAM";
+    let elevenVoice = localStorage.getItem("freja_eleven_voice");
+    if (!elevenVoice || elevenVoice === "21m00Tcm4TlvDq8ikWAM") {
+        elevenVoice = "EXAVITQu4vr4xnSDxMaL";
+        localStorage.setItem("freja_eleven_voice", elevenVoice);
+    }
     const elevenCustomVoice = localStorage.getItem("freja_eleven_custom_voice") || "";
 
     const inputElevenKey = document.getElementById('input-eleven-key');

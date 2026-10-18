@@ -20,7 +20,12 @@ class FrejaSpeechEngine {
         
         // ElevenLabs API Configurations
         this.elevenApiKey = localStorage.getItem("freja_eleven_apikey") || "";
-        this.elevenVoice = localStorage.getItem("freja_eleven_voice") || "21m00Tcm4TlvDq8ikWAM";
+        let savedVoice = localStorage.getItem("freja_eleven_voice");
+        if (!savedVoice || savedVoice === "21m00Tcm4TlvDq8ikWAM") {
+            savedVoice = "EXAVITQu4vr4xnSDxMaL";
+            localStorage.setItem("freja_eleven_voice", savedVoice);
+        }
+        this.elevenVoice = savedVoice;
         this.elevenCustomVoice = localStorage.getItem("freja_eleven_custom_voice") || "";
         this.activeElevenNode = null;
         

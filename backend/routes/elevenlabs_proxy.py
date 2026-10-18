@@ -73,7 +73,7 @@ async def proxy_elevenlabs_tts(voice_id: str, request: Request):
             print(f"[ELEVENLABS] Failed to read cache file: {e}")
 
     # Retrieve API key from SQLite keys.db
-    api_key = get_api_key('freja_eleven_apikey') or ""
+    api_key = get_api_key('freja_eleven_apikey') or get_api_key('elevenlabs_api_key') or ""
     if not api_key or api_key == ELEVENLABS_PLACEHOLDER_KEY_HASH:
         raise HTTPException(status_code=400, detail="ElevenLabs API key is not configured on the server.")
 

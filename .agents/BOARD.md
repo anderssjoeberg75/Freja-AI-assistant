@@ -13,6 +13,15 @@ Status: `todo · in-progress · review · blocked · done` · Priority: `P1 · P
 
 ## Active
 
+### [T-107] Fix ElevenLabs Voice Preset Compatibility and API Key Proxy Lookup
+- Owner: antigravity
+- Status: done
+- Priority: P1
+- Created-by: anders
+- Files: `backend/routes/elevenlabs_proxy.py`, `client/speech.js`, `client/js/ui-init.js`, `client/index.html`, `tests/test_elevenlabs_proxy.py`
+- Spec: User reported that despite having a saved ElevenLabs API key, ElevenLabs voices were not being used. Browser console diagnostics revealed two root causes: (1) The hardcoded default preset voice was Rachel (`21m00Tcm4TlvDq8ikWAM`), which ElevenLabs recently restricted to paid accounts only (`HTTP 402: Free users cannot use library voices via the API`), triggering Freja's automatic silent fallback to native browser speech (`speakNative()`), (2) `backend/routes/elevenlabs_proxy.py` queried only `get_api_key('freja_eleven_apikey')`, missing keys stored under the alias `elevenlabs_api_key`. Fixed by: (1) updating backend proxy to check both key aliases, (2) replacing the hardcoded default voice with `EXAVITQu4vr4xnSDxMaL` (Sarah / Bella), which works seamlessly on free and paid tiers with excellent multilingual Swedish pronunciation, (3) updating voice presets in `index.html` with verified working voices (Alice, Laura, Antoni, George) and labelling Rachel as requiring a paid plan, (4) auto-migrating existing localStorage settings from `21m00Tcm4TlvDq8ikWAM` to `EXAVITQu4vr4xnSDxMaL`, (5) hardening `tests/test_elevenlabs_proxy.py` fixture with try/finally to prevent test runs from altering saved user credentials. Verified working in browser with full live audio playback. All 317 tests pass.
+
+
 ### [T-106] Eliminate Dead Interaction Shield Overlay and Fix Web Audio Unlock (GitLab Issue #234)
 - Owner: antigravity
 - Status: done

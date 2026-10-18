@@ -14,9 +14,13 @@ def auth_headers():
 
 @pytest.fixture(autouse=True)
 def restore_eleven_key():
-    backup = get_api_key("freja_eleven_apikey")
-    yield
-    set_api_key("freja_eleven_apikey", backup or "")
+    backup1 = get_api_key("freja_eleven_apikey")
+    backup2 = get_api_key("elevenlabs_api_key")
+    try:
+        yield
+    finally:
+        set_api_key("freja_eleven_apikey", backup1 or "")
+        set_api_key("elevenlabs_api_key", backup2 or "")
 
 
 def test_tts_rejects_oversized_text(auth_headers):
