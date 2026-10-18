@@ -15,6 +15,16 @@ def _cap(text: str) -> str:
     return (text or "")[:_MAX_FIELD_CHARS]
 
 
+def _extract_ddg_target_url(href: str) -> str:
+    if href and 'uddg=' in href:
+        try:
+            queries = urllib.parse.parse_qs(urllib.parse.urlparse(href).query)
+            return queries.get('uddg', [href])[0]
+        except Exception:
+            pass
+    return href
+
+
 def perform_ddg_api_search(query: str):
     """Query DuckDuckGo using the official duckduckgo_search DDGS library synchronously."""
     from duckduckgo_search import DDGS
@@ -48,15 +58,7 @@ def perform_ddg_lite_search(query: str):
             a = tr.find('a', class_='result-link')
             if a and a.get('href'):
                 title = a.get_text(strip=True)
-                href = a.get('href', '')
-                if 'uddg=' in href:
-                    try:
-                        parsed = urllib.parse.urlparse(href)
-                        queries = urllib.parse.parse_qs(parsed.query)
-                        if 'uddg' in queries:
-                            href = queries['uddg'][0]
-                    except Exception:
-                        pass
+                href = _extract_ddg_target_url(a.get('href', ''))
                 snippet = ''
                 if i + 1 < len(rows):
                     snippet_td = rows[i + 1].find('td', class_='result-snippet')
@@ -85,15 +87,7 @@ def perform_ddg_html_search(query: str):
             snippet_a = result_div.find('a', class_='result__snippet')
             if title_a:
                 title = title_a.get_text(strip=True)
-                href = title_a.get('href', '')
-                if 'uddg=' in href:
-                    try:
-                        parsed = urllib.parse.urlparse(href)
-                        queries = urllib.parse.parse_qs(parsed.query)
-                        if 'uddg' in queries:
-                            href = queries['uddg'][0]
-                    except Exception:
-                        pass
+                href = _extract_ddg_target_url(title_a.get('href', ''))
                 if 'duckduckgo.com/y.js' in href:
                     continue
                 snippet = snippet_a.get_text(strip=True) if snippet_a else ''
