@@ -7,23 +7,24 @@ FrejaUIController.prototype.bindEvents = function () {
 
     const self = this;
 
-    const shield = document.getElementById('interaction-shield');
-    const initAudioBtn = document.getElementById('btn-initialize-audio');
-
-    const removeShield = () => {
+    // Unlock Web Audio context cleanly upon the first genuine user gesture (click, key, touch)
+    const unlockAudio = () => {
         try {
-            soundSynth.init();
-            soundSynth.playStartupSweep();
+            if (window.soundSynth) {
+                if (!soundSynth.initialized) {
+                    soundSynth.init();
+                }
+                soundSynth.resume();
+            }
         } catch (e) {
-            console.warn("[AUDIO] Sound synth init error:", e);
+            console.warn("[AUDIO] Audio unlock error:", e);
         }
+    };
+    ['click', 'keydown', 'touchstart'].forEach(evt => {
+        document.addEventListener(evt, unlockAudio, { once: true, passive: true });
+    });
 
-        if (shield) {
-            shield.classList.add('fade-out');
-            shield.style.pointerEvents = 'none';
-            setTimeout(() => { shield.style.display = 'none'; }, 500);
-        }
-
+    const startInterface = () => {
         self.writeLog("COGNITIVE SERVICES LINKING ACTIVE", "sys");
         self.writeLog("SPEECH RECOGNITION ONLINE [SV-SE]", "sys");
 
@@ -78,26 +79,13 @@ FrejaUIController.prototype.bindEvents = function () {
                 ? "System aktiverat. Alla nätverksprotokoll online. Hur kan jag hjälpa dig idag?"
                 : "Systems fully engaged. AI diagnostic matrix secure. How may I assist you today?";
 
-
             self.appendChatMessage("assistant", startMsg);
             self.speech.speak(startMsg);
         }, 1000);
     };
 
-    if (initAudioBtn) {
-        initAudioBtn.addEventListener('click', (e) => {
-            e.stopPropagation();
-            removeShield();
-        });
-    }
-    if (shield) {
-        shield.addEventListener('click', (e) => {
-            removeShield();
-        });
-    }
-
-    // Auto-start client interface directly on page load
-    removeShield();
+    // Start client interface directly on page load
+    startInterface();
 
     // Voice Microphone Activation Toggle Button
     const btnMic = document.getElementById('btn-mic');

@@ -13,6 +13,15 @@ Status: `todo · in-progress · review · blocked · done` · Priority: `P1 · P
 
 ## Active
 
+### [T-106] Eliminate Dead Interaction Shield Overlay and Fix Web Audio Unlock (GitLab Issue #234)
+- Owner: antigravity
+- Status: done
+- Priority: P2
+- Created-by: anders
+- Files: `client/index.html`, `client/style.css`, `client/js/ui-events.js`
+- Spec: Resolve GitLab issue #234 ("Döda 'klicka för att starta'-ljudspärren"). The interaction shield had multiple conflicting definitions in `client/style.css` (`display: none !important; pointer-events: none !important; z-index: -9999 !important;` vs `display: flex; z-index: 10000;`) along with an unconditional `removeShield()` call in `client/js/ui-events.js` that masked the feature as inert dead code. Cleaned up the dead code completely: (1) removed the inert `<div class="interaction-shield">` from `client/index.html`, (2) removed all duplicate and light-mode `.interaction-shield` and `.shield-prompt` CSS rules from `client/style.css`, (3) replaced `removeShield` with standard `startInterface()` and lazy Web Audio API unlock attached to genuine first user interaction events (`click`, `keydown`, `touchstart`). All 317 tests and all 17 client JS integrity tests pass. Closed issue #234 in GitLab.
+
+
 ### [T-105] Dust Orb No.004 Aqualang Color Matching & GitLab Backlog Resolution
 - Owner: antigravity
 - Status: done
