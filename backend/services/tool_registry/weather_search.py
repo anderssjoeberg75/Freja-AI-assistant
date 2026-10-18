@@ -4,8 +4,42 @@ import urllib.parse
 from pydantic import BaseModel, Field
 from backend.services.http_client import shared_client
 from backend.services.search_service import perform_search_detailed
-from backend.services.weather_codes import describe_weather_code
 from ._registry import registry
+
+WMO_WEATHER_CODES = {
+    0: "Clear sky",
+    1: "Mainly clear",
+    2: "Partly cloudy",
+    3: "Overcast",
+    45: "Fog",
+    48: "Depositing rime fog",
+    51: "Light drizzle",
+    53: "Moderate drizzle",
+    55: "Dense drizzle",
+    61: "Light rain",
+    63: "Moderate rain",
+    65: "Heavy rain",
+    71: "Light snowfall",
+    73: "Moderate snowfall",
+    75: "Heavy snowfall",
+    77: "Snow grains",
+    80: "Light rain showers",
+    81: "Moderate rain showers",
+    82: "Violent rain showers",
+    85: "Light snow showers",
+    86: "Heavy snow showers",
+    95: "Thunderstorm",
+    96: "Thunderstorm with light hail",
+    99: "Thunderstorm with heavy hail",
+}
+
+DEFAULT_WEATHER_DESCRIPTION = "Atmospheric fluctuations"
+
+
+def describe_weather_code(code) -> str:
+    """Returns the English description for an Open-Meteo WMO code."""
+    return WMO_WEATHER_CODES.get(code, DEFAULT_WEATHER_DESCRIPTION)
+
 
 class WeatherArgs(BaseModel):
     location: str = Field(description="Name of the city or place to look up, e.g. Stockholm, Gothenburg, London.")

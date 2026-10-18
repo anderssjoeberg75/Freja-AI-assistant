@@ -15,23 +15,24 @@ from backend.database import get_db_connection
 
 
 # ---------------------------------------------------------------------------
-# weather_codes.describe_weather_code
+# tool_registry.weather_search.describe_weather_code
 # ---------------------------------------------------------------------------
 class TestDescribeWeatherCode:
     def test_known_code(self):
-        from backend.services.weather_codes import describe_weather_code
+        from backend.services.tool_registry.weather_search import describe_weather_code
         assert describe_weather_code(0) == "Clear sky"
         assert describe_weather_code(95) == "Thunderstorm"
 
     def test_unknown_code_falls_back(self):
-        from backend.services.weather_codes import describe_weather_code, DEFAULT_WEATHER_DESCRIPTION
+        from backend.services.tool_registry.weather_search import describe_weather_code, DEFAULT_WEATHER_DESCRIPTION
         assert describe_weather_code(123456) == DEFAULT_WEATHER_DESCRIPTION
         assert describe_weather_code(None) == DEFAULT_WEATHER_DESCRIPTION
 
     def test_float_code_matches_int_key(self):
         # Open-Meteo sometimes yields the code as a float; 0.0 must resolve like 0.
-        from backend.services.weather_codes import describe_weather_code
+        from backend.services.tool_registry.weather_search import describe_weather_code
         assert describe_weather_code(0.0) == "Clear sky"
+
 
 
 # ---------------------------------------------------------------------------
