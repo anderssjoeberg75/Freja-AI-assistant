@@ -34,7 +34,7 @@ const VERTEX = `
   precision highp sampler3D;
   uniform mat4 modelViewMatrix,projectionMatrix;
   uniform sampler3D uNoise;
-  uniform float uTime,uEnergy,uLight,uRatio,uDensity,uGas,uPulse,uVoice,uLightBg;
+  uniform float uTime,uEnergy,uLight,uRatio,uDensity,uGas,uPulse,uVoice,uLightBg,uHue;
   uniform vec4 uModes;
   uniform vec2 uPointer,uRotate;
   in vec3 position;
@@ -43,6 +43,14 @@ const VERTEX = `
   out float vAlpha;
   out float vGas;
   const float TAU=6.28318530718;
+
+  vec3 hueToRgb(float h){
+    float r=abs(h*6.0-3.0)-1.0;
+    float g=2.0-abs(h*6.0-2.0);
+    float b=2.0-abs(h*6.0-4.0);
+    return clamp(vec3(r,g,b),0.0,1.0);
+  }
+
   vec3 field(vec3 p,float t){
     vec3 a=p*1.85+vec3(t*.34,-t*.27,t*.21);
     return vec3(sin(a.z)*cos(a.y)-cos(a.z)*sin(a.x),
@@ -77,59 +85,80 @@ const VERTEX = `
     // Intense central core point heat (focused at center radius < 0.65)
     float centerHeat = exp(-dot(p, p) * 3.6);
     float heat = exp(-dot(p-emberA,p-emberA)*2.9) + .55*exp(-dot(p-emberB,p-emberB)*5.) + centerHeat * 2.4;
-    float flicker=.72+.16*sin(t*2.6+sin(t*1.1))+.08*sin(t*6.7);
-    heat*=uLight*(.65+anger*1.6+speak*syllable*.9+uPulse*.8)*flicker;
+    float flicker = .78 + .14*sin(t*2.6+sin(t*1.1)) + .08*sin(t*6.7);
+    heat *= uLight * (.70 + anger*1.6 + speak*syllable*.9 + uPulse*.8) * flicker;
 
-    // Dark mode palette (luminous particles on black)
-    vec3 darkDust=vec3(.52,.56,.57);
-    darkDust=mix(darkDust,vec3(.42,.64,.71),listen*.55);
-    darkDust=mix(darkDust,vec3(.63,.56,.46),think*.35);
-    darkDust=mix(darkDust,vec3(.44,.65,.60),speak*.45);
+    // Theme primary color from active HUD hue
+    vec3 themePrimary = hueToRgb(uHue);
 
-    // Deep burning crimson red for dark mode core
-    vec3 redCoreDark = vec3(1.0, 0.04, 0.02);
-    vec3 darkEmber=mix(redCoreDark,vec3(.14,.55,.92),listen);
-    darkEmber=mix(darkEmber,vec3(1.,.55,.12),think);
-    darkEmber=mix(darkEmber,vec3(.20,.94,.63),speak);
-    darkEmber=mix(darkEmber,vec3(1.,.02,.01),anger);
+    // Dark mode palette: vivid, saturated cyber particles in active HUD theme
+    // Keep Red low in cyan/emerald so additive blending stays deep neon rather than blown-out white
+    vec3 themeGlow = mix(themePrimary * 0.85, themePrimary * 1.35, aSeed.x * 0.4);
+    // Top 8% sparkle specks get a diamond core
+    vec3 sparkDust = aSeed.w > 0.92 ? mix(themeGlow, vec3(0.85, 0.95, 1.0), 0.40) : themeGlow;
+
+    vec3 darkDust = sparkDust;
+    darkDust = mix(darkDust, vec3(0.05, 0.95, 1.0), listen * 0.85);
+    darkDust = mix(darkDust, vec3(1.0, 0.70, 0.08), think * 0.85);
+    darkDust = mix(darkDust, vec3(0.10, 1.0, 0.55), speak * 0.85);
+    darkDust = mix(darkDust, vec3(1.0, 0.15, 0.05), anger * 0.90);
+
+    // Inner neural core ember
+    vec3 coreIdle = themePrimary * 1.15;
+    vec3 darkEmber = coreIdle;
+    darkEmber = mix(darkEmber, vec3(0.05, 0.92, 1.0), listen);
+    darkEmber = mix(darkEmber, vec3(1.0, 0.60, 0.08), think);
+    darkEmber = mix(darkEmber, vec3(0.12, 1.0, 0.60), speak);
+    darkEmber = mix(darkEmber, vec3(1.0, 0.08, 0.04), anger);
 
     // Light background palette: rich contrast so particles stand out on white
-    vec3 lightDust=vec3(.18,.25,.34);
-    lightDust=mix(lightDust,vec3(.04,.34,.58),listen*.75);
-    lightDust=mix(lightDust,vec3(.62,.32,.05),think*.65);
-    lightDust=mix(lightDust,vec3(.05,.50,.32),speak*.65);
+    vec3 lightThemeDust = mix(vec3(0.08, 0.22, 0.38), themePrimary * 0.45, 0.5);
+    vec3 lightDust = lightThemeDust;
+    lightDust = mix(lightDust, vec3(0.02, 0.42, 0.75), listen * 0.80);
+    lightDust = mix(lightDust, vec3(0.75, 0.38, 0.04), think * 0.75);
+    lightDust = mix(lightDust, vec3(0.04, 0.62, 0.35), speak * 0.75);
+    lightDust = mix(lightDust, vec3(0.92, 0.05, 0.05), anger * 0.85);
 
-    // Deep ruby red for light mode core
-    vec3 redCoreLight = vec3(0.92, 0.04, 0.03);
-    vec3 lightEmber=mix(redCoreLight,vec3(.04,.42,.82),listen);
-    lightEmber=mix(lightEmber,vec3(.82,.38,.04),think);
-    lightEmber=mix(lightEmber,vec3(.04,.64,.38),speak);
-    lightEmber=mix(lightEmber,vec3(.92,.02,.02),anger);
+    vec3 lightEmber = mix(vec3(0.15, 0.35, 0.65), themePrimary * 0.55, 0.5);
+    lightEmber = mix(lightEmber, vec3(0.04, 0.42, 0.82), listen);
+    lightEmber = mix(lightEmber, vec3(0.82, 0.38, 0.04), think);
+    lightEmber = mix(lightEmber, vec3(0.04, 0.64, 0.38), speak);
+    lightEmber = mix(lightEmber, vec3(0.92, 0.02, 0.02), anger);
 
-    vec3 dust=mix(darkDust,lightDust,uLightBg);
-    vec3 ember=mix(darkEmber,lightEmber,uLightBg);
+    vec3 dust = mix(darkDust, lightDust, uLightBg);
+    vec3 ember = mix(darkEmber, lightEmber, uLightBg);
 
-    // Make the exact center point intensely red
-    vec3 pureRed = mix(vec3(1.0, 0.03, 0.02), vec3(0.88, 0.04, 0.02), uLightBg);
-    ember = mix(ember, pureRed, centerHeat * 0.90);
+    float front = smoothstep(-1.5, 1.2, p.z);
+    float edge = .72 + .28 * pow(abs(normalize(q).z), .65);
+    float dustBoost = mix(1.10, 0.95, uLightBg);
+    vColor = dust * (.65 + front * .45) * edge * dustBoost + ember * heat * (uGas > .5 ? mix(2.8, 1.6, uLightBg) : mix(.55, .85, uLightBg));
 
-    float front=smoothstep(-1.5,1.2,p.z);
-    float edge=.55+.45*pow(abs(normalize(q).z),.65);
-    vColor=dust*(.48+front*.53)*edge+ember*heat*(uGas>.5?mix(2.6,1.5,uLightBg):mix(.35,.65,uLightBg));
-    float size=mix(.70,1.70,aSeed.z);
-    float alphaBase=mix((.22+aSeed.y*.22)*mix(.48,1.,front)*(1.-fringe*.53),
-                        (.45+aSeed.y*.35)*mix(.65,1.,front)*(1.-fringe*.35), uLightBg);
-    vAlpha=alphaBase*uDensity + centerHeat * 0.25;
-    if(uGas>.5){
-      size=mix(18.,42.,aSeed.z);
-      vec3 gasRed = mix(vec3(1.0, 0.04, 0.02), vec3(0.90, 0.03, 0.02), uLightBg);
-      vColor=mix(ember, gasRed, 0.82)*heat*mix(2.8,1.5,uLightBg);
-      vAlpha=mix(.038,.065,uLightBg)*uDensity;
+    // Particle sizes: distinct, clearly visible points without massive clustering
+    float size = mix(1.3, 2.8, aSeed.z);
+    if (aSeed.w > 0.88) {
+      size *= 1.35; // Distinct sparkle accent points
     }
-    vec4 mv=modelViewMatrix*vec4(p,1.);
-    gl_Position=projectionMatrix*mv;
-    gl_PointSize=clamp(size*uRatio*(4.3/-mv.z),uGas>.5?4.:.8,uGas>.5?52.:3.8);
-    vGas=uGas;
+
+    // Radial attenuation in dense core prevents solid blowout in additive blending
+    float distFromCenter = length(p.xy);
+    float centerAtten = mix(0.38, 1.0, smoothstep(0.05, 0.85, distFromCenter));
+
+    float darkAlpha = (.20 + aSeed.y * .26) * mix(.55, 1.0, front) * (1. - fringe * .30) * centerAtten;
+    float lightAlpha = (.65 + aSeed.y * .28) * mix(.75, 1.0, front) * (1. - fringe * .18);
+    float alphaBase = mix(darkAlpha, lightAlpha, uLightBg);
+    vAlpha = clamp(alphaBase * uDensity + centerHeat * 0.15, 0.08, 1.0);
+
+    if(uGas > .5){
+      size = mix(20., 46., aSeed.z);
+      vec3 gasColor = mix(ember, themePrimary, 0.50);
+      vColor = gasColor * heat * mix(2.6, 1.5, uLightBg);
+      vAlpha = mix(.042, .068, uLightBg) * uDensity;
+    }
+
+    vec4 mv = modelViewMatrix * vec4(p, 1.);
+    gl_Position = projectionMatrix * mv;
+    gl_PointSize = clamp(size * uRatio * (4.5 / -mv.z), uGas > .5 ? 6.0 : 1.2, uGas > .5 ? 54.0 : 5.8);
+    vGas = uGas;
   }
 `;
 
@@ -139,9 +168,13 @@ const FRAGMENT = `
   in float vAlpha,vGas;
   out vec4 outColor;
   void main(){
-    vec2 uv=gl_PointCoord*2.-1.;float r=dot(uv,uv);if(r>1.)discard;
-    float mask=vGas>.5?exp(-r*4.)*(1.-smoothstep(.65,1.,r)):1.-smoothstep(.12,1.,r);
-    outColor=vec4(vColor,vAlpha*mask);
+    vec2 uv = gl_PointCoord * 2. - 1.;
+    float r = dot(uv, uv);
+    if(r > 1.) discard;
+    float mask = vGas > .5 
+      ? exp(-r * 3.5) * (1. - smoothstep(.60, 1., r)) 
+      : (1.0 - smoothstep(.48, 1., r));
+    outColor = vec4(vColor, vAlpha * mask);
   }
 `;
 
@@ -154,8 +187,9 @@ class DustOrb extends HTMLElement {
     this._quality = 'auto';
     this._count = 80000;
     this._tier = 2;
-    this._energy = .52;
-    this._light = .67;
+    this._energy = .55;
+    this._light = .85;
+    this._hue = 188 / 360;
     this._voice = 0;
     this._time = 0;
     this._last = 0;
@@ -416,12 +450,13 @@ class DustOrb extends HTMLElement {
         const uniforms = {
           uNoise: { value: this._noise },
           uTime: { value: 0 },
-          uEnergy: { value: .52 },
-          uLight: { value: .67 },
+          uEnergy: { value: this._energy },
+          uLight: { value: this._light },
           uRatio: { value: 1 },
           uDensity: { value: 1 },
           uGas: { value: gas ? 1 : 0 },
           uLightBg: { value: isLight ? 1 : 0 },
+          uHue: { value: this._hue },
           uModes: { value: new T.Vector4() },
           uPointer: { value: new T.Vector2() },
           uRotate: { value: new T.Vector2() },
@@ -608,6 +643,12 @@ class DustOrb extends HTMLElement {
     this._schedule();
   }
 
+  setHue(degrees) {
+    const d = (Number(degrees) || 0) % 360;
+    this._hue = ((d < 0 ? d + 360 : d) / 360);
+    this._schedule();
+  }
+
   setVoiceLevel(value) {
     this._voice = clamp(value);
     this._schedule();
@@ -699,6 +740,7 @@ class DustOrb extends HTMLElement {
       u.uRatio.value = this._ratio || 1;
       u.uDensity.value = layer === this._dust ? density : 1;
       u.uLightBg.value = lightVal;
+      u.uHue.value = this._hue;
       u.uModes.value.set(...weights.slice(1));
       u.uPointer.value.set(pointer.x, pointer.y);
       u.uRotate.value.set(rotation.x, rotation.y);
@@ -714,22 +756,23 @@ class DustOrb extends HTMLElement {
   _renderCPU(t, weights, energy, light, isLight = false) {
     const c = this._ctx, w = this._w, h = this._h, scale = Math.min(w, h) * .33;
     c.clearRect(0, 0, w, h);
-    let r = isLight ? 210 : 255;
-    let g = weights[4] > .5 ? 20 : (isLight ? 25 : 35);
-    let b = weights[4] > .5 ? 15 : (isLight ? 20 : 30);
+    let r = isLight ? 40 : 180;
+    let g = weights[4] > .5 ? 30 : (isLight ? 120 : 235);
+    let b = weights[4] > .5 ? 20 : (isLight ? 160 : 255);
     const glow = c.createRadialGradient(w * .5, h * .5, 0, w * .5, h * .5, scale);
-    glow.addColorStop(0, `rgba(${r},${g},${b},${light * (isLight ? .14 : .08)})`);
+    glow.addColorStop(0, `rgba(${r},${g},${b},${light * (isLight ? .22 : .18)})`);
     glow.addColorStop(1, 'rgba(0,0,0,0)');
     c.fillStyle = glow;
     c.fillRect(0, 0, w, h);
-    c.fillStyle = `rgba(${r},${g},${b},${isLight ? .65 : .34})`;
+    c.fillStyle = `rgba(${r},${g},${b},${isLight ? .85 : .80})`;
     for (const q of this._cpu) {
       const n = Math.sin(q.y * 5 + t * .3) * Math.cos(q.z * 4 - t * .2) * (.12 + energy * .10);
       const a = t * .035 + this._rotation.x;
       const x = q.x * Math.cos(a) + q.z * Math.sin(a);
       const z = -q.x * Math.sin(a) + q.z * Math.cos(a);
       const perspective = 3.5 / (3.5 - z);
-      c.fillRect(w * .5 + x * (1 + n) * scale * perspective, h * .5 + q.y * (1 + n) * scale * perspective, 1.2, 1.2);
+      const dotSize = Math.max(1.8, 2.2 * perspective);
+      c.fillRect(w * .5 + x * (1 + n) * scale * perspective - dotSize * .5, h * .5 + q.y * (1 + n) * scale * perspective - dotSize * .5, dotSize, dotSize);
     }
   }
 
