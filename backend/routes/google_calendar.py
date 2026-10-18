@@ -226,7 +226,6 @@ async def get_google_calendar_sync(background_tasks: BackgroundTasks):
         "message": "Google Calendar sync started in the background."
     }
 
-<<<<<<< HEAD
 def today_local() -> datetime.date:
     try:
         return datetime.datetime.now(ZoneInfo("Europe/Stockholm")).date()
@@ -234,10 +233,7 @@ def today_local() -> datetime.date:
         return datetime.date.today()
 
 
-def core_get_calendar_data(days: int = 30) -> list[dict]:
-=======
 def core_get_calendar_data(days: int = 30, user_id: int = 1) -> list[dict]:
->>>>>>> origin/main
     """Retrieves cached calendar events from the local SQLite database."""
     today = today_local()
     start_bound = (today - datetime.timedelta(days=days)).strftime('%Y-%m-%d')
