@@ -48,6 +48,48 @@ def test_generate_json_falls_back_to_gemini_and_reports_it(monkeypatch):
     assert provider == "gemini"
 
 
+def test_generate_json_falls_back_to_gemini_exercising_real_client(monkeypatch):
+    """Verify fallback executes actual gemini_client.generate_json down to shared_client transport."""
+    async def fail_ollama(*args, **kwargs):
+        raise Exception("connection refused")
+
+    monkeypatch.setattr(llm_client.ollama_client, "generate_json", fail_ollama)
+    monkeypatch.setattr(llm_client.gemini_client, "get_gemini_api_key", lambda: "MOCK_KEY")
+
+    class FakeResponse:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {
+                "candidates": [{
+                    "content": {
+                        "parts": [{"text": '{"fallback": true, "answer": "from real gemini client"}'}]
+                    }
+                }]
+            }
+
+    class FakeClient:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        async def post(self, url, json=None, timeout=None):
+            return FakeResponse()
+
+    monkeypatch.setattr(llm_client.gemini_client, "shared_client", lambda: FakeClient())
+
+    async def run():
+        result = await llm_client.generate_json("hi")
+        return result, llm_client.get_active_provider()
+
+    result, provider = asyncio.run(run())
+    assert result == {"fallback": True, "answer": "from real gemini client"}
+    assert provider == "gemini"
+
+
 def test_generate_text_falls_back_to_gemini_and_reports_it(monkeypatch):
     async def fail_ollama(*args, **kwargs):
         raise Exception("connection refused")
