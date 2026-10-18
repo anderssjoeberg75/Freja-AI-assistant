@@ -12,10 +12,8 @@ from ._registry import registry
 # ---------------------------------------------------------------------------
 # 3. IMPORTED / ALIASED EXECUTORS
 #
-# These executors live in other modules (codex_service) or are deliberate aliases that
-# Gemini also reaches for. They are registered explicitly since there is no local `def`
-# to decorate. Aliases (`run_code`, `tool_analyze_code`) share an implementation but keep
-# their own description and permission key.
+# These executors live in other modules (codex_service).
+# They are registered explicitly since there is no local `def` to decorate.
 # ---------------------------------------------------------------------------
 _CODEX_CODE_PARAMS = {
     "type": "OBJECT",
@@ -38,13 +36,6 @@ registry.add(
     description="Runs Python code or shell commands locally on the host machine. Used to run scripts, tests or system administration tasks.",
     executor=execute_codex_code_impl,
     permission_key="freja_tool_execute_codex_code_allowed",
-    parameters=_CODEX_CODE_PARAMS,
-)
-registry.add(
-    name="run_code",
-    description="Alias for execute_codex_code. Runs Python code or shell commands locally.",
-    executor=execute_codex_code_impl,
-    permission_key="freja_tool_run_code_allowed",
     parameters=_CODEX_CODE_PARAMS,
 )
 registry.add(
@@ -73,13 +64,6 @@ registry.add(
     description="Performs a self-analysis (audit) of the source code to identify bugs, performance problems and code improvements, and saves a detailed report.",
     executor=codex_audit_codebase_impl,
     permission_key="freja_tool_codex_audit_codebase_allowed",
-    parameters={"type": "OBJECT", "properties": {}},
-)
-registry.add(
-    name="tool_analyze_code",
-    description="Alias for codex_audit_codebase. Performs a self-analysis (audit) of the source code.",
-    executor=codex_audit_codebase_impl,
-    permission_key="freja_tool_tool_analyze_code_allowed",
     parameters={"type": "OBJECT", "properties": {}},
 )
 registry.add(

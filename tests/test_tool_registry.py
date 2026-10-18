@@ -24,6 +24,11 @@ def test_derived_structures_cover_every_tool():
     # Spot-check a couple of well-known tools survived the refactor.
     assert "get_weather" in names
     assert "publish_instagram_post" in names
+    # Verify primary Codex tools exist and retired aliases are gone.
+    assert "execute_codex_code" in names
+    assert "codex_audit_codebase" in names
+    assert "run_code" not in names
+    assert "tool_analyze_code" not in names
 
 
 def test_declarations_are_gemini_shaped():
