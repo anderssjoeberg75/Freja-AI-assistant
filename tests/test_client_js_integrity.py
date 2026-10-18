@@ -70,3 +70,13 @@ def test_permission_gateway_does_not_gate_on_a_local_tool_whitelist():
     source = (CLIENT_JS_DIR / "js" / "ui-tools.js").read_text(encoding="utf-8")
     assert "/api/tools/metadata" in source, "ui-tools.js no longer fetches the registry tool list"
     assert "not recognized" not in source, "ui-tools.js rejects tools client-side again"
+
+
+def test_only_allowed_vendor_three_libraries_present():
+    """Ensure dead Three.js libraries (three.core.min.js, three.module.min.js) are absent."""
+    vendor_dir = CLIENT_JS_DIR / "vendor"
+    assert (vendor_dir / "three.min.js").is_file()
+    assert (vendor_dir / "dust-orb.js").is_file()
+    assert not (vendor_dir / "three.core.min.js").exists()
+    assert not (vendor_dir / "three.module.min.js").exists()
+
