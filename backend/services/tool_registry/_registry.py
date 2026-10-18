@@ -151,14 +151,3 @@ class ToolRegistry:
 
 
 registry = ToolRegistry()
-
-
-def Math_round(val):
-    """Rounds half away from zero, matching JavaScript's Math.round() on the frontend.
-
-    Python's built-in round() uses banker's rounding (round-half-to-even), so round(0.5)
-    is 0 and round(2.5) is 2. Health averages are rendered client-side too, and the two
-    must agree."""
-    if val is None:
-        return None
-    return int(val + 0.5) if val >= 0 else int(val - 0.5)

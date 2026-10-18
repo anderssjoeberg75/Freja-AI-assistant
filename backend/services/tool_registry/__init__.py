@@ -4,7 +4,7 @@ Defines all tool declarations in Gemini format and implements their execution in
 Used by both the web frontend (via API) and the Telegram bot.
 
 Layout of this package (split out of a single 1800+ line tool_registry.py):
-  _registry.py      - ToolRegistry / clean_schema / Math_round - the decorator-based registry
+  _registry.py      - ToolRegistry / clean_schema - the decorator-based registry
                        infrastructure, shared by every domain submodule below.
   weather_search.py, health_data.py, calendar.py, trainer_tools.py, learning.py,
   system.py, instagram.py, codex_aliases.py
@@ -27,7 +27,7 @@ tool results. Freja still answers the user in Swedish - that is enforced by the 
 translate tool output into Swedish before replying.
 """
 
-from ._registry import registry, ToolRegistry, clean_schema, _params_from_pydantic, ToolSpec, Math_round
+from ._registry import registry, ToolRegistry, clean_schema, _params_from_pydantic, ToolSpec
 
 from . import (
     weather_search, calendar, learning, system,

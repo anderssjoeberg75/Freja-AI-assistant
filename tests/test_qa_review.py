@@ -36,24 +36,6 @@ class TestDescribeWeatherCode:
 
 
 # ---------------------------------------------------------------------------
-# tool_registry.Math_round (JS-compatible half-away-from-zero rounding)
-# ---------------------------------------------------------------------------
-class TestMathRound:
-    def test_half_rounds_away_from_zero(self):
-        from backend.services.tool_registry import Math_round
-        assert Math_round(0.5) == 1
-        assert Math_round(2.5) == 3       # Python's round() would give 2 (banker's rounding)
-        assert Math_round(-0.5) == -1
-        assert Math_round(-2.5) == -3
-
-    def test_integers_and_none(self):
-        from backend.services.tool_registry import Math_round
-        assert Math_round(10) == 10
-        assert Math_round(0) == 0
-        assert Math_round(None) is None
-
-
-# ---------------------------------------------------------------------------
 # tool_registry.clean_schema — Gemini schema shaping
 # ---------------------------------------------------------------------------
 class TestCleanSchema:
