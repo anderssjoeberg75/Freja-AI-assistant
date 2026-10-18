@@ -13,6 +13,15 @@ Status: `todo · in-progress · review · blocked · done` · Priority: `P1 · P
 
 ## Active
 
+### [T-105] Dust Orb No.004 Aqualang Color Matching & GitLab Backlog Resolution
+- Owner: antigravity
+- Status: done
+- Priority: P1
+- Created-by: anders
+- Files: `client/vendor/dust-orb.js`, `client/style.css`, `client/index.html`, `backend/routes/settings.py`, `backend/routes/learning.py`, `backend/routes/auth.py`, `backend/services/learning_service.py`, `backend/services/tool_registry/system.py`, `backend/services/tool_registry/weather_search.py`, `backend/database.py`, `backend/config.py`, `backend/middleware/auth.py`
+- Spec: Anders requested updating the particle orb colors and appearance to exactly match Aqualang Pro's Dust ORB No.004 (https://aqualang.pro/), as well as resolving all backlog work items on GitLab except design items. (1) Extracted exact shader color vectors directly from Aqualang Pro's Dust ORB No.004 shader: celestial dust `vec3(0.52, 0.56, 0.57)` and warm inner ember core `vec3(1.0, 0.23, 0.075)` for Idle, vibrant cyan `vec3(0.14, 0.55, 0.92)` for Listening, golden amber `vec3(1.0, 0.55, 0.12)` for Thinking, jade/mint `vec3(0.20, 0.94, 0.63)` for Speaking, and crimson `vec3(1.0, 0.055, 0.024)` for Alert. Retuned CSS ambient aura to match subtle warm embers. Visually verified all states in browser. (2) Resolved all pending security and backend items (#271-#285) including admin checks for sensitive token/model/update/credentials endpoints, SSRF protections, system command execution whitelists, cryptographic fallback secrets, safe log rotation, and legacy code cleanups. Verified 100% pass across all 317 pytest test cases and closed the corresponding work items on GitLab.
+
+
 ### [T-104] Activate ElevenLabs Neural Speech Synthesis When API Key Configured in Backend
 - Owner: antigravity
 - Status: done
