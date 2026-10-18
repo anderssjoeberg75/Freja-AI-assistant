@@ -40,12 +40,7 @@ FREJA_SYSTEM_DIRECTIVES = (
     "address, browse a folder or run cmd commands), use the 'run_windows_command' tool with the "
     "appropriate arguments (open_app, open_url, open_folder or run_cmd). Tools run on the backend "
     "server machine, not the client. If the tool returns a platform error, explain that the "
-    "backend runs on a different OS than the client.\n\n"
-    "[DIRECTIVE: HEALTH AND FITNESS STATUS]\n"
-    "If the user asks how they are doing, how they slept, their steps, recovery, or training "
-    "status, immediately call 'get_garmin_health' to retrieve their actual data rather than "
-    "asking for permission first. Include key metrics such as Body Battery and sleep phases "
-    "when presenting Garmin data."
+    "backend runs on a different OS than the client."
 )
 
 # Voice-first persona: no Markdown, phrased for text-to-speech.

@@ -291,12 +291,6 @@ FrejaUIController.prototype.appendPermissionRequest = function(tool, args, resol
         const chk = document.getElementById(`chk-tool-${tool.name}`);
         if (chk) chk.checked = true;
         
-        // Sync capability badge if garmin health
-        if (tool.name === 'get_garmin_health') {
-            const capGarmin = document.getElementById('cap-garmin');
-            if (capGarmin) capGarmin.classList.add('active');
-        }
-        
         self.writeLog(`TOOL PERMISSION GRANTED: ${tool.name} (ALWAYS)`, "sys");
         resolvePromise(true);
     });
