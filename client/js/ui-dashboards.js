@@ -33,7 +33,7 @@ FrejaUIController.prototype.loadMemoryVaultUI = async function () {
 
             card.innerHTML = `
                 <div class="memory-engram-text">${this.escapeHTML(m.memory)}</div>
-                <button class="memory-engram-delete-btn" data-id="${m.id}" title="Delete this engram">
+                <button class="memory-engram-delete-btn" data-id="${m.id}" title="Delete this engram" aria-label="Delete this engram">
                     <i class="fa-solid fa-trash-can"></i>
                 </button>
             `;
@@ -404,7 +404,7 @@ FrejaUIController.prototype.loadCredentialsUI = async function () {
             item.innerHTML = `
                 <span style="color: var(--color-primary); flex: 1;">${cred.domain}</span>
                 <span style="color: var(--color-text-muted); margin-right: 10px;">${cred.username}</span>
-                <button class="btn-delete-cred hud-btn-icon" data-clean="${cred.clean_domain}" style="height: 18px; width: 18px; font-size: 9px; line-height: 18px; display: inline-flex; justify-content: center; align-items: center; border-color: rgba(255, 59, 48, 0.3); color: #ff3b30;" title="Delete login">
+                <button class="btn-delete-cred hud-btn-icon" data-clean="${cred.clean_domain}" style="height: 18px; width: 18px; font-size: 9px; line-height: 18px; display: inline-flex; justify-content: center; align-items: center; border-color: rgba(255, 59, 48, 0.3); color: #ff3b30;" title="Delete login" aria-label="Delete login">
                     <i class="fa-solid fa-trash-can"></i>
                 </button>
             `;
@@ -459,14 +459,17 @@ FrejaUIController.prototype.loadLearningVaultUI = async function () {
             card.style.gap = '8px';
             card.style.marginBottom = '8px';
 
-            const sourcesMarkup = entry.sources.map(src => `<a href="${src.url}" target="_blank" style="color: var(--color-primary); text-decoration: underline; margin-right: 10px;">${src.title || src.url}</a>`).join(' ');
+            const sourcesMarkup = (entry.sources || [])
+                .filter(src => src.url && (src.url.startsWith('https://') || src.url.startsWith('http://')))
+                .map(src => `<a href="${self.escapeHTML(src.url)}" target="_blank" rel="noopener noreferrer" style="color: var(--color-primary); text-decoration: underline; margin-right: 10px;">${self.escapeHTML(src.title || src.url)}</a>`)
+                .join(' ');
 
             card.innerHTML = `
                 <div style="display: flex; justify-content: space-between; align-items: center;">
-                    <h4 style="font-family: var(--font-display); font-size: 12px; color: var(--color-primary); margin: 0; text-transform: uppercase; letter-spacing: 0.5px;">${entry.topic}</h4>
+                    <h4 style="font-family: var(--font-display); font-size: 12px; color: var(--color-primary); margin: 0; text-transform: uppercase; letter-spacing: 0.5px;">${self.escapeHTML(entry.topic)}</h4>
                     <div style="display: flex; gap: 8px; align-items: center;">
                         <span style="font-family: var(--font-mono); font-size: 9px; color: var(--color-text-muted);">${entry.timestamp}</span>
-                        <button class="btn-delete-knowledge hud-btn-icon" data-id="${entry.id}" style="height: 20px; width: 20px; font-size: 10px; border-color: rgba(255,59,48,0.3); color: #ff3b30;" title="Delete knowledge">
+                        <button class="btn-delete-knowledge hud-btn-icon" data-id="${entry.id}" style="height: 20px; width: 20px; font-size: 10px; border-color: rgba(255,59,48,0.3); color: #ff3b30;" title="Delete knowledge" aria-label="Delete knowledge">
                             <i class="fa-solid fa-trash-can"></i>
                         </button>
                     </div>

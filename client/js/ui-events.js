@@ -493,21 +493,27 @@ FrejaUIController.prototype.bindEvents = function () {
         });
     }
 
-    // Toggle Access Token visibility mask
-    const btnToggleAccessToken = document.getElementById('btn-toggle-access-token');
-    const inputAccessTokenField = document.getElementById('input-access-token');
-    if (btnToggleAccessToken && inputAccessTokenField) {
-        btnToggleAccessToken.addEventListener('click', () => {
-            soundSynth.playClick();
-            if (inputAccessTokenField.type === 'password') {
-                inputAccessTokenField.type = 'text';
-                btnToggleAccessToken.innerHTML = '<i class="fa-solid fa-eye-slash"></i>';
-            } else {
-                inputAccessTokenField.type = 'password';
-                btnToggleAccessToken.innerHTML = '<i class="fa-solid fa-eye"></i>';
-            }
-        });
+    // Helper function to wire password visibility toggling with accessible aria-label
+    function wireToggleVisibility(btnId, inputId) {
+        const btn = document.getElementById(btnId);
+        const input = document.getElementById(inputId);
+        if (btn && input) {
+            btn.setAttribute('aria-label', 'Visa/dölj lösenord');
+            btn.addEventListener('click', () => {
+                if (window.soundSynth) soundSynth.playClick();
+                if (input.type === 'password') {
+                    input.type = 'text';
+                    btn.innerHTML = '<i class="fa-solid fa-eye-slash"></i>';
+                } else {
+                    input.type = 'password';
+                    btn.innerHTML = '<i class="fa-solid fa-eye"></i>';
+                }
+            });
+        }
     }
+
+    // Toggle Access Token visibility mask
+    wireToggleVisibility('btn-toggle-access-token', 'input-access-token');
 
     // Login Submit action for auth overlay
     const btnSubmitLogin = document.getElementById('btn-submit-login');
@@ -547,66 +553,11 @@ FrejaUIController.prototype.bindEvents = function () {
         });
     }
 
-    // Toggle Login Token visibility mask
-    const btnToggleLoginToken = document.getElementById('btn-toggle-login-token');
-    if (btnToggleLoginToken && inputLoginToken) {
-        btnToggleLoginToken.addEventListener('click', () => {
-            soundSynth.playClick();
-            if (inputLoginToken.type === 'password') {
-                inputLoginToken.type = 'text';
-                btnToggleLoginToken.innerHTML = '<i class="fa-solid fa-eye-slash"></i>';
-            } else {
-                inputLoginToken.type = 'password';
-                btnToggleLoginToken.innerHTML = '<i class="fa-solid fa-eye"></i>';
-            }
-        });
-    }
-
-    // Toggle API Keys visibility masks
-    const btnToggleKey = document.getElementById('btn-toggle-key');
-    const inputApiKey = document.getElementById('input-api-key');
-    if (btnToggleKey && inputApiKey) {
-        btnToggleKey.addEventListener('click', () => {
-            soundSynth.playClick();
-            if (inputApiKey.type === 'password') {
-                inputApiKey.type = 'text';
-                btnToggleKey.innerHTML = '<i class="fa-solid fa-eye-slash"></i>';
-            } else {
-                inputApiKey.type = 'password';
-                btnToggleKey.innerHTML = '<i class="fa-solid fa-eye"></i>';
-            }
-        });
-    }
-
-    const btnToggleElevenKey = document.getElementById('btn-toggle-eleven-key');
-    const inputElevenKey = document.getElementById('input-eleven-key');
-    if (btnToggleElevenKey && inputElevenKey) {
-        btnToggleElevenKey.addEventListener('click', () => {
-            soundSynth.playClick();
-            if (inputElevenKey.type === 'password') {
-                inputElevenKey.type = 'text';
-                btnToggleElevenKey.innerHTML = '<i class="fa-solid fa-eye-slash"></i>';
-            } else {
-                inputElevenKey.type = 'password';
-                btnToggleElevenKey.innerHTML = '<i class="fa-solid fa-eye"></i>';
-            }
-        });
-    }
-
-    const btnToggleMem0Key = document.getElementById('btn-toggle-mem0-key');
-    const inputMem0Key = document.getElementById('input-mem0-key');
-    if (btnToggleMem0Key && inputMem0Key) {
-        btnToggleMem0Key.addEventListener('click', () => {
-            soundSynth.playClick();
-            if (inputMem0Key.type === 'password') {
-                inputMem0Key.type = 'text';
-                btnToggleMem0Key.innerHTML = '<i class="fa-solid fa-eye-slash"></i>';
-            } else {
-                inputMem0Key.type = 'password';
-                btnToggleMem0Key.innerHTML = '<i class="fa-solid fa-eye"></i>';
-            }
-        });
-    }
+    // Toggle Login Token and API Keys visibility masks
+    wireToggleVisibility('btn-toggle-login-token', 'input-login-token');
+    wireToggleVisibility('btn-toggle-key', 'input-api-key');
+    wireToggleVisibility('btn-toggle-eleven-key', 'input-eleven-key');
+    wireToggleVisibility('btn-toggle-mem0-key', 'input-mem0-key');
 
     // Toggle Memory Vault Overlay modal
     const btnMemory = document.getElementById('btn-memory');
@@ -651,35 +602,8 @@ FrejaUIController.prototype.bindEvents = function () {
     }
 
     // Toggle Google Calendar API config password visibility
-    const btnToggleGoogleSecret = document.getElementById('btn-toggle-google-calendar-secret');
-    const inputGoogleSecret = document.getElementById('input-google-calendar-client-secret');
-    if (btnToggleGoogleSecret && inputGoogleSecret) {
-        btnToggleGoogleSecret.addEventListener('click', () => {
-            soundSynth.playClick();
-            if (inputGoogleSecret.type === 'password') {
-                inputGoogleSecret.type = 'text';
-                btnToggleGoogleSecret.innerHTML = '<i class="fa-solid fa-eye-slash"></i>';
-            } else {
-                inputGoogleSecret.type = 'password';
-                btnToggleGoogleSecret.innerHTML = '<i class="fa-solid fa-eye"></i>';
-            }
-        });
-    }
-
-    const btnToggleGoogleToken = document.getElementById('btn-toggle-google-calendar-token');
-    const inputGoogleToken = document.getElementById('input-google-calendar-refresh-token');
-    if (btnToggleGoogleToken && inputGoogleToken) {
-        btnToggleGoogleToken.addEventListener('click', () => {
-            soundSynth.playClick();
-            if (inputGoogleToken.type === 'password') {
-                inputGoogleToken.type = 'text';
-                btnToggleGoogleToken.innerHTML = '<i class="fa-solid fa-eye-slash"></i>';
-            } else {
-                inputGoogleToken.type = 'password';
-                btnToggleGoogleToken.innerHTML = '<i class="fa-solid fa-eye"></i>';
-            }
-        });
-    }
+    wireToggleVisibility('btn-toggle-google-calendar-secret', 'input-google-calendar-client-secret');
+    wireToggleVisibility('btn-toggle-google-calendar-token', 'input-google-calendar-refresh-token');
 
     // Save Google Calendar API settings from Google Calendar modal
     const btnSaveGoogleCalendarApi = document.getElementById('btn-save-google-calendar-api');

@@ -1,8 +1,10 @@
 import time
 import uuid
-from fastapi import APIRouter, HTTPException, Request, BackgroundTasks
+from fastapi import APIRouter, HTTPException, Request, BackgroundTasks, Depends
 from backend.services.tool_registry import TOOL_DECLARATIONS, TOOL_PERMISSION_KEYS, execute_tool
 from backend.database import get_api_key
+from backend.routes.auth import get_current_user_from_token
+from backend.models import User
 
 router = APIRouter()
 
@@ -206,13 +208,15 @@ async def get_tool_status(task_id: str):
     return task
 
 @router.post("/api/tools/grant_once")
-async def post_grant_once(request: Request):
+async def post_grant_once(request: Request, current_user: User = Depends(get_current_user_from_token)):
     """Issues a short-lived, single-use execution grant for one tool call.
 
     Called by the frontend's permission-gateway modal when the user clicks
     "allow once", so the following /api/tools/execute
     call is authorized server-side without persisting a permanent allow-list entry.
     """
+    if not current_user.is_active or current_user.id != 1:
+        raise HTTPException(status_code=403, detail="Endast administratören kan godkänna verktygskörning.")
     body = await request.json()
     name = body.get("name")
     args = body.get("args", {})

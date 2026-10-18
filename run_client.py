@@ -109,16 +109,8 @@ class ProxyHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
             headers["X-Forwarded-Host"] = self.headers.get("Host", f"localhost:{PORT}")
             headers["X-Forwarded-Proto"] = "http"
 
-            # Auto-inject valid access token from local DB
-            token = headers.get("X-Freja-Token", "")
-            try:
-                os.environ.setdefault("FREJA_ENV", "dev")
-                from backend.database import get_api_key
-                db_token = get_api_key("freja_access_token")
-                if db_token and (not token or "•" in token):
-                    headers["X-Freja-Token"] = db_token
-            except Exception:
-                pass
+            # Forward caller's headers as-is without injecting backend secrets
+            # The client must supply its own Authorization header or X-Freja-Token
 
             req = urllib.request.Request(target_url, data=body, headers=headers, method=method)
 
@@ -235,7 +227,8 @@ def run_client_server(auto_open=True):
 
     handler = ProxyHTTPRequestHandler
     ThreadingTCPServer.allow_reuse_address = True
-    with ThreadingTCPServer(("0.0.0.0", PORT), handler) as httpd:
+    bind_host = os.environ.get("CLIENT_HOST", "127.0.0.1")
+    with ThreadingTCPServer((bind_host, PORT), handler) as httpd:
         try:
             httpd.serve_forever()
         except KeyboardInterrupt:

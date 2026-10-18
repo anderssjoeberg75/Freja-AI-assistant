@@ -26,8 +26,12 @@ async def get_chat_history(
 ):
     try:
         with get_db_session() as db:
+            if current_user.id == 1:
+                user_filter = (ChatHistory.user_id == 1) | (ChatHistory.user_id.is_(None))
+            else:
+                user_filter = (ChatHistory.user_id == current_user.id)
             messages = db.query(ChatHistory)\
-                .filter((ChatHistory.user_id == current_user.id) | (ChatHistory.user_id.is_(None)))\
+                .filter(user_filter)\
                 .order_by(ChatHistory.id.desc())\
                 .limit(limit)\
                 .all()

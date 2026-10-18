@@ -226,7 +226,7 @@ async def get_google_calendar_sync(background_tasks: BackgroundTasks):
         "message": "Google Calendar sync started in the background."
     }
 
-def core_get_calendar_data(days: int = 30) -> list[dict]:
+def core_get_calendar_data(days: int = 30, user_id: int = 1) -> list[dict]:
     """Retrieves cached calendar events from the local SQLite database."""
     today = today_local()
     start_bound = (today - datetime.timedelta(days=days)).strftime('%Y-%m-%d')
@@ -239,9 +239,9 @@ def core_get_calendar_data(days: int = 30) -> list[dict]:
         cursor.execute('''
             SELECT id, google_event_id, summary, description, start_time, end_time, location
             FROM google_calendar_events
-            WHERE SUBSTR(start_time, 1, 10) >= ? AND SUBSTR(start_time, 1, 10) <= ?
+            WHERE (user_id = ? OR (user_id IS NULL AND ? = 1)) AND SUBSTR(start_time, 1, 10) >= ? AND SUBSTR(start_time, 1, 10) <= ?
             ORDER BY start_time ASC
-        ''', (start_bound, end_bound))
+        ''', (user_id, user_id, start_bound, end_bound))
         
         rows = cursor.fetchall()
     return [dict(row) for row in rows]
@@ -259,7 +259,8 @@ async def core_save_calendar_event(
     end_time: str,
     description: str = "",
     location: str = "",
-    db_id: int = None
+    db_id: int = None,
+    user_id: int = 1
 ) -> dict:
     """Saves (inserts or updates) a calendar event, pushing to Google API if authorized."""
     summary = summary.strip()
@@ -294,10 +295,11 @@ async def core_save_calendar_event(
         
         # Fetch existing google_event_id if editing
         if db_id:
-            cursor.execute("SELECT google_event_id FROM google_calendar_events WHERE id = ?", (db_id,))
+            cursor.execute("SELECT google_event_id FROM google_calendar_events WHERE id = ? AND (user_id = ? OR (user_id IS NULL AND ? = 1))", (db_id, user_id, user_id))
             row = cursor.fetchone()
-            if row:
-                google_event_id = row[0]
+            if not row:
+                raise ValueError("The event was not found or access denied.")
+            google_event_id = row[0]
 
         # Push to Google Calendar API if credentials are valid and NOT mock
         if access_token and access_token != "MOCK_ACCESS_TOKEN":
@@ -341,13 +343,13 @@ async def core_save_calendar_event(
             cursor.execute('''
                 UPDATE google_calendar_events
                 SET summary = ?, description = ?, start_time = ?, end_time = ?, location = ?, google_event_id = ?
-                WHERE id = ?
-            ''', (summary, description, start_time, end_time, location, google_event_id, db_id))
+                WHERE id = ? AND (user_id = ? OR (user_id IS NULL AND ? = 1))
+            ''', (summary, description, start_time, end_time, location, google_event_id, db_id, user_id, user_id))
         else:
             cursor.execute('''
-                INSERT INTO google_calendar_events (summary, description, start_time, end_time, location, google_event_id)
-                VALUES (?, ?, ?, ?, ?, ?)
-            ''', (summary, description, start_time, end_time, location, google_event_id))
+                INSERT INTO google_calendar_events (user_id, summary, description, start_time, end_time, location, google_event_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+            ''', (user_id, summary, description, start_time, end_time, location, google_event_id))
             db_id = cursor.lastrowid
 
         conn.commit()
@@ -366,13 +368,13 @@ async def core_save_calendar_event(
         }
     }
 
-async def core_delete_calendar_event(db_id: int) -> dict:
+async def core_delete_calendar_event(db_id: int, user_id: int = 1) -> dict:
     """Deletes a calendar event by ID, deleting from Google API if authorized."""
     with get_db_connection() as conn:
         cursor = conn.cursor()
         
         # Retrieve the google_event_id first
-        cursor.execute("SELECT google_event_id, summary FROM google_calendar_events WHERE id = ?", (db_id,))
+        cursor.execute("SELECT google_event_id, summary FROM google_calendar_events WHERE id = ? AND (user_id = ? OR (user_id IS NULL AND ? = 1))", (db_id, user_id, user_id))
         row = cursor.fetchone()
         if not row:
             raise ValueError("The event was not found.")
@@ -410,21 +412,27 @@ async def core_delete_calendar_event(db_id: int) -> dict:
                     raise RuntimeError(f"Failed to delete the event from Google Calendar: {e}") from e
 
         # Delete from local DB
-        cursor.execute("DELETE FROM google_calendar_events WHERE id = ?", (db_id,))
+        cursor.execute("DELETE FROM google_calendar_events WHERE id = ? AND (user_id = ? OR (user_id IS NULL AND ? = 1))", (db_id, user_id, user_id))
         conn.commit()
     
     return {"status": "success", "message": f"The event '{summary}' was deleted."}
 
 @router.get("/api/google_calendar/data")
-async def get_google_calendar_data(days: int = Query(30, description="Range of days to retrieve events for")):
+async def get_google_calendar_data(
+    days: int = Query(30, description="Range of days to retrieve events for"),
+    current_user: User = Depends(get_current_user)
+):
     """Retrieves cached calendar events from the local SQLite database."""
     try:
-        return core_get_calendar_data(days)
+        return core_get_calendar_data(days, user_id=current_user.id)
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.post("/api/google_calendar/data")
-async def post_google_calendar_data(request: Request):
+async def post_google_calendar_data(
+    request: Request,
+    current_user: User = Depends(get_current_user)
+):
     """Saves (inserts or updates) a calendar event, pushing to Google API if authorized."""
     try:
         body = await request.json()
@@ -441,7 +449,8 @@ async def post_google_calendar_data(request: Request):
             end_time=end_time,
             description=description,
             location=location,
-            db_id=db_id
+            db_id=db_id,
+            user_id=current_user.id
         )
     except ValueError as val_err:
         raise HTTPException(status_code=400, detail=str(val_err))
@@ -451,10 +460,13 @@ async def post_google_calendar_data(request: Request):
 @router.delete("/api/google_calendar/delete")
 @router.get("/api/google_calendar/delete")  # kept for older clients; DELETE is preferred so
 # the access token can't end up in a query string (server logs, browser history, Referer)
-async def delete_google_calendar_event(id: int = Query(..., description="ID of the event to delete")):
+async def delete_google_calendar_event(
+    id: int = Query(..., description="ID of the event to delete"),
+    current_user: User = Depends(get_current_user)
+):
     """Deletes a calendar event by ID, deleting from Google API if authorized."""
     try:
-        return await core_delete_calendar_event(id)
+        return await core_delete_calendar_event(id, user_id=current_user.id)
     except ValueError as val_err:
         raise HTTPException(status_code=404, detail=str(val_err))
     except Exception as e:
