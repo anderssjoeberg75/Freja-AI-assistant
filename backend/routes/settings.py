@@ -5,6 +5,7 @@ import collections
 import datetime
 import io
 import logging
+import logging.handlers
 import os
 import re
 import sys
@@ -35,22 +36,11 @@ SYSTEM_LOGS = collections.deque(maxlen=150)
 # life of the deployment (the DELETE endpoint that would otherwise reclaim it is
 # intentionally locked down for compliance reasons, so this is the only backstop).
 LOG_FILE_MAX_BYTES = 10 * 1024 * 1024  # 10 MB
-LOG_FILE_TRIM_KEEP_BYTES = 5 * 1024 * 1024  # keep the most recent ~5 MB when trimming
 
-
-def _rotate_log_file_if_needed():
-    try:
-        if os.path.getsize(LOG_FILE) <= LOG_FILE_MAX_BYTES:
-            return
-        with open(LOG_FILE, "rb") as f:
-            f.seek(-LOG_FILE_TRIM_KEEP_BYTES, os.SEEK_END)
-            tail = f.read()
-        # Drop a possibly-truncated first line so every remaining line is valid JSON.
-        tail = tail.split(b"\n", 1)[-1] if b"\n" in tail else b""
-        with open(LOG_FILE, "wb") as f:
-            f.write(tail)
-    except (FileNotFoundError, OSError):
-        pass
+_file_handler = logging.handlers.RotatingFileHandler(
+    LOG_FILE, maxBytes=LOG_FILE_MAX_BYTES, backupCount=1, encoding="utf-8"
+)
+_file_handler.setFormatter(logging.Formatter("%(message)s"))
 
 
 def add_system_log(level: str, message: str):
@@ -62,9 +52,20 @@ def add_system_log(level: str, message: str):
     }
     SYSTEM_LOGS.append(entry)
     try:
-        _rotate_log_file_if_needed()
-        with open(LOG_FILE, "a", encoding="utf-8") as f:
-            f.write(json.dumps(entry) + "\n")
+        if not os.path.exists(LOG_FILE):
+            if _file_handler.stream:
+                try:
+                    _file_handler.stream.close()
+                except Exception:
+                    pass
+            _file_handler.stream = _file_handler._open()
+        record = logging.makeLogRecord({
+            "name": "freja_security",
+            "levelno": logging.INFO,
+            "levelname": level.upper(),
+            "msg": json.dumps(entry)
+        })
+        _file_handler.handle(record)
     except Exception:
         pass
 

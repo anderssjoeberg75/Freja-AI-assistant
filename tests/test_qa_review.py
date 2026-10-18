@@ -362,3 +362,58 @@ class TestFixedBugs:
             assert set(ACTIVE_RUNS) == before, "run must be unregistered even on failure"
         finally:
             learning_service._learn_topic = original
+
+
+# ---------------------------------------------------------------------------
+# settings.add_system_log & RotatingFileHandler
+# ---------------------------------------------------------------------------
+class TestSystemLogRotation:
+    def test_log_file_handler_is_rotating_file_handler(self):
+        import logging.handlers
+        from backend.routes.settings import _file_handler, LOG_FILE_MAX_BYTES
+        assert isinstance(_file_handler, logging.handlers.RotatingFileHandler)
+        assert _file_handler.maxBytes == LOG_FILE_MAX_BYTES
+        assert _file_handler.backupCount == 1
+
+    def test_add_system_log_appends_to_queue_and_file(self, tmp_path, monkeypatch):
+        import json
+        import logging.handlers
+        from backend.routes import settings
+
+        temp_log = str(tmp_path / "test_sec.log")
+        handler = logging.handlers.RotatingFileHandler(
+            temp_log, maxBytes=100, backupCount=1, encoding="utf-8"
+        )
+        handler.setFormatter(logging.Formatter("%(message)s"))
+
+        monkeypatch.setattr(settings, "LOG_FILE", temp_log)
+        monkeypatch.setattr(settings, "_file_handler", handler)
+
+        settings.add_system_log("INFO", "Review test line 1")
+        assert any(item["message"] == "Review test line 1" for item in settings.SYSTEM_LOGS)
+
+        with open(temp_log, "r", encoding="utf-8") as f:
+            lines = [json.loads(line) for line in f]
+        assert lines[-1]["message"] == "Review test line 1"
+        assert lines[-1]["level"] == "INFO"
+
+    def test_log_rotation_on_max_bytes(self, tmp_path, monkeypatch):
+        import os
+        import logging.handlers
+        from backend.routes import settings
+
+        temp_log = str(tmp_path / "test_rot.log")
+        handler = logging.handlers.RotatingFileHandler(
+            temp_log, maxBytes=120, backupCount=1, encoding="utf-8"
+        )
+        handler.setFormatter(logging.Formatter("%(message)s"))
+
+        monkeypatch.setattr(settings, "LOG_FILE", temp_log)
+        monkeypatch.setattr(settings, "_file_handler", handler)
+
+        for i in range(5):
+            settings.add_system_log("INFO", f"Message {i} " + "A" * 40)
+
+        assert os.path.exists(temp_log)
+        assert os.path.exists(temp_log + ".1")
+
