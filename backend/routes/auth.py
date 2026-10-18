@@ -146,12 +146,16 @@ def register(req: RegisterRequest, request: Request):
 
     email_clean = req.email.strip().lower()
     if not email_clean or not req.password:
+        _record_auth_failure(f"register:{ip}")
         raise HTTPException(status_code=400, detail="Email and password are required.")
 
     with get_db_session() as db:
         existing = db.query(User).filter(User.email == email_clean).first()
         if existing:
+            _record_auth_failure(f"register:{ip}")
             raise HTTPException(status_code=400, detail="This email address is already registered.")
+
+        _record_auth_failure(f"register:{ip}")
 
         user = User(
             email=email_clean,

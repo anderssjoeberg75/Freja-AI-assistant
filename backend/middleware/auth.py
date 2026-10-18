@@ -1,12 +1,16 @@
 """Authentication middleware for protecting Freja's API endpoints."""
 
 import logging
+import os
+import secrets
 import time
 from collections import defaultdict
+import jwt
 
 from fastapi import Request
 from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
+from backend.config import JWT_SECRET, JWT_ALGORITHM
 from backend.database import get_api_key
 from backend.origins import is_allowed_origin
 
@@ -154,7 +158,6 @@ class FrejaAuthMiddleware(BaseHTTPMiddleware):
         #    callers from *any* address - combined with `GET /api/keys?unmask=true` and the
         #    wildcard CORS policy, that exposed every stored secret to anyone who could reach
         #    the port. Keep this an AND, and keep the default off.
-        import os
         bypass_enabled = os.environ.get("FREJA_ALLOW_LOCALHOST_BYPASS", "").lower() in ("true", "1", "yes")
         if bypass_enabled and ip in ("127.0.0.1", "::1", "localhost"):
             _record_success(ip)
@@ -165,8 +168,6 @@ class FrejaAuthMiddleware(BaseHTTPMiddleware):
         if auth_header and auth_header.startswith("Bearer "):
             token_str = auth_header[7:].strip()
             try:
-                import jwt
-                from backend.config import JWT_SECRET, JWT_ALGORITHM
                 jwt.decode(token_str, JWT_SECRET, algorithms=[JWT_ALGORITHM])
                 _record_success(ip)
                 return await call_next(request)
@@ -186,7 +187,6 @@ class FrejaAuthMiddleware(BaseHTTPMiddleware):
             # Fail closed if the DB is temporarily locked/busy during initialization/migration.
             expected_token = None
 
-        import secrets
         token_val = token.strip() if token else ""
         expected_val = expected_token if expected_token else ""
 

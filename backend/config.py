@@ -49,9 +49,11 @@ def _get_jwt_secret() -> str:
         conn.commit()
         conn.close()
         return new_secret
-    except Exception:
-        pass
-    return "freja_jwt_secret_key_change_in_production"
+    except Exception as e:
+        import logging
+        logging.getLogger("freja").critical(f"Could not load or generate JWT_SECRET from DB: {e}")
+    import secrets
+    return secrets.token_urlsafe(32)
 
 DATABASE_URL = _get_database_url()
 JWT_SECRET = _get_jwt_secret()

@@ -2,9 +2,11 @@
 
 import re
 import json
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from backend.database import get_db_connection, get_api_key, set_api_key
 from backend.crypto_utils import decrypt_value
+from backend.models import User
+from backend.routes.auth import get_current_user_from_token
 
 router = APIRouter()
 
@@ -42,8 +44,10 @@ async def get_learned_list():
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.delete("/api/learning/delete/{knowledge_id}")
-async def delete_learned_entry(knowledge_id: int):
+async def delete_learned_entry(knowledge_id: int, current_user: User = Depends(get_current_user_from_token)):
     """Deletes a learned knowledge entry by ID."""
+    if not current_user.is_active:
+        raise HTTPException(status_code=403, detail="Åtkomst nekad.")
     try:
         with get_db_connection() as conn:
             cursor = conn.cursor()
@@ -59,8 +63,10 @@ async def delete_learned_entry(knowledge_id: int):
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.get("/api/learning/credentials")
-async def get_learning_credentials():
+async def get_learning_credentials(current_user: User = Depends(get_current_user_from_token)):
     """Lists all domains configured with login credentials (passwords masked)."""
+    if not current_user.is_active or current_user.id != 1:
+        raise HTTPException(status_code=403, detail="Åtkomst nekad: Endast administratören kan läsa domäninloggningar.")
     try:
         # This is a prefix search across many key_names, so it can't go through the
         # single-key get_api_key() helper; decrypt each returned value directly.
@@ -89,8 +95,10 @@ async def get_learning_credentials():
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.post("/api/learning/credentials")
-async def post_learning_credentials(request: Request):
+async def post_learning_credentials(request: Request, current_user: User = Depends(get_current_user_from_token)):
     """Saves or updates login credentials for a specific domain."""
+    if not current_user.is_active or current_user.id != 1:
+        raise HTTPException(status_code=403, detail="Åtkomst nekad: Endast administratören kan hantera domäninloggningar.")
     try:
         body = await request.json()
         domain = body.get("domain", "").strip()
@@ -116,8 +124,10 @@ async def post_learning_credentials(request: Request):
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.delete("/api/learning/credentials/{clean_domain}")
-async def delete_learning_credentials(clean_domain: str):
+async def delete_learning_credentials(clean_domain: str, current_user: User = Depends(get_current_user_from_token)):
     """Deletes login credentials for a specific domain."""
+    if not current_user.is_active or current_user.id != 1:
+        raise HTTPException(status_code=403, detail="Åtkomst nekad: Endast administratören kan hantera domäninloggningar.")
     try:
         domain_key = f"login_domain_{clean_domain}"
         user_key = f"login_user_{clean_domain}"

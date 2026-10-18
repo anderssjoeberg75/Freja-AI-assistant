@@ -38,7 +38,7 @@ SYSTEM_LOGS = collections.deque(maxlen=150)
 LOG_FILE_MAX_BYTES = 10 * 1024 * 1024  # 10 MB
 
 _file_handler = logging.handlers.RotatingFileHandler(
-    LOG_FILE, maxBytes=LOG_FILE_MAX_BYTES, backupCount=1, encoding="utf-8"
+    LOG_FILE, maxBytes=LOG_FILE_MAX_BYTES, backupCount=1, encoding="utf-8", delay=True
 )
 _file_handler.setFormatter(logging.Formatter("%(message)s"))
 
@@ -52,20 +52,9 @@ def add_system_log(level: str, message: str):
     }
     SYSTEM_LOGS.append(entry)
     try:
-        if not os.path.exists(LOG_FILE):
-            if _file_handler.stream:
-                try:
-                    _file_handler.stream.close()
-                except Exception:
-                    pass
-            _file_handler.stream = _file_handler._open()
-        record = logging.makeLogRecord({
-            "name": "freja_security",
-            "levelno": logging.INFO,
-            "levelname": level.upper(),
-            "msg": json.dumps(entry)
-        })
-        _file_handler.handle(record)
+        record = logging.LogRecord("freja.system", getattr(logging, level.upper(), logging.INFO), "", 0, json.dumps(entry), (), None)
+        _file_handler.emit(record)
+        _file_handler.close()
     except Exception:
         pass
 
@@ -148,13 +137,11 @@ def build_token_qr_payload(base_url: str, token: str) -> str:
 
 
 @router.get("/api/system/token-qr")
-async def get_token_qr(request: Request, url: str = Query("", description="Override the backend URL embedded in the QR; defaults to this request's base URL")):
-    """Renders the Freja access token together with this server's base URL as a QR-code PNG,
-    so a mobile client can scan its connection settings instead of typing them by hand.
-
-    The payload is a compact JSON object ``{"url": ..., "token": ...}``. The endpoint sits
-    behind the access token (FrejaAuthMiddleware), so it never exposes anything the caller
-    does not already hold - it just re-encodes it for transfer to a phone."""
+async def get_token_qr(request: Request, url: str = Query("", description="Override the backend URL embedded in the QR; defaults to this request's base URL"), current_user: User = Depends(get_current_user_from_token)):
+    """Renders the Freja access token together with this server's base URL as a QR-code PNG.
+    Requires administrator privileges to prevent unauthorized token extraction."""
+    if not current_user.is_active or current_user.id != 1:
+        raise HTTPException(status_code=403, detail="Åtkomst nekad: Endast administratören kan generera token-QR.")
     token = get_api_key("freja_access_token") or ""
     if not token:
         raise HTTPException(status_code=400, detail="No access token is configured yet.")
@@ -179,8 +166,10 @@ async def get_db_status_endpoint():
 
 
 @router.post("/api/system/update")
-async def update_from_github():
-    """Executes `git pull` from GitHub and restarts the server."""
+async def update_from_github(current_user: User = Depends(get_current_user_from_token)):
+    """Executes `git pull` from GitHub and restarts the server. Requires administrator privileges."""
+    if not current_user.is_active or current_user.id != 1:
+        raise HTTPException(status_code=403, detail="Åtkomst nekad: Endast administratören kan uppdatera systemet.")
     try:
         from backend.services.update_service import git_pull_latest, schedule_restart
 
@@ -210,71 +199,6 @@ async def update_from_github():
         add_system_log("ERROR", f"Uppdateringsfel: {e}")
         raise HTTPException(status_code=500, detail=f"Uppdateringsfel: {str(e)}")
 
-@router.post("/api/system/setup-postgres")
-async def setup_postgres(current_user: User = Depends(get_current_user_from_token)):
-    """Configures PostgreSQL user 'freja' with a secure random password, creates 'frejadb',
-    installs psycopg2-binary, and migrates all data from SQLite keys.db to PostgreSQL."""
-    if not current_user.is_active or current_user.id != 1:
-        raise HTTPException(status_code=403, detail="Åtkomst nekad: Endast administratören kan konfigurera databasmotorn.")
-    try:
-        db_pass = secrets.token_urlsafe(24)
-        db_user = "freja"
-        db_name = "frejadb"
-        add_system_log("INFO", f"Configuring PostgreSQL user '{db_user}' and database '{db_name}'...")
-
-        # Ensure psycopg2-binary is installed
-        subprocess.run([sys.executable, "-m", "pip", "install", "psycopg2-binary"], capture_output=True, text=True, timeout=60)
-
-        # Check/install PostgreSQL package if on Linux
-        if sys.platform != "win32":
-            psql_check = subprocess.run(["which", "psql"], capture_output=True, text=True)
-            if psql_check.returncode != 0:
-                add_system_log("INFO", "Installing PostgreSQL server packages...")
-                cmd = "apt-get update && apt-get install -y postgresql postgresql-contrib"
-                res = subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=120)
-                if res.returncode != 0:
-                    subprocess.run("sudo " + cmd, shell=True, capture_output=True, text=True, timeout=120)
-            
-            subprocess.run("systemctl start postgresql || sudo systemctl start postgresql", shell=True, capture_output=True, text=True)
-
-            # Create user if not exists or update password
-            create_user_sql = f"DO $$ BEGIN IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = '{db_user}') THEN CREATE USER {db_user} WITH PASSWORD '{db_pass}'; ELSE ALTER USER {db_user} WITH PASSWORD '{db_pass}'; END IF; END $$;"
-            res = subprocess.run(["su", "-", "postgres", "-c", f"psql -c \"{create_user_sql}\""], capture_output=True, text=True, timeout=30)
-            if res.returncode != 0:
-                subprocess.run(["sudo", "-u", "postgres", "psql", "-c", create_user_sql], capture_output=True, text=True, timeout=30)
-            
-            # Create database
-            res = subprocess.run(["su", "-", "postgres", "-c", f"createdb -O {db_user} {db_name}"], capture_output=True, text=True, timeout=30)
-            if res.returncode != 0:
-                subprocess.run(["sudo", "-u", "postgres", "createdb", "-O", db_user, db_name], capture_output=True, text=True, timeout=30)
-
-            # Grant permissions
-            subprocess.run(f"su - postgres -c \"psql -c 'GRANT ALL PRIVILEGES ON DATABASE {db_name} TO {db_user};'\" || sudo -u postgres psql -c 'GRANT ALL PRIVILEGES ON DATABASE {db_name} TO {db_user};'", shell=True, capture_output=True, text=True, timeout=30)
-            subprocess.run(f"su - postgres -c \"psql -d {db_name} -c 'GRANT ALL ON SCHEMA public TO {db_user};'\" || sudo -u postgres psql -d {db_name} -c 'GRANT ALL ON SCHEMA public TO {db_user};'", shell=True, capture_output=True, text=True, timeout=30)
-
-        target_url = f"postgresql://{db_user}:{db_pass}@localhost:5432/{db_name}"
-
-        # Migrate data
-        add_system_log("INFO", f"Migrating all data from {DB_FILE} to PostgreSQL ({db_name})...")
-        from scripts.migrate_db import migrate_database
-        source_url = f"sqlite:///{DB_FILE}"
-        migrate_database(source_url, target_url)
-
-        # Save DATABASE_URL in api_keys
-        set_api_key("freja_database_url", target_url)
-
-        add_system_log("INFO", "PostgreSQL setup and data migration complete! Scheduling restart...")
-        from backend.services.update_service import schedule_restart
-        asyncio.create_task(schedule_restart())
-        return {
-            "status": "success",
-            "message": "PostgreSQL-användare skapad, databas initierad och all data migrerad! Servern startar om...",
-            "db_user": db_user,
-            "db_name": db_name
-        }
-    except Exception as e:
-        add_system_log("ERROR", f"PostgreSQL setup failure: {e}")
-        raise HTTPException(status_code=500, detail=f"PostgreSQL-inställningsfel: {str(e)}")
 
 @router.get("/api/system/logs")
 async def get_system_logs(current_user: User = Depends(get_current_user_from_token)):
@@ -445,11 +369,24 @@ async def get_gemini_models():
 
 
 @router.get("/api/system/ollama-models")
-async def get_ollama_models(base_url: str = Query(None)):
-    """Fetches list of available models installed on the configured Ollama server (or given base_url)."""
+async def get_ollama_models(request: Request, base_url: str = Query(None), current_user: User = Depends(get_current_user_from_token)):
+    """Fetches list of available models installed on the configured Ollama server (or given base_url).
+    Validates base_url against SSRF and requires administrator privileges when querying custom URLs."""
     import logging
+    from urllib.parse import urlparse
     from backend.services.ollama_client import get_ollama_base_url, get_ollama_model
     from backend.services.http_client import shared_client
+
+    if base_url:
+        if not current_user.is_active or current_user.id != 1:
+            raise HTTPException(status_code=403, detail="Anpassad base_url kräver administratörsbehörighet.")
+        parsed = urlparse(base_url)
+        if parsed.scheme not in ("http", "https") or not parsed.hostname:
+            raise HTTPException(status_code=400, detail="Ogiltig base_url. Endast http:// och https:// tillåts.")
+        # Block cloud metadata addresses and dangerous targets
+        hostname_lower = parsed.hostname.lower()
+        if hostname_lower in ("169.254.169.254", "metadata.google.internal") or hostname_lower.startswith("169.254."):
+            raise HTTPException(status_code=400, detail="Otillåten nätverksadress för base_url.")
 
     url = (base_url or get_ollama_base_url()).rstrip("/")
     current_model = get_ollama_model()

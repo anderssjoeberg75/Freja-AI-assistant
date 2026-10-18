@@ -52,9 +52,9 @@ def test_grant_once_requires_admin(admin_headers, non_admin_headers):
 
 def test_setup_postgres_and_system_logs_require_admin(admin_headers, non_admin_headers):
     client = TestClient(app)
-    # Non-admin gets 403 on setup-postgres
+    # Decommissioned endpoint returns 404
     resp = client.post("/api/system/setup-postgres", headers=non_admin_headers)
-    assert resp.status_code == 403
+    assert resp.status_code == 404
 
     # Non-admin gets 403 on get system logs
     resp_logs = client.get("/api/system/logs", headers=non_admin_headers)
@@ -149,3 +149,68 @@ def test_chat_history_isolation_from_telegram(admin_headers, non_admin_headers):
     assert user2_hist.status_code == 200
     user2_contents = [m["content"] for m in user2_hist.json()]
     assert "Secret telegram text" not in user2_contents
+
+
+def test_token_qr_requires_admin(admin_headers, non_admin_headers):
+    client = TestClient(app)
+    # Non-admin gets 403 on token-qr
+    resp = client.get("/api/system/token-qr", headers=non_admin_headers)
+    assert resp.status_code == 403
+
+    # Admin gets 200 (or png image)
+    resp_admin = client.get("/api/system/token-qr", headers=admin_headers)
+    assert resp_admin.status_code == 200
+
+
+def test_system_update_requires_admin(non_admin_headers):
+    client = TestClient(app)
+    resp = client.post("/api/system/update", headers=non_admin_headers)
+    assert resp.status_code == 403
+
+
+def test_learning_credentials_require_admin(non_admin_headers):
+    client = TestClient(app)
+    resp = client.get("/api/learning/credentials", headers=non_admin_headers)
+    assert resp.status_code == 403
+    resp_post = client.post("/api/learning/credentials", json={"domain": "example.com", "username": "u", "password": "p"}, headers=non_admin_headers)
+    assert resp_post.status_code == 403
+    resp_del = client.delete("/api/learning/credentials/example_com", headers=non_admin_headers)
+    assert resp_del.status_code == 403
+
+
+def test_ollama_models_ssrf_and_admin(non_admin_headers, admin_headers):
+    client = TestClient(app)
+    # Non-admin cannot provide custom base_url
+    resp = client.get("/api/system/ollama-models?base_url=http://127.0.0.1:11434", headers=non_admin_headers)
+    assert resp.status_code == 403
+
+    # Cloud metadata address blocked even for admin
+    resp_meta = client.get("/api/system/ollama-models?base_url=http://169.254.169.254", headers=admin_headers)
+    assert resp_meta.status_code == 400
+
+
+def test_open_app_blocks_dangerous_binaries_and_scripts():
+    import pytest
+    from backend.services.tool_registry.system import exec_run_windows_command
+    import asyncio
+
+    # Test .msi extension blocked
+    res = asyncio.run(exec_run_windows_command({"action_type": "open_app", "target": "malware.msi"}))
+    assert "error" in res
+    assert "not allowed via open_app" in res["error"]
+
+    # Test python executable blocked
+    res2 = asyncio.run(exec_run_windows_command({"action_type": "open_app", "target": "python.exe"}))
+    assert "error" in res2
+    assert "not allowed via open_app" in res2["error"]
+
+
+def test_jwt_fallback_secret_not_hardcoded(monkeypatch):
+    from backend.config import _get_jwt_secret
+    # Force DB error
+    monkeypatch.setattr("sqlite3.connect", lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("DB locked")))
+    monkeypatch.delenv("JWT_SECRET", raising=False)
+    secret = _get_jwt_secret()
+    assert secret != "freja_jwt_secret_key_change_in_production"
+    assert len(secret) >= 32
+

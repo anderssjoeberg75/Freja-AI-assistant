@@ -79,85 +79,59 @@ const VERTEX = `
     float proximity=exp(-dot(delta,delta)*2.5);
     p.xy+=delta*proximity*(.07+uPulse*.20);
     p.xz=rotate(t*.035+uRotate.x)*p.xz;p.yz=rotate(.12*sin(t*.16)+uRotate.y)*p.yz;
-    vec3 emberA=vec3(.28*sin(t*.42),-.18+.18*cos(t*.36),.35);
-    vec3 emberB=vec3(-.36,.30*sin(t*.53),-.10);
+    vec3 emberA = vec3(.28 * sin(t * .42), -.18 + .18 * cos(t * .36), .35);
+    vec3 emberB = vec3(-.36, .30 * sin(t * .53), -.10);
+    float heat = exp(-dot(p - emberA, p - emberA) * 2.9) + .55 * exp(-dot(p - emberB, p - emberB) * 5.);
+    float flicker = .72 + .16 * sin(t * 2.6 + sin(t * 1.1)) + .08 * sin(t * 6.7);
+    heat *= uLight * (.65 + anger * 1.6 + speak * syllable * .9 + uPulse * .8) * flicker;
 
-    // Intense central core point heat (focused at center radius < 0.65)
-    float centerHeat = exp(-dot(p, p) * 3.6);
-    float heat = exp(-dot(p-emberA,p-emberA)*2.9) + .55*exp(-dot(p-emberB,p-emberB)*5.) + centerHeat * 2.4;
-    float flicker = .78 + .14*sin(t*2.6+sin(t*1.1)) + .08*sin(t*6.7);
-    heat *= uLight * (.70 + anger*1.6 + speak*syllable*.9 + uPulse*.8) * flicker;
+    // Authentic Aqualang Pro Dust ORB No.004 palette
+    vec3 darkDust = vec3(.52, .56, .57);
+    darkDust = mix(darkDust, vec3(.42, .64, .71), listen * .55);
+    darkDust = mix(darkDust, vec3(.63, .56, .46), think * .35);
+    darkDust = mix(darkDust, vec3(.44, .65, .60), speak * .45);
 
-    // Theme primary color from active HUD hue
-    vec3 themePrimary = hueToRgb(uHue);
+    vec3 darkEmber = mix(vec3(1., .23, .075), vec3(.14, .55, .92), listen);
+    darkEmber = mix(darkEmber, vec3(1., .55, .12), think);
+    darkEmber = mix(darkEmber, vec3(.20, .94, .63), speak);
+    darkEmber = mix(darkEmber, vec3(1., .055, .024), anger);
 
-    // Dark mode palette: vivid, saturated cyber particles in active HUD theme
-    // Keep Red low in cyan/emerald so additive blending stays deep neon rather than blown-out white
-    vec3 themeGlow = mix(themePrimary * 0.85, themePrimary * 1.35, aSeed.x * 0.4);
-    // Top 8% sparkle specks get a diamond core
-    vec3 sparkDust = aSeed.w > 0.92 ? mix(themeGlow, vec3(0.85, 0.95, 1.0), 0.40) : themeGlow;
+    // Light mode adaptation preserving Aqualang state tones
+    vec3 lightDust = mix(vec3(0.24, 0.27, 0.30), vec3(0.12, 0.36, 0.48), listen * 0.65);
+    lightDust = mix(lightDust, vec3(0.48, 0.32, 0.12), think * 0.45);
+    lightDust = mix(lightDust, vec3(0.12, 0.44, 0.32), speak * 0.55);
 
-    vec3 darkDust = sparkDust;
-    darkDust = mix(darkDust, vec3(0.05, 0.95, 1.0), listen * 0.85);
-    darkDust = mix(darkDust, vec3(1.0, 0.70, 0.08), think * 0.85);
-    darkDust = mix(darkDust, vec3(0.10, 1.0, 0.55), speak * 0.85);
-    darkDust = mix(darkDust, vec3(1.0, 0.15, 0.05), anger * 0.90);
-
-    // Inner neural core ember
-    vec3 coreIdle = themePrimary * 1.15;
-    vec3 darkEmber = coreIdle;
-    darkEmber = mix(darkEmber, vec3(0.05, 0.92, 1.0), listen);
-    darkEmber = mix(darkEmber, vec3(1.0, 0.60, 0.08), think);
-    darkEmber = mix(darkEmber, vec3(0.12, 1.0, 0.60), speak);
-    darkEmber = mix(darkEmber, vec3(1.0, 0.08, 0.04), anger);
-
-    // Light background palette: rich contrast so particles stand out on white
-    vec3 lightThemeDust = mix(vec3(0.08, 0.22, 0.38), themePrimary * 0.45, 0.5);
-    vec3 lightDust = lightThemeDust;
-    lightDust = mix(lightDust, vec3(0.02, 0.42, 0.75), listen * 0.80);
-    lightDust = mix(lightDust, vec3(0.75, 0.38, 0.04), think * 0.75);
-    lightDust = mix(lightDust, vec3(0.04, 0.62, 0.35), speak * 0.75);
-    lightDust = mix(lightDust, vec3(0.92, 0.05, 0.05), anger * 0.85);
-
-    vec3 lightEmber = mix(vec3(0.15, 0.35, 0.65), themePrimary * 0.55, 0.5);
-    lightEmber = mix(lightEmber, vec3(0.04, 0.42, 0.82), listen);
-    lightEmber = mix(lightEmber, vec3(0.82, 0.38, 0.04), think);
-    lightEmber = mix(lightEmber, vec3(0.04, 0.64, 0.38), speak);
-    lightEmber = mix(lightEmber, vec3(0.92, 0.02, 0.02), anger);
+    vec3 lightEmber = mix(vec3(0.92, 0.20, 0.05), vec3(0.08, 0.42, 0.88), listen);
+    lightEmber = mix(lightEmber, vec3(0.88, 0.45, 0.06), think);
+    lightEmber = mix(lightEmber, vec3(0.10, 0.76, 0.45), speak);
+    lightEmber = mix(lightEmber, vec3(0.95, 0.03, 0.02), anger);
 
     vec3 dust = mix(darkDust, lightDust, uLightBg);
     vec3 ember = mix(darkEmber, lightEmber, uLightBg);
 
     float front = smoothstep(-1.5, 1.2, p.z);
-    float edge = .72 + .28 * pow(abs(normalize(q).z), .65);
-    float dustBoost = mix(1.10, 0.95, uLightBg);
-    vColor = dust * (.65 + front * .45) * edge * dustBoost + ember * heat * (uGas > .5 ? mix(2.8, 1.6, uLightBg) : mix(.55, .85, uLightBg));
+    float edge = .55 + .45 * pow(abs(normalize(q).z), .65);
+    vColor = dust * (.48 + front * .53) * edge + ember * heat * (uGas > .5 ? 2.3 : .30);
 
-    // Particle sizes: distinct, clearly visible points without massive clustering
-    float size = mix(1.3, 2.8, aSeed.z);
-    if (aSeed.w > 0.88) {
-      size *= 1.35; // Distinct sparkle accent points
+    // Well-balanced point sizes for crisp visibility without clustering
+    float size = mix(0.85, 2.0, aSeed.z);
+    if (aSeed.w > 0.90) {
+      size *= 1.25;
     }
 
-    // Radial attenuation in dense core prevents solid blowout in additive blending
-    float distFromCenter = length(p.xy);
-    float centerAtten = mix(0.38, 1.0, smoothstep(0.05, 0.85, distFromCenter));
+    float darkAlpha = (.24 + aSeed.y * .24) * mix(.48, 1.0, front) * (1. - fringe * .48);
+    float lightAlpha = (.65 + aSeed.y * .28) * mix(.75, 1.0, front) * (1. - fringe * .20);
+    vAlpha = clamp(mix(darkAlpha, lightAlpha, uLightBg) * uDensity, 0.05, 1.0);
 
-    float darkAlpha = (.20 + aSeed.y * .26) * mix(.55, 1.0, front) * (1. - fringe * .30) * centerAtten;
-    float lightAlpha = (.65 + aSeed.y * .28) * mix(.75, 1.0, front) * (1. - fringe * .18);
-    float alphaBase = mix(darkAlpha, lightAlpha, uLightBg);
-    vAlpha = clamp(alphaBase * uDensity + centerHeat * 0.15, 0.08, 1.0);
-
-    if(uGas > .5){
-      size = mix(20., 46., aSeed.z);
-      vec3 gasColor = mix(ember, themePrimary, 0.50);
-      vColor = gasColor * heat * mix(2.6, 1.5, uLightBg);
-      vAlpha = mix(.042, .068, uLightBg) * uDensity;
+    if (uGas > .5) {
+      size = mix(18., 42., aSeed.z);
+      vColor = ember * heat * 2.3;
+      vAlpha = mix(.027, .050, uLightBg) * uDensity;
     }
 
     vec4 mv = modelViewMatrix * vec4(p, 1.);
     gl_Position = projectionMatrix * mv;
-    gl_PointSize = clamp(size * uRatio * (4.5 / -mv.z), uGas > .5 ? 6.0 : 1.2, uGas > .5 ? 54.0 : 5.8);
+    gl_PointSize = clamp(size * uRatio * (4.3 / -mv.z), uGas > .5 ? 4.0 : 0.9, uGas > .5 ? 52.0 : 4.0);
     vGas = uGas;
   }
 `;

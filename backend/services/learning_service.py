@@ -125,32 +125,15 @@ async def _learn_topic(topic: str, run: "LearningRun", progress_callback=None) -
                 
                 await page.goto(link, timeout=25000, wait_until="domcontentloaded")
                 
-                # Check for login fields
+                # Check for login fields - skip automated submission on search scraping to prevent phishing / credential theft
                 password_field = await page.query_selector("input[type='password']")
                 if password_field or "login" in page.url.lower() or "signin" in page.url.lower():
-                    # Attempt login using stored credentials. Storing credentials for a domain
-                    # (via /api/learning/credentials) is itself the user's opt-in for this -
-                    # but it fires for ANY of the top search results that happen to hit a
-                    # login wall on that domain, as a side effect of an unrelated topic
-                    # search, so surface it in the progress feed (not just a server log) - the
-                    # user should see this happened, not just the console.
-                    user, pwd = get_domain_credentials(domain)
-                    if user and pwd:
-                        print(f"[Learning Service] Auto-logging into {domain}...")
-                        if progress_callback:
-                            progress_callback(20 + idx * 20, 100, f"Logging into {domain} with saved credentials...")
-                        user_field = await page.query_selector("input[type='email'], input[type='text'], input[name*='user'], input[name*='login']")
-                        if user_field:
-                            await user_field.fill(user)
-                            await password_field.fill(pwd)
-                            
-                            # Find and click login button
-                            submit_btn = await page.query_selector("button[type='submit'], input[type='submit'], button:has-text('Logga in'), button:has-text('Login')")
-                            if submit_btn:
-                                await submit_btn.click()
-                                await page.wait_for_load_state("networkidle", timeout=15000)
-                    else:
-                        print(f"[Learning Service] Site requires login but no credentials found for {domain}")
+                    print(f"[Learning Service] Site requires authentication ({domain}); skipping automated credential submission.")
+                    if progress_callback:
+                        progress_callback(20 + idx * 20, 100, f"Skipping {domain} (login wall detected)...")
+                    await page.close()
+                    run.page = None
+                    continue
                 
                 # Extract text cap to 8000 characters
                 text_content = await page.evaluate("() => document.body.innerText")

@@ -845,14 +845,14 @@ body {
     background: transparent !important;
 }
 
-/* Glowing Cosmic Aura behind the orb */
+/* Subtle Cosmic / Ember Aura behind the orb */
 .orb-ambient-glow {
     position: absolute;
     width: 105%;
     height: 105%;
     border-radius: 50%;
-    background: radial-gradient(circle at 50% 50%, rgba(0, 240, 255, 0.22) 0%, rgba(138, 43, 226, 0.12) 36%, rgba(0, 160, 255, 0.04) 55%, transparent 72%);
-    filter: blur(36px);
+    background: radial-gradient(circle at 50% 50%, rgba(255, 110, 30, 0.12) 0%, rgba(160, 189, 219, 0.06) 38%, rgba(10, 11, 23, 0.02) 60%, transparent 75%);
+    filter: blur(40px);
     pointer-events: none;
     z-index: 1;
     animation: orbGlowPulse 5s ease-in-out infinite alternate;

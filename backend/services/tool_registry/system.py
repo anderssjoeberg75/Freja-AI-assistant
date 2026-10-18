@@ -147,11 +147,13 @@ async def exec_run_windows_command(args):
         BLOCKED_APPS = {
             "powershell", "pwsh", "cmd", "cscript", "wscript", "mshta", "rundll32",
             "regsvr32", "certutil", "bitsadmin", "wmic", "reg", "schtasks", "at",
+            "python", "pythonw", "bash", "wsl", "curl", "msiexec", "control", "explorer",
         }
         if app_base in BLOCKED_APPS:
             return {"error": f"Security error: '{app_base}' is not allowed via open_app."}
         BLOCKED_EXTENSIONS = {
-            ".bat", ".cmd", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".wsh", ".hta", ".ps1", ".psm1", ".scr", ".pif"
+            ".bat", ".cmd", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".wsh", ".hta", ".ps1", ".psm1", ".scr", ".pif",
+            ".msi", ".msp", ".lnk", ".reg", ".cpl", ".inf", ".diagcab", ".py", ".pyw", ".jar", ".com"
         }
         ext = os.path.splitext(target.lower())[1]
         if ext in BLOCKED_EXTENSIONS:

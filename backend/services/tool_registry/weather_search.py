@@ -38,6 +38,8 @@ DEFAULT_WEATHER_DESCRIPTION = "Atmospheric fluctuations"
 
 def describe_weather_code(code) -> str:
     """Returns the English description for an Open-Meteo WMO code."""
+    if isinstance(code, float) and code.is_integer():
+        code = int(code)
     return WMO_WEATHER_CODES.get(code, DEFAULT_WEATHER_DESCRIPTION)
 
 
