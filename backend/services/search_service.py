@@ -136,9 +136,7 @@ async def perform_search_detailed(query: str):
     # The Swedish keys below are matched against user input - they are data, not UI copy.
     secondary_query = ""
     lower = query.lower()
-    if "tour de france" in lower:
-        secondary_query = "who is leading tour de france 2025 2026 yellow jersey winner"
-    elif any(w in lower for w in ["vem", "vad", "hur", "när"]):
+    if any(w in lower for w in ["vem", "vad", "hur", "när"]):
         swedish_question_stems = {
             "vem leder": "who is leading",
             "vem vann": "who won",
