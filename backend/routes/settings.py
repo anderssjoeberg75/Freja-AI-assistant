@@ -394,20 +394,26 @@ async def get_ollama_models(request: Request, base_url: str = Query(None), curre
 
     try:
         async with shared_client() as client:
-            resp = await client.get(f"{url}/api/tags", timeout=5.0)
+            resp = await client.get(f"{url}/v1/models", timeout=5.0)
             if resp.status_code == 200:
                 data = resp.json()
-                models = data.get("models", [])
-                result = []
+                models = data.get("models", []) if isinstance(data, dict) else []
+                data_list = data.get("data", []) if isinstance(data, dict) else []
+                names = set()
                 for m in models:
-                    name = m.get("name", "")
-                    if name:
-                        result.append({"id": name, "name": name})
-                if result:
-                    result.sort(key=lambda x: x["name"])
-                    return result
+                    if isinstance(m, dict):
+                        name = m.get("name") or m.get("model") or m.get("id") or ""
+                        if name:
+                            names.add(name)
+                for d in data_list:
+                    if isinstance(d, dict):
+                        name = d.get("id") or d.get("name") or ""
+                        if name:
+                            names.add(name)
+                if names:
+                    return [{"id": n, "name": n} for n in sorted(names)]
     except Exception as e:
-        logging.getLogger("freja").warning(f"Could not fetch models from Ollama server at {url}: {e}")
+        logging.getLogger("freja").warning(f"Could not fetch models from Llama/Ollama server at {url}: {e}")
 
     return fallback_models
 

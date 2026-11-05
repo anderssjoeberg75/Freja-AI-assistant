@@ -86,7 +86,7 @@ async def test_chat_with_tools_sends_tools_and_returns_message(monkeypatch):
     assert msg == {"role": "assistant", "content": "hej"}
     assert captured["payload"]["tools"] == tools
     assert captured["payload"]["stream"] is False
-    assert captured["url"].endswith("/api/chat")
+    assert captured["url"].endswith("/v1/chat/completions")
 
 
 # Task 3: history translation + tool loop

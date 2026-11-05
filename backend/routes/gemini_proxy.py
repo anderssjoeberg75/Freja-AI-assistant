@@ -172,17 +172,32 @@ async def proxy_gemini_generate(
                 })
                 continue
 
-            # Regular text turn
+            # Regular text turn (with optional inlineData multimodal images for gemma4:12b)
             text = "".join([p.get("text", "") for p in parts if isinstance(p, dict)])
-            if text:
+            inline_images = [
+                p.get("inlineData") for p in parts
+                if isinstance(p, dict) and isinstance(p.get("inlineData"), dict) and p["inlineData"].get("data")
+            ]
+            if inline_images and role == "user":
+                content_items = []
+                if text:
+                    content_items.append({"type": "text", "text": text})
+                for img in inline_images:
+                    mime = img.get("mimeType", "image/jpeg")
+                    b64 = img.get("data", "")
+                    content_items.append({"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}"}})
+                ollama_messages.append({"role": "user", "content": content_items})
+            elif text:
                 ollama_role = "user" if role == "user" else "assistant"
                 ollama_messages.append({"role": ollama_role, "content": text})
 
-        # If we have tool declarations, use the tool-calling path
-        if tool_declarations:
-            ollama_tools = ollama_client.gemini_tools_to_ollama(tool_declarations)
-            logger.debug("Ollama chat with %d tools, temp=%.2f, max_tokens=%d",
-                         len(ollama_tools), temperature, max_output_tokens)
+        has_multimodal = any(isinstance(m.get("content"), list) for m in ollama_messages)
+
+        # If we have tool declarations or multimodal content, use the chat_with_tools (/v1/chat/completions) path
+        if tool_declarations or has_multimodal:
+            ollama_tools = ollama_client.gemini_tools_to_ollama(tool_declarations) if tool_declarations else None
+            logger.debug("Llama chat with %d tools, temp=%.2f, max_tokens=%d",
+                         len(ollama_tools) if ollama_tools else 0, temperature, max_output_tokens)
 
             result_msg = await ollama_client.chat_with_tools(
                 messages=ollama_messages,
@@ -198,14 +213,20 @@ async def proxy_gemini_generate(
             if tool_calls and len(tool_calls) > 0:
                 tc = tool_calls[0]
                 func = tc.get("function", {})
-                logger.info("Ollama requested tool call: %s", func.get("name", "unknown"))
+                raw_args = func.get("arguments", {})
+                if isinstance(raw_args, str):
+                    try:
+                        raw_args = json.loads(raw_args or "{}")
+                    except Exception:
+                        raw_args = {}
+                logger.info("Llama requested tool call: %s", func.get("name", "unknown"))
                 return {
                     "candidates": [{
                         "content": {
                             "parts": [{
                                 "functionCall": {
                                     "name": func.get("name", ""),
-                                    "args": func.get("arguments", {}),
+                                    "args": raw_args,
                                 }
                             }],
                             "role": "model"
