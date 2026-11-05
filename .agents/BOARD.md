@@ -13,6 +13,15 @@ Status: `todo · in-progress · review · blocked · done` · Priority: `P1 · P
 
 ## Active
 
+### [T-109] Local Unified Setup, Login Removal & llama.cpp (192.168.107.15) Integration
+- Owner: antigravity
+- Status: done
+- Priority: P1
+- Created-by: anders
+- Files: `backend/services/ollama_client.py`, `backend/services/llm_client.py`, `backend/routes/gemini_proxy.py`, `backend/routes/settings.py`, `backend/routes/auth.py`, `server.py`, `start-freja.bat`, `client/index.html`, `client/gemini.js`, `client/app.js`, `client/js/ui-init.js`, `client/js/ui-events.js`, `client/login.html` (deleted), `client/register.html` (deleted), `tests/test_unified_gui_backend.py`, `tests/test_llm_client.py`, `tests/test_converse_service.py`, `tests/test_telegram_provider_routing.py`
+- Spec: (1) Configured local unified startup (`start-freja.bat` & Windows Autostart shortcut) to launch `server.py` locally on port 8888 with `FREJA_ALLOW_LOCALHOST_BYPASS=true`. (2) Removed all login modals (`#modal-user-auth`, `#modal-auth-login`), header login button (`#btn-user-auth`), and standalone auth pages (`client/login.html`, `client/register.html`), and removed the 401 modal popup interceptor in `client/app.js`. (3) Updated `backend/services/ollama_client.py`, `backend/routes/settings.py`, and `backend/routes/gemini_proxy.py` to talk to the `llama.cpp` (`llama-server`) installation on `http://192.168.107.15:11434` via OpenAI-compatible `/v1/models` and `/v1/chat/completions` endpoints using multimodal model `gemma4:12b`. (4) Removed the client-side Gemini API key offline-mock guard in `client/gemini.js`, renamed Ollama UI labels to Llama, and set Llama-only (`ollama`) as the default provider.
+
+
 ### [T-108] Unify Client HUD GUI and Backend into Single Server & Control Center
 - Owner: antigravity
 - Status: done
