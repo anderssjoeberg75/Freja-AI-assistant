@@ -13,6 +13,15 @@ Status: `todo · in-progress · review · blocked · done` · Priority: `P1 · P
 
 ## Active
 
+### [T-108] Unify Client HUD GUI and Backend into Single Server & Control Center
+- Owner: antigravity
+- Status: done
+- Priority: P1
+- Created-by: anders
+- Files: `server.py`, `backend/routes/instagram.py`, `backend/admin/admin.html` (deleted), `client/index.html`, `client/app.js`, `client/js/ui-init.js`, `client/js/ui-events.js`, `client/google_callback.html`, `start-freja.bat`, `tests/test_unified_gui_backend.py` (new)
+- Spec: Anders requested unifying the GUI and backend so they run in the same place without a separate `run_client.py` proxy on port 5000 or a separate Admin Portal at `/admin`. Implemented by: (1) mounting `client/` directly at `/` in `server.py` (with `/client` preserved as a legacy static alias and `/admin` redirecting to `/`), plus an `/api/{rest_of_path:path}` 404 catch-all before the static mount, (2) removing `backend/admin/admin.html` and integrating all backend settings (AI Provider selector, Ollama URL/model/context/keep-alive, Gemini API key & dynamic model picker, Claude/ElevenLabs/Mem0 keys, Access Token + mobile QR generator, IP whitelist, Instagram OAuth link/disconnect, dynamic Tool Permissions switches, and real-time Backend System Logs) into `#modal-settings` in `client/index.html`, (3) adding header quick-access icons for Memory Vault, Learning Engine, and Telegram, (4) removing split-origin `freja_backend_url` rewriting in `client/app.js` and `client/google_callback.html`, and (5) updating `start-freja.bat` to open the unified server URL directly. Added 5 regression tests in `tests/test_unified_gui_backend.py`; all 322 tests pass.
+
+
 ### [T-107] Fix ElevenLabs Voice Preset Compatibility and API Key Proxy Lookup
 - Owner: antigravity
 - Status: done

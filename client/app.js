@@ -26,49 +26,20 @@ window.originalFetch = window.fetch;
 window.fetch = async function(url, options = {}) {
     let urlStr = typeof url === 'string' ? url : (url instanceof Request ? url.url : '');
     
-    // Get backend base URL from localStorage (strip trailing slash if present)
-    let backendUrl = (localStorage.getItem('freja_backend_url') || '').replace(/\/$/, '').trim();
-    if (backendUrl.includes(':8000') ||
-        backendUrl.includes('localhost:8888') || backendUrl.includes('127.0.0.1:8888')) {
+    // GUI and backend run unified on the same server origin; purge any legacy split-backend override.
+    if (localStorage.getItem('freja_backend_url')) {
         localStorage.removeItem('freja_backend_url');
-        backendUrl = '';
-    }
-    if (backendUrl && !backendUrl.startsWith('http://') && !backendUrl.startsWith('https://') && !backendUrl.startsWith('//')) {
-        backendUrl = window.location.protocol + '//' + backendUrl;
-    }
-
-    // Rewrite relative /api/ URLs only if backendUrl is explicitly configured
-    if (backendUrl && typeof url === 'string' && url.startsWith('/api/')) {
-        url = backendUrl + url;
-        urlStr = url;
     }
     
-    // Attach the token only to F.R.E.J.A.'s own backend. This is the single place that
-    // decides where the master credential goes, so the test is an exact origin comparison
-    // rather than string matching.
-    //
-    // The previous form tested `!urlStr.startsWith('http')` to mean "relative, therefore
-    // same-origin", which is also true of a protocol-relative URL: `//evil.example/api/x`
-    // passed, and would have sent the token to an arbitrary host. It also matched '/api/'
-    // anywhere in the URL (a query string counted) and compared the configured backend by
-    // raw string prefix rather than by origin.
+    // Attach the token only to F.R.E.J.A.'s own same-origin backend API endpoints.
     const isBackendApi = (() => {
         let target;
         try {
-            // Resolves relative, protocol-relative and absolute URLs alike.
             target = new URL(urlStr, window.location.href);
         } catch (e) {
-            return false;   // Unparseable: never attach the token.
+            return false;
         }
-        let allowedOrigin = window.location.origin;
-        if (backendUrl) {
-            try {
-                allowedOrigin = new URL(backendUrl, window.location.href).origin;
-            } catch (e) {
-                return false;
-            }
-        }
-        return target.origin === allowedOrigin && target.pathname.startsWith('/api/');
+        return target.origin === window.location.origin && target.pathname.startsWith('/api/');
     })();
     
     if (isBackendApi) {
@@ -269,6 +240,27 @@ class FrejaUIController {
                         localStorage.setItem(k, v);
                     }
                 }
+
+                this.serverKeys = keys;
+
+                // Populate unified backend settings fields (#key-*)
+                const keyFieldAliases = {
+                    "gemini_api_key": keys.gemini_api_key || keys.freja_gemini_apikey,
+                    "elevenlabs_api_key": keys.elevenlabs_api_key || keys.freja_eleven_apikey,
+                    "mem0_api_key": keys.mem0_api_key || keys.freja_mem0_apikey,
+                    "claude_api_key": keys.claude_api_key || keys.freja_claude_apikey
+                };
+                document.querySelectorAll('[id^="key-"]').forEach(el => {
+                    const keyName = el.id.replace(/^key-/, '');
+                    const val = keyFieldAliases[keyName] !== undefined ? keyFieldAliases[keyName] : keys[keyName];
+                    if (val !== undefined && !isMaskedValue(val)) {
+                        if (el.type === 'checkbox') {
+                            el.checked = val === 'true' || val === true;
+                        } else {
+                            el.value = val;
+                        }
+                    }
+                });
 
                 // Refresh components keys if already instantiated
                 if (this.gemini) this.gemini.loadApiKey();

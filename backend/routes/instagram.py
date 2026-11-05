@@ -89,7 +89,7 @@ async def instagram_callback(request: Request, code: str = Query(None), state: s
     _PENDING_OAUTH_STATE["value"] = None  # single-use, regardless of outcome
     if not expected_state or state_expired or not secrets.compare_digest(state or "", expected_state):
         logger.error("Instagram OAuth callback rejected: missing or mismatched state parameter.")
-        return RedirectResponse("/admin?error=" + urllib.parse.quote("Invalid or expired OAuth state - please try connecting again."))
+        return RedirectResponse("/?error=" + urllib.parse.quote("Invalid or expired OAuth state - please try connecting again."))
 
     client_id, client_secret, redirect_uri = get_oauth_config(request)
     if not client_id or not client_secret:
@@ -109,7 +109,7 @@ async def instagram_callback(request: Request, code: str = Query(None), state: s
             resp = await client.get(token_url, params=params, timeout=15.0)
             if resp.status_code != 200:
                 logger.error(f"Failed short-lived token exchange: {resp.text}")
-                return RedirectResponse("/admin?error=" + urllib.parse.quote(resp.text))
+                return RedirectResponse("/?error=" + urllib.parse.quote(resp.text))
                 
             short_token = resp.json().get("access_token")
             
@@ -125,7 +125,7 @@ async def instagram_callback(request: Request, code: str = Query(None), state: s
             long_resp = await client.get(long_token_url, params=long_params, timeout=15.0)
             if long_resp.status_code != 200:
                 logger.error(f"Failed long-lived token exchange: {long_resp.text}")
-                return RedirectResponse("/admin?error=" + urllib.parse.quote(long_resp.text))
+                return RedirectResponse("/?error=" + urllib.parse.quote(long_resp.text))
                 
             long_token = long_resp.json().get("access_token")
             
@@ -139,7 +139,7 @@ async def instagram_callback(request: Request, code: str = Query(None), state: s
             accounts_resp = await client.get(accounts_url, params=accounts_params, timeout=15.0)
             if accounts_resp.status_code != 200:
                 logger.error(f"Failed to query user's accounts: {accounts_resp.text}")
-                return RedirectResponse("/admin?error=" + urllib.parse.quote(accounts_resp.text))
+                return RedirectResponse("/?error=" + urllib.parse.quote(accounts_resp.text))
                 
             pages = accounts_resp.json().get("data", [])
             ig_id = ""
@@ -154,7 +154,7 @@ async def instagram_callback(request: Request, code: str = Query(None), state: s
                     
             if not ig_id:
                 logger.error(f"No linked Instagram Professional account was found: {accounts_resp.text}")
-                return RedirectResponse("/admin?error=no_instagram_account_found")
+                return RedirectResponse("/?error=no_instagram_account_found")
                 
             # Save credentials in database
             set_api_key("freja_instagram_access_token", long_token)
@@ -163,11 +163,11 @@ async def instagram_callback(request: Request, code: str = Query(None), state: s
             set_api_key("freja_instagram_token_updated_at", str(int(time.time())))
             
             logger.info(f"Successfully integrated Instagram account '{ig_username}' (ID: {ig_id})")
-            return RedirectResponse("/admin?status=instagram_linked")
+            return RedirectResponse("/?status=instagram_linked")
             
     except Exception as e:
         logger.exception("Failed to complete Instagram OAuth callback")
-        return RedirectResponse("/admin?error=" + urllib.parse.quote(str(e)))
+        return RedirectResponse("/?error=" + urllib.parse.quote(str(e)))
 
 @router.get("/api/instagram/status")
 async def instagram_status():

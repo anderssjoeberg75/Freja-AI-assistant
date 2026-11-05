@@ -363,12 +363,70 @@ FrejaUIController.prototype.bindEvents = function () {
     btnSettings.addEventListener('click', () => {
         soundSynth.playClick();
         modalSettings.classList.add('active');
+        if (typeof self.refreshBackendControlStatus === 'function') {
+            self.refreshBackendControlStatus();
+        }
     });
 
     btnCloseSettings.addEventListener('click', () => {
         soundSynth.playClick();
         modalSettings.classList.remove('active');
     });
+
+    // Backend system logs toggle & refresh in settings modal
+    const detailsSystemLogs = document.getElementById('details-system-logs');
+    if (detailsSystemLogs) {
+        detailsSystemLogs.addEventListener('toggle', () => {
+            if (detailsSystemLogs.open && typeof self.loadBackendSystemLogs === 'function') {
+                self.loadBackendSystemLogs();
+            }
+        });
+    }
+    const btnRefreshSystemLogs = document.getElementById('btn-refresh-system-logs');
+    if (btnRefreshSystemLogs) {
+        btnRefreshSystemLogs.addEventListener('click', () => {
+            soundSynth.playClick();
+            if (typeof self.loadBackendSystemLogs === 'function') {
+                self.loadBackendSystemLogs();
+            }
+        });
+    }
+
+    // Mobile Token QR Code inside Settings
+    const btnShowTokenQr = document.getElementById('btn-show-token-qr');
+    const btnCloseTokenQr = document.getElementById('btn-close-token-qr');
+    const adminQrModal = document.getElementById('admin-qr-modal');
+    if (btnShowTokenQr && adminQrModal) {
+        btnShowTokenQr.addEventListener('click', async () => {
+            soundSynth.playClick();
+            try {
+                const res = await fetch('/api/system/token-qr');
+                if (!res.ok) {
+                    const err = await res.json().catch(() => ({}));
+                    alert(err.detail || 'Kunde inte generera QR-kod.');
+                    return;
+                }
+                const blob = await res.blob();
+                if (window._frejaQrUrl) URL.revokeObjectURL(window._frejaQrUrl);
+                window._frejaQrUrl = URL.createObjectURL(blob);
+                const img = document.getElementById('admin-qr-img');
+                if (img) img.src = window._frejaQrUrl;
+                adminQrModal.style.display = 'block';
+            } catch (e) {
+                alert('Kunde inte generera QR-kod.');
+            }
+        });
+    }
+    if (btnCloseTokenQr && adminQrModal) {
+        btnCloseTokenQr.addEventListener('click', () => {
+            soundSynth.playClick();
+            adminQrModal.style.display = 'none';
+            if (window._frejaQrUrl) {
+                URL.revokeObjectURL(window._frejaQrUrl);
+                window._frejaQrUrl = null;
+            }
+        });
+    }
 
     // User Auth Modal Event Handlers
     const btnUserAuth = document.getElementById('btn-user-auth');
@@ -543,8 +601,11 @@ FrejaUIController.prototype.bindEvents = function () {
 
     // Toggle Login Token and API Keys visibility masks
     wireToggleVisibility('btn-toggle-login-token', 'input-login-token');
-    wireToggleVisibility('btn-toggle-key', 'input-api-key');
-    wireToggleVisibility('btn-toggle-eleven-key', 'input-eleven-key');
+    wireToggleVisibility('btn-toggle-key', 'key-gemini_api_key');
+    wireToggleVisibility('btn-toggle-claude-key', 'key-claude_api_key');
+    wireToggleVisibility('btn-toggle-eleven-key', 'key-elevenlabs_api_key');
+    wireToggleVisibility('btn-toggle-mem0-settings-key', 'key-mem0_api_key');
+    wireToggleVisibility('btn-toggle-instagram-secret', 'key-freja_instagram_client_secret');
     wireToggleVisibility('btn-toggle-mem0-key', 'input-mem0-key');
 
     // Toggle Memory Vault Overlay modal
@@ -882,19 +943,9 @@ FrejaUIController.prototype.bindEvents = function () {
     btnSaveSettings.addEventListener('click', async () => {
         soundSynth.playClick();
 
-        const inputBackendUrl = document.getElementById('input-backend-url');
-        let backendUrlVal = inputBackendUrl ? inputBackendUrl.value.trim() : "";
-        if (backendUrlVal) {
-            if (!backendUrlVal.startsWith('http://') && !backendUrlVal.startsWith('https://') && !backendUrlVal.startsWith('//')) {
-                backendUrlVal = window.location.protocol + '//' + backendUrlVal;
-            }
-            localStorage.setItem("freja_backend_url", backendUrlVal);
-            if (inputBackendUrl) inputBackendUrl.value = backendUrlVal;
-        }
-
         const inputAccessToken = document.getElementById('input-access-token');
         const accessTokenVal = inputAccessToken ? inputAccessToken.value.trim() : "";
-        if (accessTokenVal) {
+        if (accessTokenVal && !accessTokenVal.startsWith("••••")) {
             localStorage.setItem("freja_access_token", accessTokenVal);
         }
 
@@ -915,7 +966,7 @@ FrejaUIController.prototype.bindEvents = function () {
         }
 
         const elevenVoiceEl = document.getElementById('select-eleven-voice');
-        const elevenVoice = elevenVoiceEl ? elevenVoiceEl.value : "21m00Tcm4TlvDq8ikWAM";
+        const elevenVoice = elevenVoiceEl ? elevenVoiceEl.value : "EXAVITQu4vr4xnSDxMaL";
         const elevenCustomVoiceEl = document.getElementById('input-eleven-custom-voice');
         const elevenCustomVoice = elevenCustomVoiceEl ? elevenCustomVoiceEl.value.trim() : "";
 
@@ -925,16 +976,42 @@ FrejaUIController.prototype.bindEvents = function () {
         localStorage.setItem("freja_eleven_custom_voice", elevenCustomVoice);
         self.speech.elevenCustomVoice = elevenCustomVoice;
 
-        // Save access token to secure SQLite database if provided
-        if (accessTokenVal) {
-            try {
-                await self.saveKeysToServer({ freja_access_token: accessTokenVal });
-            } catch (e) {
-                console.error("Failed to save token to server:", e);
+        // Collect all backend & integration keys (#key-*) and tool permission switches
+        const backendPayload = {};
+        document.querySelectorAll('[id^="key-"]').forEach(el => {
+            const keyName = el.id.replace(/^key-/, '');
+            if (keyName === 'freja_access_token') return;
+            if (el.type === 'checkbox') {
+                backendPayload[keyName] = el.checked ? 'true' : 'false';
+            } else {
+                const val = el.value.trim();
+                if (!val.startsWith("••••")) {
+                    backendPayload[keyName] = val;
+                }
+            }
+        });
+
+        document.querySelectorAll('#settings-tools-container input[type="checkbox"][data-permission-key]').forEach(chk => {
+            const permKey = chk.getAttribute('data-permission-key');
+            if (permKey) {
+                const strVal = chk.checked ? 'true' : 'false';
+                backendPayload[permKey] = strVal;
+                localStorage.setItem(permKey, strVal);
+            }
+        });
+
+        if (Object.keys(backendPayload).length > 0) {
+            await self.saveKeysToServer(backendPayload);
+            if (backendPayload.elevenlabs_api_key) {
+                self.speech.elevenApiKey = "configured";
+            }
+            await self.loadKeysFromServer();
+            if (typeof self.refreshBackendControlStatus === 'function') {
+                self.refreshBackendControlStatus(true);
             }
         }
 
-        self.writeLog("INTERFACE CONFIGURATIONS SECURED & SAVED", "sys");
+        self.writeLog("SYSTEM & INTERFACE CONFIGURATIONS SECURED", "sys");
         soundSynth.playNotify();
 
         const modalSettings = document.getElementById('modal-settings');

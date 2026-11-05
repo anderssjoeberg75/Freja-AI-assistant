@@ -18,9 +18,9 @@ the user in Swedish, which is enforced by the system prompts (see `client/gemini
 
 import os
 import uvicorn
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.middleware.cors import CORSMiddleware
 
 from backend.config import PORT, PROJECT_ROOT
@@ -133,20 +133,23 @@ app.include_router(llm_router)
 app.include_router(auth_router)
 
 # Paths
-ADMIN_HTML = os.path.join(PROJECT_ROOT, "backend", "admin", "admin.html")
 CLIENT_DIR = os.path.join(PROJECT_ROOT, "client")
 
-# Serve Backend Admin GUI at "/" and "/admin"
-@app.get("/")
+# Redirect legacy "/admin" route to "/" since GUI and backend settings are unified in the Client HUD
 @app.get("/admin")
 async def read_admin():
-    if os.path.exists(ADMIN_HTML):
-        return FileResponse(ADMIN_HTML)
-    return {"detail": "Backend admin.html not found."}
+    return RedirectResponse(url="/")
 
-# Mount Client static files at "/client"
+# Catch-all for unknown /api/ routes so they return a proper 404 JSON response
+# instead of falling through to the root StaticFiles mount (which returns 405 on POST/DELETE).
+@app.api_route("/api/{rest_of_path:path}", methods=["GET", "POST", "PUT", "DELETE", "PATCH", "HEAD"])
+async def api_not_found(rest_of_path: str):
+    raise HTTPException(status_code=404, detail="Not Found")
+
+# Mount Client static files at "/client" (legacy path) and "/" (unified primary GUI + backend)
 if os.path.exists(CLIENT_DIR):
-    app.mount("/client", StaticFiles(directory=CLIENT_DIR, html=True), name="client_static")
+    app.mount("/client", StaticFiles(directory=CLIENT_DIR, html=True), name="client_static_legacy")
+    app.mount("/", StaticFiles(directory=CLIENT_DIR, html=True), name="client_static")
 
 def run_server():
     """Start the Uvicorn ASGI server."""
@@ -157,10 +160,9 @@ def run_server():
     else:
         masked_token = "Not Set"
     print("===========================================================")
-    print(f"  F.R.E.J.A. Neural Backend Control Panel: http://localhost:{PORT}")
-    print(f"  Client HUD (Bundled Mode): http://localhost:{PORT}/client/")
+    print(f"  F.R.E.J.A. Unified Neural Interface & Backend: http://localhost:{PORT}")
     print(f"  Active Access Token: {masked_token}")
-    print("  API keys database & security active (FastAPI Mode)")
+    print("  API keys database & security active (FastAPI Unified Mode)")
     print("===========================================================")
     # Uvicorn auto-reload is opt-in via FREJA_RELOAD environment variable to avoid racing
     # against Git updates / system restart handlers during automated deployments.

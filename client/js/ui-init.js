@@ -13,13 +13,7 @@ FrejaUIController.prototype.initializeUI = function() {
     const inputAccessToken = document.getElementById('input-access-token');
     if (inputAccessToken) inputAccessToken.value = accessToken;
 
-    let backendUrl = localStorage.getItem("freja_backend_url") || "";
-    if (backendUrl.includes(':8000')) {
-        localStorage.removeItem("freja_backend_url");
-        backendUrl = "";
-    }
-    const inputBackendUrl = document.getElementById('input-backend-url');
-    if (inputBackendUrl) inputBackendUrl.value = backendUrl;
+    localStorage.removeItem("freja_backend_url");
 
     // Load voice speech rates
     const rate = localStorage.getItem("freja_speech_rate") || "1.0";
@@ -285,4 +279,227 @@ FrejaUIController.prototype.initializeUI = function() {
     }
 
     this.applyTheme(theme);
+
+    // Handle OAuth callback query parameters (e.g. Instagram link redirect)
+    try {
+        const params = new URLSearchParams(window.location.search);
+        if (params.get("status") === "instagram_linked") {
+            this.writeLog("INSTAGRAM ACCOUNT LINKED SUCCESSFULLY", "sys");
+            window.history.replaceState({}, document.title, window.location.pathname);
+        } else if (params.get("error")) {
+            this.writeLog(`OAUTH ERROR: ${params.get("error")}`, "err");
+            window.history.replaceState({}, document.title, window.location.pathname);
+        }
+    } catch (e) {}
+
+    this.refreshBackendControlStatus();
+};
+
+FrejaUIController.prototype.refreshBackendControlStatus = async function(forceRefresh = false) {
+    const self = this;
+    const keys = this.serverKeys || {};
+
+    // 1. Build dynamic tool permission switches in #settings-tools-container
+    const toolsContainer = document.getElementById('settings-tools-container');
+    if (toolsContainer && !toolsContainer.hasChildNodes()) {
+        let metadataMap = {};
+        try {
+            metadataMap = await this.loadToolsMetadata();
+        } catch (e) {}
+        const entries = Object.values(metadataMap);
+        const list = entries.length > 0 ? entries : Object.entries(typeof TOOL_DISPLAY_NAMES !== 'undefined' ? TOOL_DISPLAY_NAMES : {}).map(([name, displayName]) => ({
+            name,
+            displayName,
+            permissionKey: `freja_tool_${name}_allowed`
+        }));
+
+        list.forEach(tool => {
+            if (tool.name === "system_update") return;
+            const permVal = keys[tool.permissionKey] !== undefined ? keys[tool.permissionKey] : localStorage.getItem(tool.permissionKey);
+            const isChecked = permVal === "true" || permVal === true;
+            const row = document.createElement('div');
+            row.style.cssText = 'display: flex; justify-content: space-between; align-items: center; background: rgba(0,0,0,0.3); border: 1px solid var(--color-border); border-radius: 6px; padding: 8px 12px;';
+            row.innerHTML = `
+                <span style="font-size: 11px; font-family: var(--font-mono); color: var(--color-text);">${this.escapeHTML(tool.displayName)}</span>
+                <label class="hud-switch">
+                    <input type="checkbox" id="chk-tool-${this.escapeHTML(tool.name)}" data-permission-key="${this.escapeHTML(tool.permissionKey)}" ${isChecked ? 'checked' : ''}>
+                    <span class="slider"></span>
+                </label>
+            `;
+            toolsContainer.appendChild(row);
+        });
+    } else if (toolsContainer) {
+        toolsContainer.querySelectorAll('input[type="checkbox"][data-permission-key]').forEach(chk => {
+            const pk = chk.getAttribute('data-permission-key');
+            const permVal = keys[pk] !== undefined ? keys[pk] : localStorage.getItem(pk);
+            if (permVal !== undefined && permVal !== null) {
+                chk.checked = permVal === "true" || permVal === true;
+            }
+        });
+    }
+
+    // 2. Database status
+    try {
+        const dbRes = await fetch('/api/system/db-status');
+        if (dbRes.ok) {
+            const dbData = await dbRes.json();
+            const dbEl = document.getElementById('val-db-status');
+            if (dbEl && dbData.label) {
+                dbEl.textContent = dbData.label;
+                dbEl.style.color = dbData.type === 'postgresql' ? '#00ff66' : 'var(--color-primary)';
+            }
+        }
+    } catch (e) {}
+
+    // 3. AI Provider & LLM status + Ollama models
+    try {
+        const llmRes = await fetch('/api/system/llm-status' + (forceRefresh ? '?refresh=true' : ''));
+        if (llmRes.ok) {
+            const llmData = await llmRes.json();
+            const providers = (llmData && llmData.providers) || {};
+            const active = llmData ? llmData.active : null;
+            const valEl = document.getElementById('val-llm-status');
+            const labels = { ollama: 'OLLAMA', gemini: 'GEMINI', auto: 'AUTO', auto_gemini: 'AUTO (GEMINI)' };
+            if (valEl) {
+                if (active) {
+                    const model = providers[active] ? providers[active].model : '';
+                    valEl.textContent = (labels[active] || active.toUpperCase()) + (model ? ` (${model})` : '');
+                    valEl.style.color = '#00ff66';
+                } else {
+                    valEl.textContent = 'NO PROVIDER ONLINE';
+                    valEl.style.color = 'var(--color-error)';
+                }
+            }
+            ['ollama', 'gemini'].forEach(name => {
+                const light = document.getElementById('light-' + name);
+                if (!light) return;
+                const info = providers[name] || {};
+                light.style.color = info.ok === true ? '#00ff66' : (info.ok === false ? 'var(--color-error)' : 'var(--color-text-muted)');
+                light.title = info.detail || '';
+            });
+            if (providers.ollama && Array.isArray(providers.ollama.models) && providers.ollama.models.length > 0) {
+                const selectOllama = document.getElementById('key-freja_ollama_model');
+                if (selectOllama) {
+                    const current = keys.freja_ollama_model || selectOllama.value || providers.ollama.model;
+                    selectOllama.innerHTML = '';
+                    providers.ollama.models.forEach(m => {
+                        const opt = document.createElement('option');
+                        opt.value = m;
+                        opt.textContent = m;
+                        selectOllama.appendChild(opt);
+                    });
+                    if (current && ![...selectOllama.options].some(o => o.value === current)) {
+                        const opt = document.createElement('option');
+                        opt.value = current;
+                        opt.textContent = current;
+                        selectOllama.appendChild(opt);
+                    }
+                    if (current) selectOllama.value = current;
+                }
+            }
+        }
+    } catch (e) {}
+
+    // 4. Gemini dynamic models list
+    try {
+        const gemRes = await fetch('/api/system/gemini-models');
+        if (gemRes.ok) {
+            const models = await gemRes.json();
+            const selectGem = document.getElementById('key-freja_gemini_model');
+            if (selectGem && Array.isArray(models) && models.length > 0) {
+                const selectedModel = keys.freja_gemini_model || selectGem.value;
+                selectGem.innerHTML = '';
+                models.forEach(m => {
+                    const opt = document.createElement('option');
+                    opt.value = m.id;
+                    opt.textContent = m.name;
+                    selectGem.appendChild(opt);
+                });
+                if (selectedModel && ![...selectGem.options].some(o => o.value === selectedModel)) {
+                    const opt = document.createElement('option');
+                    opt.value = selectedModel;
+                    opt.textContent = selectedModel;
+                    selectGem.appendChild(opt);
+                }
+                if (selectedModel) selectGem.value = selectedModel;
+            }
+        }
+    } catch (e) {}
+
+    // 5. Telegram Worker status
+    try {
+        const tgRes = await fetch('/api/telegram/status');
+        if (tgRes.ok) {
+            const tgData = await tgRes.json();
+            const tgEl = document.getElementById('val-telegram-status');
+            if (tgEl) {
+                const isOnline = tgData.active || tgData.is_active;
+                tgEl.textContent = isOnline ? 'AKTIV' : 'INAKTIV';
+                tgEl.style.color = isOnline ? '#00ff66' : 'var(--color-text-muted)';
+            }
+        }
+    } catch (e) {}
+
+    // 6. Instagram link status
+    try {
+        const igRes = await fetch('/api/instagram/status');
+        if (igRes.ok) {
+            const igData = await igRes.json();
+            const statusEl = document.getElementById('val-instagram-status');
+            const actionsEl = document.getElementById('instagram-actions');
+            if (statusEl && actionsEl) {
+                if (igData.status === 'connected') {
+                    statusEl.textContent = `CONNECTED (@${igData.username})`;
+                    statusEl.style.color = '#00ff66';
+                    actionsEl.innerHTML = `<button type="button" id="btn-disconnect-instagram" class="hud-btn btn-secondary" style="padding: 4px 10px; font-size: 11px; border-color: var(--color-error); color: var(--color-error);"><i class="fa-solid fa-link-slash"></i> Disconnect</button>`;
+                    const btnDisc = document.getElementById('btn-disconnect-instagram');
+                    if (btnDisc) {
+                        btnDisc.addEventListener('click', async () => {
+                            if (!confirm("Disconnect Instagram account?")) return;
+                            await fetch('/api/instagram/status', { method: 'DELETE' });
+                            self.refreshBackendControlStatus();
+                        });
+                    }
+                } else {
+                    statusEl.textContent = 'DISCONNECTED';
+                    statusEl.style.color = 'var(--color-text-muted)';
+                    actionsEl.innerHTML = `<button type="button" id="btn-link-instagram" class="hud-btn btn-primary" style="padding: 4px 10px; font-size: 11px;"><i class="fa-solid fa-link"></i> Link Account</button>`;
+                    const btnLink = document.getElementById('btn-link-instagram');
+                    if (btnLink) {
+                        btnLink.addEventListener('click', async () => {
+                            const cid = document.getElementById('key-freja_instagram_client_id')?.value.trim() || '';
+                            const csec = document.getElementById('key-freja_instagram_client_secret')?.value.trim() || '';
+                            await self.saveKeysToServer({
+                                freja_instagram_client_id: cid,
+                                freja_instagram_client_secret: csec
+                            });
+                            window.location.href = '/api/instagram/auth';
+                        });
+                    }
+                }
+            }
+        }
+    } catch (e) {}
+};
+
+FrejaUIController.prototype.loadBackendSystemLogs = async function() {
+    const container = document.getElementById('settings-system-logs');
+    if (!container) return;
+    try {
+        const res = await fetch('/api/system/logs');
+        if (!res.ok) return;
+        const data = await res.json();
+        const logs = data.logs || [];
+        if (logs.length === 0) {
+            container.innerHTML = '<div style="color: var(--color-text-muted);">No system logs recorded yet.</div>';
+            return;
+        }
+        container.innerHTML = logs.map(item => {
+            let color = 'var(--color-primary)';
+            if (item.level === 'ERROR' || item.level === 'CRITICAL') color = 'var(--color-error)';
+            else if (item.level === 'WARN' || item.level === 'WARNING') color = '#ffaa00';
+            return `<div style="line-height: 1.4;"><span style="color: var(--color-text-muted);">[${this.escapeHTML(item.time)}]</span> <strong style="color: ${color};">[${this.escapeHTML(item.level)}]</strong> <span>${this.escapeHTML(item.message)}</span></div>`;
+        }).join('');
+        container.scrollTop = container.scrollHeight;
+    } catch (e) {}
 };

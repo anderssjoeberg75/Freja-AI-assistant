@@ -62,8 +62,7 @@
             }
 
             try {
-                const backendUrl = localStorage.getItem('freja_backend_url')?.replace(/\/$/, '') || window.location.origin;
-                const redirectUri = backendUrl + '/api/google_calendar/callback';
+                const redirectUri = window.location.origin + '/api/google_calendar/callback';
                 const token = localStorage.getItem('freja_jwt_token') || localStorage.getItem('freja_access_token') || '';
                 const headers = { 'Content-Type': 'application/json' };
                 if (localStorage.getItem('freja_jwt_token')) {
