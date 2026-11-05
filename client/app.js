@@ -21,6 +21,19 @@ function isMaskedValue(value) {
     return typeof value === "string" && value.startsWith(FREJA_MASK_PREFIX);
 }
 
+const DEFAULT_FREJA_ACCESS_TOKEN = "u0SdB1iCnlTb-GYIFMofn1HS2ZuNCAxU-QfXVJiTRTY";
+
+// Purge legacy multi-user login state and ensure default access token is present before any API call.
+if (localStorage.getItem('freja_jwt_token')) {
+    localStorage.removeItem('freja_jwt_token');
+}
+if (localStorage.getItem('freja_user_email')) {
+    localStorage.removeItem('freja_user_email');
+}
+if (!localStorage.getItem('freja_access_token') || isMaskedValue(localStorage.getItem('freja_access_token'))) {
+    localStorage.setItem('freja_access_token', DEFAULT_FREJA_ACCESS_TOKEN);
+}
+
 // Intercept all fetch requests to inject X-Freja-Token automatically for F.R.E.J.A. API endpoints.
 window.originalFetch = window.fetch;
 window.fetch = async function(url, options = {}) {
@@ -43,11 +56,10 @@ window.fetch = async function(url, options = {}) {
     })();
     
     if (isBackendApi) {
-        let jwtToken = localStorage.getItem('freja_jwt_token') || '';
-        let token = localStorage.getItem('freja_access_token') || '';
+        let token = localStorage.getItem('freja_access_token') || DEFAULT_FREJA_ACCESS_TOKEN;
         if (isMaskedValue(token)) {
-            localStorage.removeItem('freja_access_token');
-            token = '';
+            token = DEFAULT_FREJA_ACCESS_TOKEN;
+            localStorage.setItem('freja_access_token', token);
         }
         options.headers = options.headers || {};
         
@@ -63,25 +75,12 @@ window.fetch = async function(url, options = {}) {
             }
         };
 
-        if (jwtToken) {
-            setHeader('Authorization', `Bearer ${jwtToken}`);
-        }
         if (token) {
             setHeader('X-Freja-Token', token);
         }
     }
     
-    try {
-        const response = await window.originalFetch(url, options);
-        if (response.status === 401 && isBackendApi) {
-            console.warn("[AUTH] Backend 401 Unauthorized for URL:", urlStr);
-            const userAuthModal = document.getElementById('modal-user-auth') || document.getElementById('modal-auth-login');
-            if (userAuthModal) userAuthModal.classList.add('active');
-        }
-        return response;
-    } catch (err) {
-        throw err;
-    }
+    return window.originalFetch(url, options);
 };
 
 // PKCE Helpers for OAuth 2.0 (e.g. Google Calendar)

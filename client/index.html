@@ -67,9 +67,6 @@
                 <button id="btn-theme-toggle" class="hud-btn-icon" title="Change Theme" aria-label="Change Theme">
                     <i class="fa-solid fa-palette"></i>
                 </button>
-                <button id="btn-user-auth" class="hud-btn-icon" title="Användarkonto / Inloggning" aria-label="Användarkonto">
-                    <i class="fa-solid fa-user-lock"></i>
-                </button>
                 <button id="btn-settings" class="hud-btn-icon" title="System & Interface Settings" aria-label="System & Interface Settings">
                     <i class="fa-solid fa-sliders"></i>
                 </button>
@@ -492,38 +489,6 @@
         </div>
     </div>
 
-    <!-- USER AUTH MODAL -->
-    <div class="hud-modal" id="modal-user-auth">
-        <div class="modal-content glass-morphic" style="max-width: 440px;">
-            <div class="modal-header">
-                <h2><i class="fa-solid fa-user-shield"></i> FREJA ANVÄNDARKONTO</h2>
-                <button class="modal-close" id="btn-close-auth">&times;</button>
-            </div>
-            <div class="modal-body" style="display: flex; flex-direction: column; gap: 15px;">
-                <div id="auth-status-banner" style="font-size: 13px; color: var(--color-primary); background: rgba(0, 240, 255, 0.08); padding: 10px 14px; border-radius: 6px; border: 1px solid var(--color-border);">
-                    Standardläge (Admin / Enskild användare)
-                </div>
-                <div class="settings-group">
-                    <label for="input-auth-email">E-postadress</label>
-                    <input type="email" id="input-auth-email" class="hud-input" placeholder="din.epost@doman.se">
-                </div>
-                <div class="settings-group">
-                    <label for="input-auth-password">Lösenord</label>
-                    <input type="password" id="input-auth-password" class="hud-input" placeholder="••••••••">
-                </div>
-                <div class="settings-group" id="group-auth-name" style="display: none;">
-                    <label for="input-auth-name">Namn</label>
-                    <input type="text" id="input-auth-name" class="hud-input" placeholder="Ditt namn">
-                </div>
-                <div id="auth-error-msg" style="color: #ff3b30; font-size: 12px; display: none;"></div>
-            </div>
-            <div class="modal-footer" style="display: flex; justify-content: space-between;">
-                <button id="btn-auth-mode-toggle" class="hud-btn btn-secondary" style="font-size: 11px;">Skapa nytt konto</button>
-                <button id="btn-auth-submit" class="hud-btn btn-primary">LOGGA IN</button>
-            </div>
-        </div>
-    </div>
-
     <!-- THEME MODAL (QUICK CHOICE) -->
     <div class="hud-modal" id="modal-theme">
         <div class="modal-content glass-morphic theme-modal-content">
@@ -818,34 +783,6 @@
     </div>
 
 
-    <!-- SECURE API AUTHENTICATION OVERLAY -->
-    <div class="hud-modal" id="modal-auth-login">
-        <div class="modal-content glass-morphic" style="max-width: 400px; padding: 10px 0;">
-            <div class="modal-header">
-                <h2><i class="fa-solid fa-shield-halved"></i> SECURE ACCESS REQUIRED</h2>
-            </div>
-            <div class="modal-body">
-                <p style="font-size: 11px; line-height: 1.5; color: var(--color-text-muted); margin-bottom: 10px;">
-                    The F.R.E.J.A. API backend is protected. Please enter your access token to verify your session.
-                </p>
-                <div class="settings-group">
-                    <label for="input-login-token">Access Token</label>
-                    <div class="input-password-container">
-                        <input type="password" id="input-login-token" placeholder="Enter the token..." class="hud-input">
-                        <button type="button" id="btn-toggle-login-token" class="btn-toggle-input"><i class="fa-solid fa-eye"></i></button>
-                    </div>
-                </div>
-                <div id="login-error-msg" style="color: var(--color-error); font-family: var(--font-mono); font-size: 10px; display: none; margin-top: 5px;">
-                    <i class="fa-solid fa-circle-exclamation"></i> INVALID ACCESS TOKEN. TRY AGAIN.
-                </div>
-            </div>
-            <div class="modal-footer" style="padding: 10px 20px;">
-                <button id="btn-submit-login" class="hud-btn btn-primary" style="width: 100%;"><i class="fa-solid fa-key"></i> ANSLUT SESSION</button>
-            </div>
-        </div>
-    </div>
-
-
     <script src="vendor/three.min.js"></script>
     <script src="vendor/dust-orb.js?v=44"></script>
     <script src="sound.js?v=43"></script>
@@ -858,9 +795,9 @@
     <script src="diagnostics.js?v=43"></script>
     <script src="camera.js?v=43"></script>
     <script src="js/event-bus.js?v=43"></script>
-    <script src="app.js?v=43"></script>
-    <script src="js/ui-init.js?v=46"></script>
-    <script src="js/ui-events.js?v=45"></script>
+    <script src="app.js?v=47"></script>
+    <script src="js/ui-init.js?v=47"></script>
+    <script src="js/ui-events.js?v=47"></script>
     <script src="js/ui-tools.js?v=43"></script>
     <script src="js/ui-dashboards.js?v=43"></script>
 </body>

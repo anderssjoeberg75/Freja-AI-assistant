@@ -1,0 +1,9 @@
+[mcp_servers.context7]
+url = "https://mcp.context7.com/mcp"
+
+[mcp_servers.freja-sqlite]
+command = 'C:\Program Files\nodejs\node.exe'
+args = [
+    'C:\Users\ander\AppData\Roaming\npm\node_modules\mcp-sqlite\mcp-sqlite-server.js',
+    'C:\Users\ander\Documents\projekt\Freja assistent\Freja-AI-assistant\keys.db',
+]

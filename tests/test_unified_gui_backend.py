@@ -61,3 +61,14 @@ def test_client_hud_contains_unified_backend_settings():
     for elem_id in required_ids:
         assert f'id="{elem_id}"' in index_html, f"Missing #{elem_id} in unified client/index.html"
     assert 'id="input-backend-url"' not in index_html, "Separate Backend API URL input should be removed"
+
+
+def test_login_modals_and_pages_removed():
+    """Login modals (#modal-user-auth, #modal-auth-login) and standalone login pages must be removed."""
+    index_html = (Path(PROJECT_ROOT) / "client" / "index.html").read_text(encoding="utf-8")
+    for removed_id in ("btn-user-auth", "modal-user-auth", "modal-auth-login"):
+        assert f'id="{removed_id}"' not in index_html, f"Login element #{removed_id} should be removed from client/index.html"
+    assert not (Path(PROJECT_ROOT) / "client" / "login.html").exists()
+    assert not (Path(PROJECT_ROOT) / "client" / "register.html").exists()
+
+

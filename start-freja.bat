@@ -4,6 +4,7 @@ cd /d "%~dp0"
 REM GUI (Client HUD) and Backend run unified on the same local server (server.py on port 8888).
 if "%FREJA_PORT%"=="" set FREJA_PORT=8888
 if "%FREJA_URL%"=="" set FREJA_URL=http://localhost:%FREJA_PORT%
+set FREJA_ALLOW_LOCALHOST_BYPASS=true
 
 if exist "%~dp0venv\Scripts\python.exe" (
     set "PYTHON_EXE=%~dp0venv\Scripts\python.exe"

@@ -153,6 +153,7 @@ if os.path.exists(CLIENT_DIR):
 
 def run_server():
     """Start the Uvicorn ASGI server."""
+    os.environ.setdefault("FREJA_ALLOW_LOCALHOST_BYPASS", "true")
     from backend.database import get_api_key
     active_token = get_api_key('freja_access_token')
     if active_token:

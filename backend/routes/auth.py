@@ -95,9 +95,21 @@ def get_current_user_from_token(request: Request, token: str | None = Depends(oa
                 )
             return user
 
-    # Support master token authentication via X-Freja-Token for admin user (user_id = 1)
+    # Support master token authentication via X-Freja-Token or localhost bypass for admin user (user_id = 1)
     if request:
-        freja_token = request.headers.get("X-Freja-Token")
+        import os
+        ip = request.client.host if request.client else "unknown"
+        if ip.startswith("::ffff:"):
+            ip = ip[7:]
+        bypass_enabled = os.environ.get("FREJA_ALLOW_LOCALHOST_BYPASS", "").lower() in ("true", "1", "yes")
+        if bypass_enabled and ip in ("127.0.0.1", "::1", "localhost"):
+            with get_db_session() as db:
+                user = db.query(User).filter(User.id == 1, User.is_active == 1).first()
+                if not user:
+                    user = User(id=1, email="admin@freja.local", password_hash="", name="Admin", is_active=1)
+                return user
+
+        freja_token = request.headers.get("X-Freja-Token") or request.query_params.get("token")
         if freja_token:
             try:
                 from backend.database import get_api_key
