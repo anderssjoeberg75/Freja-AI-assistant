@@ -197,7 +197,7 @@
                 <div class="chat-history" id="chat-history">
                     <div class="chat-msg system-msg">
                         <div class="msg-sender">[SYS]</div>
-                        <div class="msg-content">System started. Welcome, operator. Click the microphone or type a message below to begin a conversation. Remember to enter your Gemini API key in the settings.</div>
+                        <div class="msg-content">System started. Welcome, operator. Click the microphone or type a message below to begin a conversation. Active AI Engine: Llama (192.168.107.15).</div>
                     </div>
                 </div>
 
@@ -212,7 +212,7 @@
                         <div class="log-line"><span class="log-time">08:12:00</span> <span class="log-tag tag-sys">[SYS]</span> INITIALIZING INTEL CORE PROTCOLS</div>
                         <div class="log-line"><span class="log-time">08:12:01</span> <span class="log-tag tag-sys">[SYS]</span> AUDIO ANALYSER STAGE ACTIVE</div>
                         <div class="log-line"><span class="log-time">08:12:02</span> <span class="log-tag tag-sys">[SYS]</span> SPEECH SYNTHESIS ENGINE LOADED</div>
-                        <div class="log-line"><span class="log-time">08:12:02</span> <span class="log-tag tag-warn">[WARN]</span> GEMINI API KEY MISSING. USING OFFLINE MOCK MODE.</div>
+                        <div class="log-line"><span class="log-time">08:12:02</span> <span class="log-tag tag-sys">[SYS]</span> LLAMA NEURAL ENGINE ONLINE (192.168.107.15)</div>
                     </div>
                 </div>
             </section>
@@ -237,7 +237,7 @@
                         <span style="font-size: 10px; color: var(--color-text-muted); letter-spacing: 1px;">ACTIVE AI ENGINE</span>
                         <span id="val-llm-status" style="font-family: var(--font-mono); font-size: 13px; color: var(--color-primary);">KONTROLLERAR...</span>
                         <div style="display: flex; gap: 12px; font-family: var(--font-mono); font-size: 10px;">
-                            <span id="light-ollama" title="Checking Ollama server..."><i class="fa-solid fa-circle" style="font-size: 8px;"></i> OLLAMA</span>
+                            <span id="light-ollama" title="Checking Llama server..."><i class="fa-solid fa-circle" style="font-size: 8px;"></i> LLAMA</span>
                             <span id="light-gemini" title="Checking Gemini API..."><i class="fa-solid fa-circle" style="font-size: 8px;"></i> GEMINI</span>
                         </div>
                     </div>
@@ -256,32 +256,32 @@
                         <div class="settings-group" style="grid-column: span 2;">
                             <label for="key-freja_llm_provider">Active AI Provider</label>
                             <select id="key-freja_llm_provider" class="hud-select">
-                                <option value="auto">Auto — Ollama first, Gemini as fallback</option>
-                                <option value="auto_gemini">Auto — Gemini first, Ollama as fallback</option>
-                                <option value="ollama">Ollama only (local server)</option>
+                                <option value="ollama" selected>Llama only (192.168.107.15)</option>
+                                <option value="auto">Auto — Llama first, Gemini as fallback</option>
+                                <option value="auto_gemini">Auto — Gemini first, Llama as fallback</option>
                                 <option value="gemini">Google Gemini only</option>
                             </select>
                         </div>
 
                         <div class="settings-group">
-                            <label for="key-freja_ollama_base_url">Ollama Server URL</label>
+                            <label for="key-freja_ollama_base_url">Llama Server URL</label>
                             <input type="text" id="key-freja_ollama_base_url" placeholder="http://192.168.107.15:11434" class="hud-input">
                         </div>
 
                         <div class="settings-group">
-                            <label for="key-freja_ollama_model">Ollama / Llama Model</label>
+                            <label for="key-freja_ollama_model">Llama Model</label>
                             <select id="key-freja_ollama_model" class="hud-select">
                                 <option value="gemma4:12b">gemma4:12b</option>
                             </select>
                         </div>
 
                         <div class="settings-group">
-                            <label for="key-freja_ollama_num_ctx">Ollama Context Window (tokens)</label>
+                            <label for="key-freja_ollama_num_ctx">Llama Context Window (tokens)</label>
                             <input type="number" id="key-freja_ollama_num_ctx" placeholder="12288" min="1024" max="131072" step="1024" class="hud-input">
                         </div>
 
                         <div class="settings-group">
-                            <label for="key-freja_ollama_keep_alive">Ollama Keep-Alive</label>
+                            <label for="key-freja_ollama_keep_alive">Llama Keep-Alive</label>
                             <input type="text" id="key-freja_ollama_keep_alive" placeholder="30m" class="hud-input">
                         </div>
 
@@ -789,15 +789,15 @@
     <script src="visualizer.js?v=43"></script>
     <script src="speech.js?v=46"></script>
     <script src="memory.js?v=43"></script>
-    <script src="gemini.js?v=43"></script>
+    <script src="gemini.js?v=48"></script>
     <script src="theme.js?v=43"></script>
     <script src="markdown.js?v=43"></script>
     <script src="diagnostics.js?v=43"></script>
     <script src="camera.js?v=43"></script>
     <script src="js/event-bus.js?v=43"></script>
-    <script src="app.js?v=47"></script>
-    <script src="js/ui-init.js?v=47"></script>
-    <script src="js/ui-events.js?v=47"></script>
+    <script src="app.js?v=48"></script>
+    <script src="js/ui-init.js?v=48"></script>
+    <script src="js/ui-events.js?v=48"></script>
     <script src="js/ui-tools.js?v=43"></script>
     <script src="js/ui-dashboards.js?v=43"></script>
 </body>

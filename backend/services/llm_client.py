@@ -45,12 +45,11 @@ def get_active_provider() -> str:
 
 
 def get_provider_preference() -> str:
-    """Returns the provider chosen in the admin portal (settings key
-    `freja_llm_provider`): "auto", "auto_gemini", "ollama", or "gemini". An unset or
-    unrecognised value means "auto", so a stray value in the database can never leave the
-    backend with no usable provider."""
+    """Returns the provider chosen in the settings panel (settings key
+    `freja_llm_provider`): "ollama", "auto", "auto_gemini", or "gemini". An unset or
+    unrecognised value defaults to "ollama" (Llama only on 192.168.107.15)."""
     preference = (get_api_key("freja_llm_provider") or "").strip().lower()
-    return preference if preference in VALID_PREFERENCES else PROVIDER_AUTO
+    return preference if preference in VALID_PREFERENCES else PROVIDER_OLLAMA
 
 
 def _require_gemini_fallback(ollama_err: Exception):

@@ -6,8 +6,18 @@ Gemini so llm_client._dispatch calls the (patched) Gemini arm directly.
 
 import pytest
 
-from backend.database import get_db_connection, set_api_key
+from backend.database import get_api_key, get_db_connection, set_api_key
 from backend.services import converse_service
+
+
+@pytest.fixture(autouse=True)
+def _restore_llm_keys():
+    orig_provider = get_api_key("freja_llm_provider")
+    orig_gemini = get_api_key("freja_gemini_apikey")
+    yield
+    set_api_key("freja_llm_provider", orig_provider or "ollama")
+    if orig_gemini is not None:
+        set_api_key("freja_gemini_apikey", orig_gemini)
 
 
 def _seed_provider_gemini():

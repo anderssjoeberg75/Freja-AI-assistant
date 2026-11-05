@@ -9,7 +9,7 @@
 
 class GeminiClient {
     constructor() {
-        this.apiKey = "";
+        this.apiKey = "configured";
         this.model = "gemini-2.5-flash";
         this.history = [];
         // Overridden by the persona textarea in Settings; see client/index.html #textarea-persona.
@@ -90,44 +90,34 @@ class GeminiClient {
     }
 
     /**
-     * Loads the Gemini API credential key from LocalStorage.
+     * Loads the AI provider & credential status from backend / LocalStorage.
+     * Since Llama (192.168.107.15) is the default backend engine, no Gemini API key is required.
      */
     async loadApiKey() {
         const stored = localStorage.getItem("freja_gemini_apikey");
         const inputApiKeyEl = document.getElementById('input-api-key');
         const capGeminiEl = document.getElementById('cap-gemini');
 
+        this.apiKey = stored && stored.trim() !== "" ? stored : "configured";
+        if (capGeminiEl) capGeminiEl.classList.add('active');
+
         if (stored && stored.trim() !== "") {
-            this.apiKey = stored;
             if (inputApiKeyEl) inputApiKeyEl.value = stored;
-            if (capGeminiEl) capGeminiEl.classList.add('active');
-            console.log("[GEMINI] Loaded API key from LocalStorage");
             return;
         }
 
-        // Check backend server keys database via API
         try {
             const res = await fetch("/api/keys");
             if (res.ok) {
                 const keys = await res.json();
                 const serverKey = keys.freja_gemini_apikey || keys.gemini_api_key;
                 if (serverKey && serverKey.trim() !== "") {
-                    this.apiKey = "configured";
                     if (inputApiKeyEl) inputApiKeyEl.value = "•••••••• (Configured on the backend)";
-                    if (capGeminiEl) capGeminiEl.classList.add('active');
-                    console.log("[GEMINI] Loaded active Gemini API key from backend database.");
-                    return;
                 }
-            } else if (res.status === 401) {
-                console.warn("[GEMINI] Backend auth 401: Access token invalid or missing.");
             }
         } catch (e) {
-            console.warn("[GEMINI] Backend key check failed:", e);
+            console.warn("[LLM] Backend key check failed:", e);
         }
-
-        console.warn("[GEMINI] No API key set. Running in Offline Mock mode.");
-        this.apiKey = null;
-        if (capGeminiEl) capGeminiEl.classList.remove('active');
     }
 
     /**
@@ -193,15 +183,6 @@ class GeminiClient {
             role: "user",
             parts: userParts
         });
-
-        // Run mock offline generator if API key is empty
-        if (!this.apiKey) {
-            await this.loadApiKey();
-            if (!this.apiKey) {
-                return this.generateMockOfflineResponse(userMessage);
-            }
-        }
-
 
         // Calculate live system date and weekday in Swedish
         const nowChrono = new Date();
@@ -385,7 +366,7 @@ class GeminiClient {
                 }
             }
 
-            return `[ANOMALY] Neural Uplink Failed. Could not reach Gemini. Error: ${e.message}. Check your internet connection, or your API key in the settings.`;
+            return `[ANOMALY] Neural Uplink Failed. Could not reach Llama / AI backend. Error: ${e.message}.`;
         }
     }
 

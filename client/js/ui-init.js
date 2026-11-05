@@ -351,7 +351,11 @@ FrejaUIController.prototype.refreshBackendControlStatus = async function(forceRe
         }
     } catch (e) {}
 
-    // 3. AI Provider & LLM status + Ollama models
+    // 3. AI Provider & LLM status + Llama models
+    const providerSelect = document.getElementById('key-freja_llm_provider');
+    if (providerSelect && !keys.freja_llm_provider) {
+        providerSelect.value = 'ollama';
+    }
     try {
         const llmRes = await fetch('/api/system/llm-status' + (forceRefresh ? '?refresh=true' : ''));
         if (llmRes.ok) {
@@ -359,7 +363,7 @@ FrejaUIController.prototype.refreshBackendControlStatus = async function(forceRe
             const providers = (llmData && llmData.providers) || {};
             const active = llmData ? llmData.active : null;
             const valEl = document.getElementById('val-llm-status');
-            const labels = { ollama: 'OLLAMA', gemini: 'GEMINI', auto: 'AUTO', auto_gemini: 'AUTO (GEMINI)' };
+            const labels = { ollama: 'LLAMA', gemini: 'GEMINI', auto: 'AUTO (LLAMA)', auto_gemini: 'AUTO (GEMINI)' };
             if (valEl) {
                 if (active) {
                     const model = providers[active] ? providers[active].model : '';

@@ -35,6 +35,7 @@ def test_generate_json_falls_back_to_gemini_and_reports_it(monkeypatch):
     async def ok_gemini(*args, **kwargs):
         return {"answer": "from gemini"}
 
+    _set_preference(monkeypatch, "auto")
     monkeypatch.setattr(llm_client.ollama_client, "generate_json", fail_ollama)
     monkeypatch.setattr(llm_client.gemini_client, "get_gemini_api_key", lambda: "MOCK_KEY")
     monkeypatch.setattr(llm_client.gemini_client, "generate_json", ok_gemini)
@@ -53,6 +54,7 @@ def test_generate_json_falls_back_to_gemini_exercising_real_client(monkeypatch):
     async def fail_ollama(*args, **kwargs):
         raise Exception("connection refused")
 
+    _set_preference(monkeypatch, "auto")
     monkeypatch.setattr(llm_client.ollama_client, "generate_json", fail_ollama)
     monkeypatch.setattr(llm_client.gemini_client, "get_gemini_api_key", lambda: "MOCK_KEY")
 
@@ -97,6 +99,7 @@ def test_generate_text_falls_back_to_gemini_and_reports_it(monkeypatch):
     async def ok_gemini(*args, **kwargs):
         return "from gemini"
 
+    _set_preference(monkeypatch, "auto")
     monkeypatch.setattr(llm_client.ollama_client, "generate_text", fail_ollama)
     monkeypatch.setattr(llm_client.gemini_client, "get_gemini_api_key", lambda: "MOCK_KEY")
     monkeypatch.setattr(llm_client.gemini_client, "generate_text", ok_gemini)
@@ -114,6 +117,7 @@ def test_generate_json_raises_when_no_provider_available(monkeypatch):
     async def fail_ollama(*args, **kwargs):
         raise Exception("connection refused")
 
+    _set_preference(monkeypatch, "auto")
     monkeypatch.setattr(llm_client.ollama_client, "generate_json", fail_ollama)
     monkeypatch.setattr(llm_client.gemini_client, "get_gemini_api_key", lambda: "")
 
@@ -128,9 +132,9 @@ def _set_preference(monkeypatch, value):
 
 
 @pytest.mark.parametrize("stored", [None, "", "  ", "banana"])
-def test_unset_or_unknown_preference_means_auto(monkeypatch, stored):
+def test_unset_or_unknown_preference_means_ollama(monkeypatch, stored):
     _set_preference(monkeypatch, stored)
-    assert llm_client.get_provider_preference() == "auto"
+    assert llm_client.get_provider_preference() == "ollama"
 
 
 def test_preference_is_case_insensitive(monkeypatch):

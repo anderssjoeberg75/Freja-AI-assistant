@@ -77,10 +77,8 @@ async def proxy_gemini_generate(
                 logging.getLogger("freja").warning(f"Failed to inject system info into prompt: {e}")
             base_system_instruction = parts[0]["text"]
 
-    # A missing Gemini key is only fatal when Gemini is the one that would have to serve
-    # this request. With a reachable Ollama server (and the operator pointing at it), the
-    # chat works perfectly well without any Google credentials at all.
-    if not gemini_client.get_gemini_api_key() and not (providers.get("ollama") or {}).get("ok"):
+    # A missing Gemini key is only fatal when the provider is explicitly pinned to Gemini.
+    if llm_client.get_provider_preference() == "gemini" and not gemini_client.get_gemini_api_key():
         raise HTTPException(status_code=400, detail="Gemini API key is not configured on the server.")
 
     def _instruction_for(provider: str, provider_model: str) -> str:
