@@ -384,8 +384,8 @@ body {
 .optics-panel .webcam-container {
     width: 100%;
     max-width: 250px;
-    height: 125px;
-    aspect-ratio: 16 / 9;
+    height: auto;
+    aspect-ratio: 4 / 3;              /* matches the webcam's native 640x480, no cropping */
     margin: 0 auto;
     border-radius: 12px;
     border: 1px solid rgba(0, 240, 255, 0.25);
@@ -632,7 +632,7 @@ body {
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
     background: #000000;
     position: relative;
-    aspect-ratio: 16/9;
+    aspect-ratio: 4 / 3;              /* matches the webcam's native 640x480, no cropping */
 }
 
 .visual-scanner video {
