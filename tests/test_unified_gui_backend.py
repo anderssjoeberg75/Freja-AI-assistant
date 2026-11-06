@@ -72,3 +72,11 @@ def test_login_modals_and_pages_removed():
     assert not (Path(PROJECT_ROOT) / "client" / "register.html").exists()
 
 
+
+
+def test_window_drag_module_served_and_loaded():
+    """Panels and modals are draggable: the HUD must load client/js/window-drag.js."""
+    resp = client.get("/js/window-drag.js")
+    assert resp.status_code == 200
+    assert "makeDraggable" in resp.text
+    assert "js/window-drag.js" in client.get("/").text

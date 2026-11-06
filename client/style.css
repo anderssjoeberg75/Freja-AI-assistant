@@ -2403,3 +2403,22 @@ body.light-mode .knowledge-list div[style*="#ff3b30"],
 
 
 
+
+/* Draggable HUD windows (client/js/window-drag.js) */
+.drag-handle {
+    cursor: grab;
+    touch-action: none;
+}
+.drag-handle button,
+.drag-handle input,
+.drag-handle select {
+    cursor: pointer;
+}
+.is-dragging,
+.is-dragging * {
+    user-select: none !important;
+    transition: none !important;
+}
+.is-dragging .drag-handle {
+    cursor: grabbing;
+}

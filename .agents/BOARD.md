@@ -13,6 +13,14 @@ Status: `todo · in-progress · review · blocked · done` · Priority: `P1 · P
 
 ## Active
 
+### [T-111] Draggable HUD Windows (Panels & Modals)
+- Owner: claude
+- Status: done
+- Priority: P2
+- Created-by: anders
+- Files: `client/js/window-drag.js` (new), `client/style.css`, `client/index.html`, `tests/test_unified_gui_backend.py`
+- Spec: Anders reported the windows could not be moved — the client never had drag support. Added `client/js/window-drag.js`: the Neural Optics Scanner and Neural Chat Hub panels and every `.hud-modal` dialog can be dragged by their header. Offsets use the CSS `translate` property (doesn't conflict with the modal `scaleUp` transform animation or the grid layout); panel positions persist in localStorage (`freja_window_pos_<id>`); double-click a header resets it; a drag never fires the header's collapse click; windows are clamped so the header stays on screen. Move/up listeners sit on `window` so fast drags aren't lost. Browser-verified with real mouse drags on the local server (panel, settings modal, reset, persistence across reload).
+
 ### [T-110] T-109 Follow-up: Verify Llama End-to-End and Remove Leftover Ollama/API-Key Text
 - Owner: claude
 - Status: done
