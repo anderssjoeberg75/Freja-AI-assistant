@@ -2469,3 +2469,15 @@ body.light-mode .knowledge-list div[style*="#ff3b30"],
     margin: -17px 0 0 -17px;
     background: rgba(0, 240, 255, 0.45);
 }
+.hand-cursor.clicked {
+    animation: handClickPulse 0.35s ease-out;
+}
+@keyframes handClickPulse {
+    0% { box-shadow: 0 0 0 0 rgba(0, 240, 255, 0.9); }
+    100% { box-shadow: 0 0 0 28px rgba(0, 240, 255, 0); }
+}
+.hand-control-on .hand-hover {
+    outline: 2px solid var(--color-primary) !important;
+    outline-offset: 2px;
+    box-shadow: 0 0 14px rgba(0, 240, 255, 0.6) !important;
+}

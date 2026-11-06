@@ -36,8 +36,16 @@
     const GAIN_SLOW = 1.2;            // precision gain for slow movements
     const GAIN_FAST = 4.5;            // gain for fast sweeps
     const FAST_SPEED = 0.025;         // per-frame movement treated as "fast"
-    const CLICK_MAX_MOVE_PX = 25;
-    const CLICK_MAX_MS = 450;
+    // Pinch-and-release = click. While pinched the cursor is locked in place until the
+    // hand clearly moves (DRAG_START_FRACTION of the viewport width); only then it becomes
+    // a drag. A pinch held longer than CLICK_MAX_MS without dragging is not a click.
+    const DRAG_START_FRACTION = 0.02;
+    const DRAG_START_MIN_PX = 40;
+    const CLICK_MAX_MS = 1500;
+    // Fingers closing nudge the palm before the pinch registers; the press uses the
+    // cursor position from this many frames earlier.
+    const PRESS_LOOKBACK_FRAMES = 4;
+    const CLICKABLE = 'button, a, label, input, select, textarea, [role="button"], .modal-close, .hud-btn-icon';
     const LOST_HAND_FRAMES = 6;
 
     const state = {
@@ -54,7 +62,9 @@
         pinched: false,
         pinchVotes: 0,
         lostFrames: 0,
-        press: null,                  // { target, x, y, t, moved }
+        press: null,                  // { target, x, y, t, moved, ix, iy }
+        trail: [],                    // recent cursor positions (for PRESS_LOOKBACK_FRAMES)
+        hover: null,                  // clickable element currently under the cursor
     };
 
     const log = (msg, type = 'sys') => {
@@ -106,9 +116,34 @@
         if (mouseType) target.dispatchEvent(new MouseEvent(mouseType, init));
     };
 
+    const setHover = (el) => {
+        if (el === state.hover) return;
+        if (state.hover) state.hover.classList.remove('hand-hover');
+        state.hover = el;
+        if (el) el.classList.add('hand-hover');
+    };
+
+    const clickableAt = (x, y) => {
+        const el = targetAt(x, y);
+        return el.closest ? el.closest(CLICKABLE) : null;
+    };
+
+    const flashClick = () => {
+        const c = ensureCursor();
+        c.classList.remove('clicked');
+        void c.offsetWidth;                           // restart the animation
+        c.classList.add('clicked');
+    };
+
     const onPinchStart = () => {
+        // Snap back to where the cursor was just before the fingers started closing.
+        const back = state.trail[Math.max(0, state.trail.length - 1 - PRESS_LOOKBACK_FRAMES)];
+        if (back) { state.x = back.x; state.y = back.y; }
         const target = targetAt(state.x, state.y);
-        state.press = { target, x: state.x, y: state.y, t: performance.now(), moved: false };
+        state.press = {
+            target, x: state.x, y: state.y, ix: state.x, iy: state.y,
+            t: performance.now(), moved: false,
+        };
         firePointer('pointerdown', target, state.x, state.y);
     };
 
@@ -120,9 +155,10 @@
         firePointer('pointerup', target, state.x, state.y);
         const quick = performance.now() - press.t < CLICK_MAX_MS;
         if (!press.moved && quick && press.target.isConnected) {
-            const clickable = press.target.closest('button, a, label, input, select, [role="button"]') || press.target;
+            const clickable = (press.target.closest && press.target.closest(CLICKABLE)) || press.target;
             if (typeof clickable.focus === 'function' && clickable.matches('input, select, textarea')) clickable.focus();
             clickable.click();
+            flashClick();
         }
     };
 
@@ -154,8 +190,26 @@
             if (speed > DEADZONE) {
                 const t = Math.min(1, speed / FAST_SPEED);
                 const gain = GAIN_SLOW + (GAIN_FAST - GAIN_SLOW) * t * t;
-                state.x = Math.min(window.innerWidth - 1, Math.max(0, state.x + dx * window.innerWidth * gain));
-                state.y = Math.min(window.innerHeight - 1, Math.max(0, state.y + dy * window.innerHeight * gain));
+                const mx = dx * window.innerWidth * gain;
+                const my = dy * window.innerHeight * gain;
+                const press = state.press;
+                if (press && !press.moved) {
+                    // Locked while pinched: accumulate the intended motion and only start
+                    // dragging once it clearly exceeds the threshold.
+                    press.ix += mx;
+                    press.iy += my;
+                    const threshold = Math.max(DRAG_START_MIN_PX, window.innerWidth * DRAG_START_FRACTION);
+                    if (Math.hypot(press.ix - press.x, press.iy - press.y) > threshold) {
+                        press.moved = true;
+                        state.x = press.ix;
+                        state.y = press.iy;
+                    }
+                } else {
+                    state.x += mx;
+                    state.y += my;
+                }
+                state.x = Math.min(window.innerWidth - 1, Math.max(0, state.x));
+                state.y = Math.min(window.innerHeight - 1, Math.max(0, state.y));
             }
         }
 
@@ -173,12 +227,13 @@
             state.pinchVotes = 0;
         }
 
-        if (state.press) {
-            if (Math.hypot(state.x - state.press.x, state.y - state.press.y) > CLICK_MAX_MOVE_PX) {
-                state.press.moved = true;
-            }
+        state.trail.push({ x: state.x, y: state.y });
+        if (state.trail.length > PRESS_LOOKBACK_FRAMES + 2) state.trail.shift();
+
+        if (state.press && state.press.moved) {
             firePointer('pointermove', targetAt(state.x, state.y), state.x, state.y);
         }
+        setHover(state.press ? null : clickableAt(state.x, state.y));
         renderCursor(true);
     };
 
@@ -190,6 +245,8 @@
             onPinchEnd();
         }
         state.hand = null;                            // "lifted": cursor keeps its place
+        state.trail = [];
+        setHover(null);
         renderCursor(state.hasPos, true);
     };
 
@@ -278,6 +335,8 @@
         cancelAnimationFrame(state.rafId);
         if (state.pinched) { state.pinched = false; onPinchEnd(); }
         state.hand = null;
+        state.trail = [];
+        setHover(null);
         document.body.classList.remove('hand-control-on');
         if (state.cursor) renderCursor(false);
         setStatus('Off');
