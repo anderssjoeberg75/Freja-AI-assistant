@@ -2481,3 +2481,7 @@ body.light-mode .knowledge-list div[style*="#ff3b30"],
     outline-offset: 2px;
     box-shadow: 0 0 14px rgba(0, 240, 255, 0.6) !important;
 }
+.hand-control-on dust-orb.hand-hover {
+    outline: none !important;
+    box-shadow: none !important;
+}

@@ -272,7 +272,8 @@ class DustOrb extends HTMLElement {
         lastY: e.clientY,
         moved: false
       };
-      this._canvas.setPointerCapture(e.pointerId);
+      // Synthetic pointers (hand control) have no active pointer to capture.
+      try { this._canvas.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
     }, { signal });
 
     this._canvas.addEventListener('pointermove', e => {

@@ -89,6 +89,12 @@ FrejaUIController.prototype.bindEvents = function () {
 
     // Voice Microphone Activation Toggle Button
     const btnMic = document.getElementById('btn-mic');
+
+    // Clicking the Dust Orb (mouse or hand-control pinch) toggles listening like the mic button.
+    const frejaOrb = document.getElementById('freja-orb');
+    if (frejaOrb && btnMic) {
+        frejaOrb.addEventListener('orb-click', () => btnMic.click());
+    }
     if (btnMic) {
         btnMic.addEventListener('click', () => {
             soundSynth.playClick();

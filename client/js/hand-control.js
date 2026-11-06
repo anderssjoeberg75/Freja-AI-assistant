@@ -45,7 +45,7 @@
     // Fingers closing nudge the palm before the pinch registers; the press uses the
     // cursor position from this many frames earlier.
     const PRESS_LOOKBACK_FRAMES = 4;
-    const CLICKABLE = 'button, a, label, input, select, textarea, [role="button"], .modal-close, .hud-btn-icon';
+    const CLICKABLE = 'button, a, label, input, select, textarea, [role="button"], .modal-close, .hud-btn-icon, dust-orb';
     const LOST_HAND_FRAMES = 6;
 
     const state = {
@@ -100,7 +100,17 @@
 
     // ---------- synthetic pointer events ----------
 
-    const targetAt = (x, y) => document.elementFromPoint(x, y) || document.body;
+    // Descend into open shadow roots so synthetic events reach the real element, e.g. the
+    // canvas inside <dust-orb>, whose pointer listeners an event on the host never reaches.
+    const targetAt = (x, y) => {
+        let el = document.elementFromPoint(x, y) || document.body;
+        while (el && el.shadowRoot) {
+            const inner = el.shadowRoot.elementFromPoint(x, y);
+            if (!inner || inner === el) break;
+            el = inner;
+        }
+        return el;
+    };
 
     const firePointer = (type, target, x, y) => {
         const pressed = type !== 'pointerup';
@@ -125,6 +135,8 @@
 
     const clickableAt = (x, y) => {
         const el = targetAt(x, y);
+        const host = el.getRootNode && el.getRootNode().host;
+        if (host && host.matches && host.matches(CLICKABLE)) return host;
         return el.closest ? el.closest(CLICKABLE) : null;
     };
 
@@ -151,10 +163,15 @@
         const press = state.press;
         state.press = null;
         if (!press) return;
-        const target = targetAt(state.x, state.y);
+        // Like real pointer capture: the release goes to the element that was grabbed, so
+        // widgets that track their own drag (e.g. the orb's rotation) always see it end.
+        const target = press.target.isConnected ? press.target : targetAt(state.x, state.y);
         firePointer('pointerup', target, state.x, state.y);
         const quick = performance.now() - press.t < CLICK_MAX_MS;
-        if (!press.moved && quick && press.target.isConnected) {
+        const inOrb = press.target.getRootNode && press.target.getRootNode().host
+            && press.target.getRootNode().host.localName === 'dust-orb';
+        if (inOrb && !press.moved && quick) flashClick();   // orb fires its own orb-click
+        if (!inOrb && !press.moved && quick && press.target.isConnected) {
             const clickable = (press.target.closest && press.target.closest(CLICKABLE)) || press.target;
             if (typeof clickable.focus === 'function' && clickable.matches('input, select, textarea')) clickable.focus();
             clickable.click();
@@ -231,7 +248,8 @@
         if (state.trail.length > PRESS_LOOKBACK_FRAMES + 2) state.trail.shift();
 
         if (state.press && state.press.moved) {
-            firePointer('pointermove', targetAt(state.x, state.y), state.x, state.y);
+            const t = state.press.target.isConnected ? state.press.target : targetAt(state.x, state.y);
+            firePointer('pointermove', t, state.x, state.y);
         }
         setHover(state.press ? null : clickableAt(state.x, state.y));
         renderCursor(true);
