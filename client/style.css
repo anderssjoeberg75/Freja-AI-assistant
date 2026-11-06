@@ -2434,24 +2434,38 @@ body.light-mode .knowledge-list div[style*="#ff3b30"],
     position: fixed;
     top: 0;
     left: 0;
-    width: 28px;
-    height: 28px;
-    margin: -14px 0 0 -14px;
+    width: 56px;
+    height: 56px;
+    margin: -28px 0 0 -28px;
     border-radius: 50%;
-    border: 2px solid var(--color-primary);
-    box-shadow: 0 0 14px rgba(0, 240, 255, 0.55), inset 0 0 8px rgba(0, 240, 255, 0.35);
+    border: 3px solid var(--color-primary);
+    box-shadow: 0 0 22px rgba(0, 240, 255, 0.7), inset 0 0 12px rgba(0, 240, 255, 0.4);
     pointer-events: none;
     z-index: 100000;
     opacity: 0;
     transition: opacity 0.2s ease, width 0.12s ease, height 0.12s ease, margin 0.12s ease, background 0.12s ease;
     will-change: transform;
 }
+.hand-cursor::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 8px;
+    height: 8px;
+    margin: -4px 0 0 -4px;
+    border-radius: 50%;
+    background: var(--color-primary);
+}
 .hand-cursor.visible {
     opacity: 1;
 }
+.hand-cursor.lifted {
+    opacity: 0.35;
+}
 .hand-cursor.pinched {
-    width: 18px;
-    height: 18px;
-    margin: -9px 0 0 -9px;
+    width: 34px;
+    height: 34px;
+    margin: -17px 0 0 -17px;
     background: rgba(0, 240, 255, 0.45);
 }

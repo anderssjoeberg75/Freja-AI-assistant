@@ -4,7 +4,11 @@
  * Tracks one hand in the Neural Optics webcam feed (#webcam-video) with MediaPipe
  * HandLandmarker and drives an on-screen cursor with it:
  *
- *   - Move the hand            -> the cursor follows (mirrored, like a selfie view).
+ *   - Move the hand            -> the cursor moves like on a trackpad: relative to the
+ *                                 hand's motion, with acceleration (slow = precise, fast =
+ *                                 crosses even an ultrawide screen). Mirrored like a selfie.
+ *                                 Taking the hand out of view and back "lifts" it, so the
+ *                                 cursor stays put - just like lifting a mouse.
  *   - Pinch thumb + index tip  -> "grab": a pointerdown at the cursor. Keep pinching and
  *                                 move to drag (panel/modal headers via window-drag.js).
  *   - Release the pinch        -> pointerup. A short pinch without movement is a click.
@@ -22,13 +26,16 @@
     const STORAGE_KEY = 'freja_hand_control';
 
     // Pinch ratio = thumb-index tip distance / palm size. Hysteresis avoids flicker.
-    const PINCH_ON = 0.28;
-    const PINCH_OFF = 0.42;
-    const PINCH_FRAMES = 2;           // consecutive frames needed to change pinch state
-    // Only the central part of the camera frame maps to the screen, so the corners are
-    // reachable without moving the hand out of view.
-    const FRAME_MARGIN = 0.15;
-    const SMOOTHING = 0.35;           // EMA factor for cursor position (higher = snappier)
+    const PINCH_ON = 0.22;
+    const PINCH_OFF = 0.38;
+    const PINCH_FRAMES = 3;           // consecutive frames needed to change pinch state
+    // Relative (trackpad-style) motion. Per-frame hand movement, in normalised camera
+    // units, is scaled by the viewport size times a speed-dependent gain.
+    const HAND_SMOOTHING = 0.5;       // EMA on the tracked palm position (higher = snappier)
+    const DEADZONE = 0.0012;          // ignore sub-jitter movement per frame
+    const GAIN_SLOW = 1.2;            // precision gain for slow movements
+    const GAIN_FAST = 4.5;            // gain for fast sweeps
+    const FAST_SPEED = 0.025;         // per-frame movement treated as "fast"
     const CLICK_MAX_MOVE_PX = 25;
     const CLICK_MAX_MS = 450;
     const LOST_HAND_FRAMES = 6;
@@ -43,6 +50,7 @@
         x: window.innerWidth / 2,
         y: window.innerHeight / 2,
         hasPos: false,
+        hand: null,                   // smoothed palm position {x, y}, null when lifted
         pinched: false,
         pinchVotes: 0,
         lostFrames: 0,
@@ -72,9 +80,10 @@
         return c;
     };
 
-    const renderCursor = (visible) => {
+    const renderCursor = (visible, lifted = false) => {
         const c = ensureCursor();
         c.classList.toggle('visible', visible);
+        c.classList.toggle('lifted', lifted);
         c.classList.toggle('pinched', state.pinched);
         c.style.transform = `translate(${state.x}px, ${state.y}px)`;
     };
@@ -122,21 +131,32 @@
     const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
     const handleLandmarks = (lm) => {
-        // Cursor anchor: midpoint between thumb tip (4) and index tip (8), which stays put
-        // while pinching, unlike the index tip alone.
-        const ax = (lm[4].x + lm[8].x) / 2;
-        const ay = (lm[4].y + lm[8].y) / 2;
-        const span = 1 - 2 * FRAME_MARGIN;
-        const nx = Math.min(1, Math.max(0, ((1 - ax) - FRAME_MARGIN) / span));  // mirrored
-        const ny = Math.min(1, Math.max(0, (ay - FRAME_MARGIN) / span));
-        const tx = nx * window.innerWidth;
-        const ty = ny * window.innerHeight;
+        // Anchor on the palm centre (wrist + finger knuckles): it barely moves when the
+        // fingers pinch, so grabbing doesn't make the cursor jump.
+        const ids = [0, 5, 9, 13, 17];
+        const px = 1 - ids.reduce((sum, i) => sum + lm[i].x, 0) / ids.length;  // mirrored
+        const py = ids.reduce((sum, i) => sum + lm[i].y, 0) / ids.length;
 
         if (!state.hasPos) {
-            state.x = tx; state.y = ty; state.hasPos = true;
+            state.x = window.innerWidth / 2;
+            state.y = window.innerHeight / 2;
+            state.hasPos = true;
+        }
+        if (!state.hand) {
+            state.hand = { x: px, y: py };            // hand (re)appeared: no jump
         } else {
-            state.x += (tx - state.x) * SMOOTHING;
-            state.y += (ty - state.y) * SMOOTHING;
+            const hx = state.hand.x + (px - state.hand.x) * HAND_SMOOTHING;
+            const hy = state.hand.y + (py - state.hand.y) * HAND_SMOOTHING;
+            const dx = hx - state.hand.x;
+            const dy = hy - state.hand.y;
+            state.hand = { x: hx, y: hy };
+            const speed = Math.hypot(dx, dy);
+            if (speed > DEADZONE) {
+                const t = Math.min(1, speed / FAST_SPEED);
+                const gain = GAIN_SLOW + (GAIN_FAST - GAIN_SLOW) * t * t;
+                state.x = Math.min(window.innerWidth - 1, Math.max(0, state.x + dx * window.innerWidth * gain));
+                state.y = Math.min(window.innerHeight - 1, Math.max(0, state.y + dy * window.innerHeight * gain));
+            }
         }
 
         const palm = dist(lm[0], lm[9]) || 1e-6;
@@ -169,8 +189,8 @@
             state.pinched = false;
             onPinchEnd();
         }
-        state.hasPos = false;
-        renderCursor(false);
+        state.hand = null;                            // "lifted": cursor keeps its place
+        renderCursor(state.hasPos, true);
     };
 
     const loop = () => {
@@ -257,7 +277,7 @@
         try { localStorage.setItem(STORAGE_KEY, 'false'); } catch (e) { /* ignore */ }
         cancelAnimationFrame(state.rafId);
         if (state.pinched) { state.pinched = false; onPinchEnd(); }
-        state.hasPos = false;
+        state.hand = null;
         document.body.classList.remove('hand-control-on');
         if (state.cursor) renderCursor(false);
         setStatus('Off');
