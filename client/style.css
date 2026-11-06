@@ -14,7 +14,7 @@
     --hue: 188;
     --color-bg: #03060f;
     --color-bg-gradient: radial-gradient(circle at 50% 35%, #080f22 0%, #040712 55%, #020306 100%);
-    --color-panel-bg: rgba(8, 14, 26, 0.75);
+    --color-panel-bg: rgba(8, 14, 26, 0.2);
     --color-panel-border: rgba(0, 240, 255, 0.18);
     --color-panel-border-hover: rgba(0, 240, 255, 0.45);
     --color-border: hsla(var(--hue), 100%, 50%, 0.2);
@@ -141,9 +141,9 @@ body {
     height: 64px;
     border: 1px solid var(--color-panel-border);
     padding: 0 20px;
-    background: rgba(8, 14, 26, 0.75);
-    backdrop-filter: blur(20px);
-    -webkit-backdrop-filter: blur(20px);
+    background: rgba(8, 14, 26, 0.2);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
     box-shadow: 0 8px 32px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.08);
     border-radius: 16px;
     margin-bottom: 16px;
@@ -349,7 +349,7 @@ body {
     right: 286px !important;
     width: 270px !important;
     z-index: 50 !important;
-    background: rgba(8, 14, 26, 0.95) !important;
+    background: rgba(8, 14, 26, 0.2) !important;
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.8), 0 0 16px rgba(0, 240, 255, 0.15) !important;
 }
 
@@ -359,7 +359,7 @@ body {
     right: 0 !important;
     width: 270px !important;
     z-index: 50 !important;
-    background: rgba(8, 14, 26, 0.95) !important;
+    background: rgba(8, 14, 26, 0.2) !important;
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.8), 0 0 16px rgba(0, 240, 255, 0.15) !important;
 }
 
@@ -421,8 +421,8 @@ body {
     background: var(--color-panel-bg);
     border: 1px solid var(--color-panel-border);
     border-radius: 20px;
-    backdrop-filter: blur(24px) saturate(150%);
-    -webkit-backdrop-filter: blur(24px) saturate(150%);
+    backdrop-filter: blur(8px) saturate(140%);
+    -webkit-backdrop-filter: blur(8px) saturate(140%);
     box-shadow: var(--shadow-card);
     display: flex;
     flex-direction: column;
@@ -511,7 +511,7 @@ body {
     border-bottom: none;
     border-radius: 20px;
     cursor: pointer;
-    background: linear-gradient(180deg, rgba(0, 240, 255, 0.08) 0%, rgba(8, 14, 26, 0.95) 100%);
+    background: linear-gradient(180deg, rgba(0, 240, 255, 0.08) 0%, rgba(8, 14, 26, 0.2) 100%);
 }
 
 .hud-panel.is-collapsed .panel-header:hover {
@@ -994,10 +994,10 @@ body {
     gap: 10px;
     z-index: 12;
     padding: 5px 6px 5px 16px;
-    background: rgba(10, 16, 28, 0.75);
+    background: rgba(10, 16, 28, 0.2);
     border: 1px solid rgba(0, 240, 255, 0.25);
     border-radius: 999px;
-    backdrop-filter: blur(18px);
+    backdrop-filter: blur(8px);
     box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.08);
     transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
 }
@@ -1266,11 +1266,11 @@ body {
 }
 
 .glass-morphic {
-    background: rgba(8, 14, 26, 0.88);
+    background: rgba(8, 14, 26, 0.2);
     border: 1px solid rgba(0, 240, 255, 0.25);
     border-radius: 20px;
-    backdrop-filter: blur(28px) saturate(160%);
-    -webkit-backdrop-filter: blur(28px) saturate(160%);
+    backdrop-filter: blur(8px) saturate(140%);
+    -webkit-backdrop-filter: blur(8px) saturate(140%);
     box-shadow: 0 25px 70px rgba(0, 0, 0, 0.85), 0 0 30px rgba(0, 240, 255, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.1);
 }
 
@@ -1861,7 +1861,7 @@ body.light-mode {
     --font-display: 'Outfit', sans-serif;
     
     --color-bg: #f3f6fa; 
-    --color-panel-bg: rgba(255, 255, 255, 0.72); /* Semi-transparent polished glass */
+    --color-panel-bg: rgba(255, 255, 255, 0.2); /* Semi-transparent polished glass */
     --color-border: rgba(226, 232, 240, 0.8); /* Modern light border */
     --color-border-glow: hsla(var(--hue), 80%, 40%, 0.12);
     
@@ -1897,7 +1897,7 @@ body.light-mode .ambient-glow {
 
 /* Headers and Logo */
 body.light-mode .hud-header {
-    background: rgba(255, 255, 255, 0.75);
+    background: rgba(255, 255, 255, 0.2);
     box-shadow: 0 4px 20px rgba(0, 0, 0, 0.03);
     border-bottom: 1px solid rgba(226, 232, 240, 0.8);
     backdrop-filter: blur(12px);
@@ -1976,7 +1976,7 @@ body.light-mode .hud-modal {
 }
 
 body.light-mode .glass-morphic {
-    background: rgba(255, 255, 255, 0.9);
+    background: rgba(255, 255, 255, 0.2);
     border: 1px solid rgba(255, 255, 255, 0.6);
     border-radius: 16px;
     box-shadow: 0 20px 40px rgba(15, 23, 42, 0.06), 0 0 1px rgba(0, 0, 0, 0.1);
