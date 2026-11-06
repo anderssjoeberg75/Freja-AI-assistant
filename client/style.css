@@ -2422,3 +2422,36 @@ body.light-mode .knowledge-list div[style*="#ff3b30"],
 .is-dragging .drag-handle {
     cursor: grabbing;
 }
+
+/* Hand gesture pointer (client/js/hand-control.js) */
+.hand-control-status-row {
+    margin-top: 6px;
+    font-size: 10px;
+    letter-spacing: 1px;
+    color: var(--color-text-muted);
+}
+.hand-cursor {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 28px;
+    height: 28px;
+    margin: -14px 0 0 -14px;
+    border-radius: 50%;
+    border: 2px solid var(--color-primary);
+    box-shadow: 0 0 14px rgba(0, 240, 255, 0.55), inset 0 0 8px rgba(0, 240, 255, 0.35);
+    pointer-events: none;
+    z-index: 100000;
+    opacity: 0;
+    transition: opacity 0.2s ease, width 0.12s ease, height 0.12s ease, margin 0.12s ease, background 0.12s ease;
+    will-change: transform;
+}
+.hand-cursor.visible {
+    opacity: 1;
+}
+.hand-cursor.pinched {
+    width: 18px;
+    height: 18px;
+    margin: -9px 0 0 -9px;
+    background: rgba(0, 240, 255, 0.45);
+}

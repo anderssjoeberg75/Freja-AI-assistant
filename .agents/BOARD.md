@@ -13,6 +13,14 @@ Status: `todo · in-progress · review · blocked · done` · Priority: `P1 · P
 
 ## Active
 
+### [T-112] Hand Gesture Pointer Control (Pinch to Grab Panels)
+- Owner: claude
+- Status: done
+- Priority: P2
+- Created-by: anders
+- Files: `client/js/hand-control.js` (new), `client/index.html`, `client/style.css`, `tests/test_unified_gui_backend.py`
+- Spec: Anders wants to move the Neural Chat Hub / Optics panels with hand movements, pinching thumb + index finger to grab. Added a "Hand control (pinch to grab)" switch in the Optics panel. When on, `hand-control.js` lazy-loads MediaPipe Tasks Vision `HandLandmarker` (`@mediapipe/tasks-vision@0.10.14` from jsDelivr + float16 model from Google storage; GPU delegate with CPU fallback), reads frames from the existing `#webcam-video` stream (camera.js still owns the camera), and drives an on-screen ring cursor (mirrored, central 70% of frame maps to full screen, EMA smoothing). Pinch (tip distance / palm size, hysteresis 0.28/0.42, 2-frame debounce) dispatches synthetic pointerdown/move/up, so the T-111 drag handler moves panels and modals; a short pinch without movement clicks. Losing the hand releases the grab. State persists in localStorage (`freja_hand_control`). Browser-verified: model loads, real detection runs at ~60 fps on the webcam, simulated pinch-drag moved the chat panel and pinch-click toggled the optics collapse button. Not yet verified with a real hand in front of the camera — Anders to try. Needs internet for the first model load (could be vendored into `client/vendor/` later for offline use).
+
 ### [T-111] Draggable HUD Windows (Panels & Modals)
 - Owner: claude
 - Status: done

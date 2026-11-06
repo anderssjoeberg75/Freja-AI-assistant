@@ -10,7 +10,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@300;400;500;600;700;800&family=Orbitron:wght@400;600;800;900&family=Share+Tech+Mono&display=swap" rel="stylesheet">
     <!-- FontAwesome for futuristic icons -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-    <link rel="stylesheet" href="style.css?v=46">
+    <link rel="stylesheet" href="style.css?v=47">
 </head>
 <body class="theme-cyan">
     <script>
@@ -149,6 +149,14 @@
                                 <span class="slider"></span>
                             </label>
                         </div>
+                        <div class="control-row-toggle" style="margin-top: 12px;">
+                            <span style="font-size: 11px; color: var(--color-text-muted);" title="Move the cursor with your hand; pinch thumb and index finger to grab, drag and click">Hand control (pinch to grab)</span>
+                            <label class="hud-switch">
+                                <input type="checkbox" id="chk-hand-control">
+                                <span class="slider"></span>
+                            </label>
+                        </div>
+                        <div class="hand-control-status-row">HAND: <span id="hand-control-status">Off</span></div>
                     </div>
 
                     <hr class="panel-divider">
@@ -801,5 +809,6 @@
     <script src="js/ui-tools.js?v=43"></script>
     <script src="js/ui-dashboards.js?v=43"></script>
     <script src="js/window-drag.js?v=2"></script>
+    <script src="js/hand-control.js?v=1"></script>
 </body>
 </html>
