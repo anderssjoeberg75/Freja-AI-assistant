@@ -37,13 +37,13 @@ _INTEGRATION_KEYS = (
 )
 
 _PREFERENCE_DESCRIPTIONS = {
-    "auto": "auto (Ollama first, Gemini as fallback)",
-    "auto_gemini": "auto_gemini (Gemini first, Ollama as fallback)",
+    "auto": "auto (Llama first, Gemini as fallback)",
+    "auto_gemini": "auto_gemini (Gemini first, Llama as fallback)",
     "ollama": "ollama (pinned to the self-hosted server, no fallback)",
     "gemini": "gemini (pinned to the Google API, no fallback)",
 }
 
-PROVIDER_LABELS = {"ollama": "Ollama (self-hosted)", "gemini": "Google Gemini"}
+PROVIDER_LABELS = {"ollama": "Llama (self-hosted llama.cpp)", "gemini": "Google Gemini"}
 
 # Cap on the "why is it offline" reason, per provider. Anything longer is noise the model
 # pays for on every turn (prompt evaluation is the dominant cost when Ollama runs on CPU).
@@ -108,7 +108,7 @@ def build_backend_context_block(provider_status: dict, client_status: dict = Non
         "[BACKEND CONFIGURATION - LIVE AND AUTHORITATIVE]",
         "- Identity: You are F.R.E.J.A., Anders' personal AI assistant, running on his own backend.",
         f"- AI provider setting (chosen by Anders in the backend control center): {describe_preference(preference)}.",
-        f"- Ollama (self-hosted): {provider_state(ollama)} - model '{ollama.get('model') or ollama_client.get_ollama_model()}' "
+        f"- Llama (self-hosted llama.cpp): {provider_state(ollama)} - model '{ollama.get('model') or ollama_client.get_ollama_model()}' "
         f"at {ollama.get('base_url') or ollama_client.get_ollama_base_url()}, context window {ollama_client.get_ollama_num_ctx()} tokens.",
         f"- Google Gemini API: {provider_state(gemini)} - model '{gemini.get('model') or 'unknown'}'.",
         f"- Provider that would serve a request right now: {PROVIDER_LABELS.get(active, 'none - no provider is reachable')}.",

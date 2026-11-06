@@ -13,6 +13,14 @@ Status: `todo · in-progress · review · blocked · done` · Priority: `P1 · P
 
 ## Active
 
+### [T-110] T-109 Follow-up: Verify Llama End-to-End and Remove Leftover Ollama/API-Key Text
+- Owner: claude
+- Status: done
+- Priority: P1
+- Created-by: anders
+- Files: `client/gemini.js`, `backend/services/system_context.py`, `tests/test_system_context.py`
+- Spec: Finished Antigravity's T-109. Verified live: llama.cpp on `192.168.107.15:11434` serves `gemma4:12b`; `/api/gemini/generate` on the local unified server (`:8888`) returns plain-text replies and Gemini-shaped `functionCall`s; the HUD chat answers via Llama with no login and no API-key warning. Removed the dead `generateMockOfflineResponse()` in `client/gemini.js` (still carried the "no Gemini API key configured" text Anders complained about). Renamed the provider labels in the backend system prompt from "Ollama (self-hosted)" to "Llama (self-hosted llama.cpp)" so Freja no longer tells the user she runs "via Ollama". 323 tests pass. Note: the running local server must be restarted (`start-freja.bat`) to pick up the prompt change. Telegram polling returns HTTP 401 locally — the bot token in this machine's keys.db is invalid (config, not code).
+
 ### [T-109] Local Unified Setup, Login Removal & llama.cpp (192.168.107.15) Integration
 - Owner: antigravity
 - Status: done

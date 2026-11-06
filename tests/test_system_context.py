@@ -44,7 +44,7 @@ def test_block_reports_each_provider_as_actually_probed():
     """The previous inline version read a key that does not exist on the status payload, so
     it reported both providers as offline no matter what the probe found."""
     block = system_context.build_backend_context_block(STATUS, CLIENT_STATUS)
-    assert "Ollama (self-hosted): ONLINE" in block
+    assert "Llama (self-hosted llama.cpp): ONLINE" in block
     assert "Google Gemini API: OFFLINE (No Gemini API key is configured.)" in block
 
 
@@ -94,7 +94,7 @@ def test_block_degrades_instead_of_raising_on_empty_input():
 
 
 @pytest.mark.parametrize("provider,model,expected", [
-    ("ollama", "qwen2.5:14b", "Ollama (self-hosted), model 'qwen2.5:14b'"),
+    ("ollama", "qwen2.5:14b", "Llama (self-hosted llama.cpp), model 'qwen2.5:14b'"),
     ("gemini", "gemini-2.5-flash", "Google Gemini, model 'gemini-2.5-flash'"),
 ])
 def test_runtime_line_names_the_engine_that_answered(provider, model, expected):
