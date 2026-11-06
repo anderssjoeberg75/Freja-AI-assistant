@@ -13,6 +13,15 @@ Status: `todo · in-progress · review · blocked · done` · Priority: `P1 · P
 
 ## Active
 
+### [T-110] Free Placement of Neural Optics Scanner & Neural Chat Hub Panels
+- Owner: claude-code
+- Status: done
+- Priority: P2
+- Created-by: anders
+- Files: `client/js/panel-layout.js` (new), `client/js/ui-events.js`, `client/style.css`, `client/index.html`
+- Spec: Anders wanted to place the Neural Optics Scanner and Neural Chat Hub panels freely, both collapsed and expanded. Implemented by: (1) new `client/js/panel-layout.js` (`window.FrejaPanelLayout`) — dragging a panel by its header lifts it out of the grid into a `position: fixed` floating panel (5px drag threshold so normal header clicks still collapse/expand, a drag never toggles), clamped so the header stays reachable, last-touched panel on top, resizable from the bottom-right corner while expanded, position/size persisted per panel in `localStorage` (`freja_panel_layout_<panel-id>`), kept on screen on expand and window resize; a thumbtack button (only shown while floating) docks the panel back. (2) `updateMainGridState()` in `client/js/ui-events.js` now ignores floating panels (`optics-floating` / `chat-floating` classes) so the orb gets the freed columns. (3) `client/style.css` grid columns refactored to CSS variables (`--w-optics`, `--w-chat`, `--w-collapsed`) plus floating/dragging styles. Verified in headless Chromium against a static serve of `client/`: drag expanded + collapsed panels, click-to-collapse still works, layout restores after reload, dock returns to grid. Python suite: 324 passed; the 3 Windows-specific failures (`test_remote_system_tools.py` x2, `test_sec_batch1.py`) fail identically on the base commit under Linux.
+
+
 ### [T-109] Local Unified Setup, Login Removal & llama.cpp (192.168.107.15) Integration
 - Owner: antigravity
 - Status: done

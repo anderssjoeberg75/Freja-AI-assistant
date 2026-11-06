@@ -283,8 +283,12 @@ body {
    ========================================================================== */
 
 .hud-main {
+    /* Column widths for the docked side panels (overridden below per breakpoint/state) */
+    --w-optics: 340px;
+    --w-chat: 420px;
+    --w-collapsed: 240px;
     display: grid;
-    grid-template-columns: 1fr 340px 420px;
+    grid-template-columns: 1fr var(--w-optics) var(--w-chat);
     gap: 20px;
     flex: 1;
     height: calc(100vh - 110px);
@@ -294,35 +298,41 @@ body {
 
 @media (min-width: 2400px) {
     .hud-main {
-        grid-template-columns: 1fr 380px 460px;
+        --w-optics: 380px;
+        --w-chat: 460px;
+        --w-collapsed: 260px;
         gap: 24px;
     }
 }
 
 @media (max-width: 1550px) {
     .hud-main {
-        grid-template-columns: 1fr 300px 360px;
+        --w-optics: 300px;
+        --w-chat: 360px;
         gap: 14px;
     }
 }
 
 /* Individual Panel Collapsed States in Grid */
 .hud-main.optics-collapsed {
-    grid-template-columns: 1fr 240px 420px;
-}
-@media (min-width: 2400px) {
-    .hud-main.optics-collapsed {
-        grid-template-columns: 1fr 260px 460px;
-    }
+    --w-optics: var(--w-collapsed);
 }
 
 .hud-main.chat-collapsed {
-    grid-template-columns: 1fr 340px 240px;
+    --w-chat: var(--w-collapsed);
 }
-@media (min-width: 2400px) {
-    .hud-main.chat-collapsed {
-        grid-template-columns: 1fr 380px 260px;
-    }
+
+/* Floating (freely placed) panels leave the grid; the orb takes the freed space */
+.hud-main.optics-floating {
+    grid-template-columns: 1fr var(--w-chat);
+}
+
+.hud-main.chat-floating {
+    grid-template-columns: 1fr var(--w-optics);
+}
+
+.hud-main.optics-floating.chat-floating {
+    grid-template-columns: 1fr;
 }
 
 /* BOTH PANELS COLLAPSED: PERFECTLY CENTER THE LIVING ORB ACROSS ENTIRE VIEWPORT */
@@ -525,6 +535,60 @@ body {
 .hud-panel.is-collapsed .second-header,
 .hud-panel.is-collapsed .terminal-container {
     display: none !important;
+}
+
+/* Free placement: panels dragged by their header float above the HUD */
+.hud-panel .panel-header {
+    cursor: grab;
+    touch-action: none;
+}
+
+.hud-panel.is-dragging .panel-header {
+    cursor: grabbing;
+}
+
+.hud-main .hud-panel.is-floating {
+    position: fixed !important;
+    right: auto !important;
+    bottom: auto !important;
+    margin: 0 !important;
+    min-width: 220px;
+    max-width: calc(100vw - 16px);
+    height: min(640px, calc(100vh - 140px));
+    max-height: calc(100vh - 16px);
+    z-index: 60;
+    background: rgba(8, 14, 26, 0.95);
+    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.8), 0 0 18px rgba(0, 240, 255, 0.18);
+    resize: both;
+}
+
+.hud-main .hud-panel.is-floating.is-collapsed {
+    resize: none;
+}
+
+.hud-main .hud-panel.is-dragging {
+    transition: none !important;
+    opacity: 0.92;
+    user-select: none;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.85), 0 0 26px rgba(0, 240, 255, 0.3) !important;
+}
+
+.btn-panel-dock {
+    display: none !important;
+}
+
+.hud-panel.is-floating .btn-panel-dock {
+    display: inline-flex !important;
+}
+
+.panel-header-btn.btn-panel-dock:hover {
+    color: var(--color-primary);
+    background: rgba(0, 240, 255, 0.12);
+    border-color: rgba(0, 240, 255, 0.25);
+}
+
+body.light-mode .hud-main .hud-panel.is-floating {
+    background: var(--color-panel-bg);
 }
 
 .icon-accent {
@@ -1785,8 +1849,12 @@ body {
    RESPONSIVE OVERRIDES
    ========================================================================== */
 @media (max-width: 1100px) {
-    .hud-main {
+    .hud-main,
+    .hud-main:not(.chat-floating) {
         grid-template-columns: 1fr 380px;
+    }
+    .hud-main.chat-floating {
+        grid-template-columns: 1fr;
     }
     .optics-panel {
         display: none;
@@ -1794,7 +1862,8 @@ body {
 }
 
 @media (max-width: 768px) {
-    .hud-main {
+    .hud-main,
+    .hud-main:not(.chat-floating) {
         grid-template-columns: 1fr;
     }
     .right-panel, .optics-panel {
