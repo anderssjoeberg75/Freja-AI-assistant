@@ -13,6 +13,14 @@ Status: `todo · in-progress · review · blocked · done` · Priority: `P1 · P
 
 ## Active
 
+### [T-115] OmniRoute Gateway Deployment on 192.168.107.15 + Antigravity / Codex / Compression Integration
+- Owner: antigravity
+- Status: done
+- Priority: P1
+- Created-by: anders
+- Files: `.agents/BOARD.md`
+- Spec: Analyzed `cheaper-inference/OmniRoute` (v3.8.53) and deployed it on `192.168.107.15:20128` via persistent `systemd` service (`omniroute.service`) with passwordless dashboard (`http://192.168.107.15:20128`), quota-aware routing (`OMNIROUTE_QUOTA_AWARE_ROUTING=1`), Antigravity account lease + signature caching (`ANTIGRAVITY_ACCOUNT_LEASE_ENABLED=true`, `antigravitySignatureCacheMode=enabled`), and stacked **RTK + Caveman** token compression pipeline enabled (`defaultMode=stacked`). Registered local `llama-cpp` (`llamacpp/gemma4:12b` on `127.0.0.1:11434/v1`), `ollama-local` (`ollama/gemma4:12b`), and zero-auth free fallbacks (`duckduckgo-web`, `cloudflare-playground`), plus routing combos (`auto`, `best-coding`, `unlimited-local`) with `auto` active. Wired local Windows machine (`~/.gemini/config/mcp_config.json`, `~/.codex/config.toml`, and user env vars `OMNIROUTE_BASE_URL` / `OMNIROUTE_API_KEY`) to OmniRoute (`http://192.168.107.15:20128/v1` and `/usr/local/bin/omniroute-mcp` stdio MCP bridge over SSH).
+
 ### [T-114] Faster Replies: Low-Latency TTS + Chunked Playback
 - Owner: claude
 - Status: done
