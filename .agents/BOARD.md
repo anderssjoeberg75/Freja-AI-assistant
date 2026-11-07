@@ -13,6 +13,14 @@ Status: `todo · in-progress · review · blocked · done` · Priority: `P1 · P
 
 ## Active
 
+### [T-114] Faster Replies: Low-Latency TTS + Chunked Playback
+- Owner: claude
+- Status: done
+- Priority: P2
+- Created-by: anders
+- Files: `client/speech.js`, `client/index.html`
+- Spec: Anders asked whether Freja can answer faster. Measured the whole path on the local unified server: llama.cpp gemma4:12b generates ~54 tok/s and a full HUD chat round trip (16 tool declarations, ~10 KB prompt, prompt cache warm) takes 0.7–1.5 s; a webcam frame adds nothing measurable. The bottleneck was speech: `eleven_multilingual_v2` took 877 ms for a short sentence and 1494 ms for a 300-char reply, and playback waited for the whole clip. Switched to `eleven_turbo_v2_5` (363 ms short; multilingual incl. Swedish) and split replies ≥180 chars into a first chunk (~120+ chars, sentence boundary) + rest, fetched in parallel and played back-to-back — 300-char reply now starts speaking after 487 ms (was ~1.5 s). A speech token cancels queued chunks when a new reply starts; a failing chunk falls back to native speech for the remainder. Possible next steps: shorter end-of-speech detection in the Web Speech recognizer (interim results + own silence timer), streaming LLM replies.
+
 ### [T-113] Hand Control Calibration Wizard
 - Owner: claude
 - Status: done

@@ -234,7 +234,8 @@ class FrejaSpeechEngine {
             return Promise.resolve();
         }
 
-        // Cancel any active ElevenLabs stream before speaking a new message
+        // Cancel any active ElevenLabs stream (and its queued chunks) before speaking anew
+        this.speechToken = (this.speechToken || 0) + 1;
         if (this.activeElevenNode) {
             try {
                 this.activeElevenNode.stop();
@@ -268,9 +269,31 @@ class FrejaSpeechEngine {
 
 
     /**
-     * Fetches and feeds raw multi-lingual neural voice buffers from ElevenLabs.
+     * Splits text for faster time-to-first-audio: the first sentence(s) up to roughly
+     * FIRST_CHUNK_CHARS become their own clip, the rest a second clip. Short texts stay whole.
+     */
+    splitForSpeech(text) {
+        const FIRST_CHUNK_CHARS = 120;
+        const MIN_SPLIT_CHARS = 180;
+        if (text.length < MIN_SPLIT_CHARS) return [text];
+        const sentences = text.match(/[^.!?…]+[.!?…]+["')\]]*\s*|[^.!?…]+$/g) || [text];
+        let first = '';
+        let i = 0;
+        while (i < sentences.length && (first.length < FIRST_CHUNK_CHARS || !first)) {
+            first += sentences[i];
+            i++;
+        }
+        const rest = sentences.slice(i).join('').trim();
+        return rest ? [first.trim(), rest] : [text];
+    }
+
+    /**
+     * Speaks via ElevenLabs. Uses the low-latency eleven_turbo_v2_5 model (multilingual,
+     * incl. Swedish; ~2.4x faster than eleven_multilingual_v2 in measurements) and fetches
+     * all chunks of a long reply in parallel, starting playback as soon as the first is ready.
      */
     speakElevenLabs(text, wasListening) {
+        const ELEVEN_MODEL = "eleven_turbo_v2_5";
         return new Promise((resolve) => {
             console.log("[ELEVENLABS] Requesting neural speech synthesis...");
             document.getElementById('vocal-status').textContent = "SPEAKING";
@@ -279,74 +302,81 @@ class FrejaSpeechEngine {
                 window.visualizer.state = 'SPEAKING';
             }
 
+            // A newer speak() call bumps the token; stale chains then stop quietly.
+            const token = (this.speechToken = (this.speechToken || 0) + 1);
             const voiceId = this.elevenVoice === 'custom' ? this.elevenCustomVoice : this.elevenVoice;
             const endpoint = `/api/elevenlabs/tts/${voiceId}`;
 
-            fetch(endpoint, {
+            const fetchClip = (chunk) => fetch(endpoint, {
                 method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json'
-                },
+                headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
-                    text: text,
-                    model_id: "eleven_multilingual_v2",
-                    voice_settings: {
-                        stability: 0.55,
-                        similarity_boost: 0.75
-                    }
+                    text: chunk,
+                    model_id: ELEVEN_MODEL,
+                    voice_settings: { stability: 0.55, similarity_boost: 0.75 }
                 })
-            })
-            .then(async (response) => {
+            }).then(async (response) => {
                 if (!response.ok) {
                     const errText = await response.text();
                     throw new Error(`HTTP ${response.status}: ${errText}`);
                 }
                 return response.arrayBuffer();
-            })
-            .then(async (arrayBuffer) => {
+            });
+
+            const chunks = this.splitForSpeech(text);
+            const clips = chunks.map(fetchClip);   // all requests start now, in parallel
+            clips.forEach(c => c.catch(() => {}));  // errors are handled where each is awaited
+
+            const finishSpeaking = () => {
+                console.log("[ELEVENLABS] Audio playing finished");
+                document.getElementById('vocal-status').textContent = wasListening ? "LISTENING" : "STANDBY";
+                if (!wasListening) {
+                    document.getElementById('vocal-status').classList.remove('active');
+                }
+                if (window.visualizer) {
+                    window.visualizer.state = wasListening ? 'LISTENING' : 'SLEEPING';
+                }
+                if (wasListening) {
+                    setTimeout(() => this.startListening(), 200);
+                }
+                resolve();
+            };
+
+            const playClip = async (index) => {
+                if (token !== this.speechToken) { resolve(); return; }
+                if (index >= clips.length) { finishSpeaking(); return; }
+                let arrayBuffer;
+                try {
+                    arrayBuffer = await clips[index];
+                } catch (e) {
+                    console.error("[ELEVENLABS] Synthesis failed:", e);
+                    if (window.uiController) {
+                        window.uiController.writeLog(`ELEVENLABS ERROR: ${e.message.substring(0, 45)}...`, 'err');
+                    }
+                    // Fall back to the native voice for whatever has not been spoken yet.
+                    console.log("[ELEVENLABS] Falling back to native browser speech synthesis");
+                    this.speakNative(chunks.slice(index).join(' '), wasListening).then(resolve);
+                    return;
+                }
+                if (token !== this.speechToken) { resolve(); return; }
+
                 if (!soundSynth.initialized) {
                     soundSynth.init();
                 }
                 soundSynth.resume();
 
-                // Decode buffered array directly to soundSynth channel node
                 const audioBuffer = await soundSynth.ctx.decodeAudioData(arrayBuffer);
                 const source = soundSynth.ctx.createBufferSource();
                 source.buffer = audioBuffer;
-
-                // Connect to visualizer AND main outputs!
+                // Connect to visualizer AND main outputs
                 source.connect(soundSynth.analyser);
                 source.connect(soundSynth.ctx.destination);
-
-                const finishSpeaking = () => {
-                    console.log("[ELEVENLABS] Audio playing finished");
-                    document.getElementById('vocal-status').textContent = wasListening ? "LISTENING" : "STANDBY";
-                    if (!wasListening) {
-                        document.getElementById('vocal-status').classList.remove('active');
-                    }
-                    if (window.visualizer) {
-                        window.visualizer.state = wasListening ? 'LISTENING' : 'SLEEPING';
-                    }
-                    if (wasListening) {
-                        setTimeout(() => this.startListening(), 200);
-                    }
-                    resolve();
-                };
-
-                source.onended = finishSpeaking;
+                source.onended = () => playClip(index + 1);
                 source.start(0);
                 this.activeElevenNode = source;
-            })
-            .catch((e) => {
-                console.error("[ELEVENLABS] Synthesis failed:", e);
-                if (window.uiController) {
-                    window.uiController.writeLog(`ELEVENLABS ERROR: ${e.message.substring(0, 45)}...`, 'err');
-                }
-                
-                // Fall back to native voice synthesis if API error occurred
-                console.log("[ELEVENLABS] Falling back to native browser speech synthesis");
-                this.speakNative(text, wasListening).then(resolve);
-            });
+            };
+
+            playClip(0);
         });
     }
 
