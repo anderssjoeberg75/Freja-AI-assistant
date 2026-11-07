@@ -4,6 +4,7 @@
 window.FrejaCamera = {
     cameraStream: null,
     savedCameraId: null,
+    isScreenShare: false,
     _lastDeviceSignature: null,
     _switchingPromise: null,
 
@@ -58,13 +59,18 @@ window.FrejaCamera = {
             this._lastDeviceSignature = signature;
             
             selectCam.innerHTML = '<option value="off">Scanner off</option>';
+
+            // Add A.D.A. V2 style Live Screen / Window Share option
+            const screenOpt = document.createElement('option');
+            screenOpt.value = "screen:display";
+            screenOpt.textContent = "🖥️ Share Screen / Window (Live)";
+            if (activeValue === "screen:display") {
+                screenOpt.selected = true;
+            }
+            selectCam.appendChild(screenOpt);
             
             if (videoDevices.length === 0) {
                 console.warn("[CAMERA] No camera devices found.");
-                const option = document.createElement('option');
-                option.value = "off";
-                option.textContent = "No camera found";
-                selectCam.appendChild(option);
                 return;
             }
             
@@ -105,10 +111,58 @@ window.FrejaCamera = {
         if (!deviceId || deviceId === 'off') {
             localStorage.setItem("freja_camera_device_id", "off");
             this.savedCameraId = 'off';
+            this.isScreenShare = false;
             if (selectCam) selectCam.value = 'off';
             return;
         }
 
+        // Screen / Window Share mode (A.D.A. V2 style screen vision)
+        if (deviceId === 'screen:display') {
+            if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
+                if (window.uiController) {
+                    window.uiController.writeLog("SCREEN SHARE NOT SUPPORTED IN THIS BROWSER", "err");
+                }
+                if (selectCam) selectCam.value = 'off';
+                return;
+            }
+            try {
+                const stream = await navigator.mediaDevices.getDisplayMedia({
+                    video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 10 } },
+                    audio: false
+                });
+                this.cameraStream = stream;
+                this.isScreenShare = true;
+                this.savedCameraId = 'off'; // Don't auto-prompt getDisplayMedia on page reload
+                if (selectCam) selectCam.value = 'screen:display';
+
+                const track = stream.getVideoTracks()[0];
+                if (track) {
+                    track.addEventListener('ended', () => {
+                        this.stopCameraStream();
+                        if (selectCam) selectCam.value = 'off';
+                    });
+                }
+
+                if (video) {
+                    video.srcObject = stream;
+                    video.classList.add('active');
+                    try { await video.play(); } catch (e) {}
+                }
+                if (status) status.textContent = "SCANNING: LIVE SCREEN SHARE";
+                if (capCamera) capCamera.classList.add('active');
+                if (window.uiController) {
+                    window.uiController.writeLog(`SCREEN SHARE LINK ACTIVE (${track?.label || 'Display'})`, "sys");
+                }
+                if (window.soundSynth) window.soundSynth.playNotify();
+            } catch (err) {
+                console.warn("[CAMERA] Screen share cancelled or failed:", err);
+                if (selectCam) selectCam.value = 'off';
+                this.stopCameraStream();
+            }
+            return;
+        }
+
+        this.isScreenShare = false;
         localStorage.setItem("freja_camera_device_id", deviceId);
         this.savedCameraId = deviceId;
         if (selectCam && selectCam.value !== deviceId) {
@@ -209,6 +263,7 @@ window.FrejaCamera = {
             this.cameraStream.getTracks().forEach(track => track.stop());
             this.cameraStream = null;
         }
+        this.isScreenShare = false;
         
         if (video) {
             video.srcObject = null;

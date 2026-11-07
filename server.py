@@ -43,6 +43,9 @@ from backend.routes.tools import router as tools_router
 from backend.routes.learning import router as learning_router
 from backend.routes.llm import router as llm_router
 from backend.routes.auth import router as auth_router
+from backend.routes.projects import router as projects_router
+from backend.routes.web_agent import router as web_agent_router
+from backend.routes.optics import router as optics_router
 
 # Initialize the database schemas
 init_db()
@@ -131,6 +134,9 @@ app.include_router(tools_router)
 app.include_router(learning_router)
 app.include_router(llm_router)
 app.include_router(auth_router)
+app.include_router(projects_router)
+app.include_router(web_agent_router)
+app.include_router(optics_router)
 
 # Paths
 CLIENT_DIR = os.path.join(PROJECT_ROOT, "client")

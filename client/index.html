@@ -49,6 +49,13 @@
             </div>
 
             <div class="header-right">
+                <button id="btn-projects" class="hud-btn-icon" title="Project Workspaces" aria-label="Project Workspaces" style="width: auto; padding: 0 10px; gap: 6px; font-family: var(--font-mono); font-size: 10px;">
+                    <i class="fa-solid fa-folder-tree"></i>
+                    <span id="active-project-badge">default</span>
+                </button>
+                <button id="btn-web-agent" class="hud-btn-icon" title="Visual Web Browser Agent" aria-label="Visual Web Browser Agent">
+                    <i class="fa-solid fa-globe"></i>
+                </button>
                 <button id="btn-memory" class="hud-btn-icon" title="Neural Memory Vault" aria-label="Neural Memory Vault">
                     <i class="fa-solid fa-brain"></i>
                 </button>
@@ -184,6 +191,23 @@
                                 Reset
                             </button>
                         </div>
+
+                        <div class="control-row-toggle" style="margin-top: 12px;">
+                            <span style="font-size: 11px; color: var(--color-text-muted);" title="Lock HUD when you leave and unlock automatically via MediaPipe 3D Face Landmarker">Biometric Face Lock</span>
+                            <label class="hud-switch">
+                                <input type="checkbox" id="chk-face-lock">
+                                <span class="slider"></span>
+                            </label>
+                        </div>
+                        <div class="hand-control-status-row">FACE ID: <span id="face-auth-status">Not enrolled</span></div>
+                        <div class="hand-calib-buttons">
+                            <button type="button" id="btn-face-enroll" class="hand-calib-btn" title="Enroll your face from the active camera stream">
+                                <i class="fa-solid fa-user-check"></i> Enroll Face
+                            </button>
+                            <button type="button" id="btn-face-lock-now" class="hand-calib-btn" title="Lock HUD immediately and require Face ID unlock">
+                                <i class="fa-solid fa-lock"></i> Lock
+                            </button>
+                        </div>
                     </div>
 
                     <hr class="panel-divider">
@@ -202,6 +226,13 @@
                             <span>Auto-Speak Responses</span>
                             <label class="hud-switch">
                                 <input type="checkbox" id="chk-autospeak" checked>
+                                <span class="slider"></span>
+                            </label>
+                        </div>
+                        <div class="control-row-toggle">
+                            <span title="Interrupt Freja immediately by speaking while she is talking (or press Esc)">Voice Barge-In (Interrupt)</span>
+                            <label class="hud-switch">
+                                <input type="checkbox" id="chk-barge-in" checked>
                                 <span class="slider"></span>
                             </label>
                         </div>
@@ -818,24 +849,118 @@
     </div>
 
 
+    <!-- VISUAL PLAYWRIGHT WEB AGENT MODAL (A.D.A. V2 COMPUTER USE) -->
+    <div class="hud-modal" id="modal-web-agent">
+        <div class="modal-content glass-morphic" style="max-width: 900px; max-height: 90vh; display: flex; flex-direction: column;">
+            <div class="modal-header">
+                <h2><i class="fa-solid fa-globe"></i> VISUAL WEB AGENT // PLAYWRIGHT COMPUTER USE</h2>
+                <button class="modal-close" id="btn-close-web-agent">&times;</button>
+            </div>
+            <div class="modal-body" style="display: flex; flex-direction: column; gap: 10px; overflow-y: auto;">
+                <!-- Navigation & Controls Bar -->
+                <div style="display: flex; gap: 6px; align-items: center;">
+                    <button type="button" id="btn-web-agent-back" class="hud-btn btn-secondary" style="padding: 0 10px; height: 32px;" title="Back"><i class="fa-solid fa-arrow-left"></i></button>
+                    <button type="button" id="btn-web-agent-forward" class="hud-btn btn-secondary" style="padding: 0 10px; height: 32px;" title="Forward"><i class="fa-solid fa-arrow-right"></i></button>
+                    <button type="button" id="btn-web-agent-reload" class="hud-btn btn-secondary" style="padding: 0 10px; height: 32px;" title="Reload"><i class="fa-solid fa-rotate-right"></i></button>
+                    <input type="text" id="web-agent-url" placeholder="Enter URL or search query (e.g. https://news.ycombinator.com)..." class="hud-input" style="flex: 1; height: 32px; font-size: 12px;">
+                    <button type="button" id="btn-web-agent-go" class="hud-btn btn-primary" style="padding: 0 14px; height: 32px; font-size: 11px;">GO</button>
+                    <button type="button" id="btn-web-agent-scroll-up" class="hud-btn btn-secondary" style="padding: 0 10px; height: 32px;" title="Scroll Up"><i class="fa-solid fa-chevron-up"></i></button>
+                    <button type="button" id="btn-web-agent-scroll-down" class="hud-btn btn-secondary" style="padding: 0 10px; height: 32px;" title="Scroll Down"><i class="fa-solid fa-chevron-down"></i></button>
+                </div>
+
+                <!-- Autonomous AI Task Bar & Type-into-Focused Element Bar -->
+                <div style="display: grid; grid-template-columns: 1.5fr 1fr; gap: 8px;">
+                    <div style="display: flex; gap: 6px;">
+                        <input type="text" id="web-agent-task-input" placeholder="Autonomous AI Web Task (e.g. 'Search for RTX 5090 specs and summarize')..." class="hud-input" style="flex: 1; height: 32px; font-size: 12px;">
+                        <button type="button" id="btn-web-agent-task" class="hud-btn btn-primary" style="padding: 0 12px; height: 32px; font-size: 11px; white-space: nowrap;"><i class="fa-solid fa-robot"></i> RUN AI TASK</button>
+                    </div>
+                    <div style="display: flex; gap: 6px;">
+                        <input type="text" id="web-agent-type-input" placeholder="Type text into active field + Enter..." class="hud-input" style="flex: 1; height: 32px; font-size: 12px;">
+                        <button type="button" id="btn-web-agent-type" class="hud-btn btn-secondary" style="padding: 0 12px; height: 32px; font-size: 11px;">TYPE</button>
+                    </div>
+                </div>
+
+                <div id="web-agent-status" style="font-family: var(--font-mono); font-size: 11px; color: var(--color-primary);">IDLE — Enter a URL or run an autonomous AI task</div>
+
+                <!-- Live Clickable Browser Viewport -->
+                <div style="position: relative; background: #020409; border: 1px solid var(--color-border); border-radius: 8px; overflow: hidden; aspect-ratio: 16 / 10; max-height: 440px; display: flex; align-items: center; justify-content: center;">
+                    <div id="web-agent-empty" style="color: var(--color-text-muted); font-family: var(--font-mono); font-size: 12px; text-align: center; padding: 24px;">
+                        <i class="fa-solid fa-compass" style="font-size: 28px; color: var(--color-primary); display: block; margin-bottom: 8px;"></i>
+                        Click GO or RUN AI TASK to launch the live Playwright Chromium viewport.<br>
+                        <span style="font-size: 10px;">Tip: Click anywhere on the live screenshot to click at that exact (x, y) coordinate!</span>
+                    </div>
+                    <img id="web-agent-viewport-img" alt="Browser Viewport" style="display: none; width: 100%; height: 100%; object-fit: contain; cursor: crosshair;">
+                </div>
+
+                <div id="web-agent-summary" style="display: none; background: rgba(0, 240, 255, 0.07); border: 1px solid var(--color-primary); border-radius: 6px; padding: 10px; font-size: 12px; white-space: pre-wrap;"></div>
+
+                <!-- Action Telemetry Log -->
+                <div id="web-agent-log" style="background: rgba(0,0,0,0.45); border: 1px solid var(--color-border); border-radius: 6px; padding: 8px; height: 90px; overflow-y: auto; font-family: var(--font-mono); font-size: 10px; display: flex; flex-direction: column; gap: 3px;">
+                    <div style="color: var(--color-text-muted);">Web Agent ready.</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- PROJECT WORKSPACES MODAL (A.D.A. V2 PROJECT MANAGER) -->
+    <div class="hud-modal" id="modal-projects">
+        <div class="modal-content glass-morphic" style="max-width: 680px; max-height: 86vh; display: flex; flex-direction: column;">
+            <div class="modal-header">
+                <h2><i class="fa-solid fa-folder-tree"></i> PROJECT WORKSPACES // ACTIVE: <span id="project-active-name">default</span></h2>
+                <button class="modal-close" id="btn-close-projects">&times;</button>
+            </div>
+            <div class="modal-body" style="display: flex; flex-direction: column; gap: 14px; overflow-y: auto;">
+                <!-- Create New Project -->
+                <div style="display: grid; grid-template-columns: 1fr 1.4fr auto; gap: 8px; background: rgba(0,0,0,0.25); border: 1px solid var(--color-border); border-radius: 6px; padding: 10px;">
+                    <input type="text" id="input-project-name" placeholder="New project name (e.g. Drone-Chassis)..." class="hud-input" style="height: 32px; font-size: 12px;">
+                    <input type="text" id="input-project-desc" placeholder="Description (optional)..." class="hud-input" style="height: 32px; font-size: 12px;">
+                    <button type="button" id="btn-create-project" class="hud-btn btn-primary" style="padding: 0 14px; height: 32px; font-size: 11px;"><i class="fa-solid fa-plus"></i> CREATE</button>
+                </div>
+
+                <!-- Projects List -->
+                <div>
+                    <h3 style="font-family: var(--font-display); font-size: 11px; color: var(--color-primary); margin-bottom: 6px; letter-spacing: 1px;">AVAILABLE WORKSPACES</h3>
+                    <div id="projects-list" style="max-height: 180px; overflow-y: auto;"></div>
+                </div>
+
+                <!-- Active Project Files & Quick Note Saver -->
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+                    <div>
+                        <h3 style="font-family: var(--font-display); font-size: 11px; color: var(--color-primary); margin-bottom: 6px; letter-spacing: 1px;">WORKSPACE FILES &amp; ARTIFACTS</h3>
+                        <div id="project-files-list" style="background: rgba(0,0,0,0.3); border: 1px solid var(--color-border); border-radius: 6px; padding: 8px; height: 150px; overflow-y: auto;"></div>
+                    </div>
+                    <div style="display: flex; flex-direction: column; gap: 6px;">
+                        <h3 style="font-family: var(--font-display); font-size: 11px; color: var(--color-primary); margin-bottom: 2px; letter-spacing: 1px;">ADD WORKSPACE NOTE</h3>
+                        <input type="text" id="input-project-note-name" placeholder="Filename (e.g. specs.md)" class="hud-input" style="height: 28px; font-size: 11px;">
+                        <textarea id="input-project-note-content" rows="4" placeholder="Write project notes or specs..." class="hud-textarea" style="flex: 1; font-size: 11px;"></textarea>
+                        <button type="button" id="btn-save-project-note" class="hud-btn btn-primary" style="height: 30px; font-size: 11px;"><i class="fa-solid fa-floppy-disk"></i> SAVE TO WORKSPACE</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+
     <script src="vendor/three.min.js"></script>
     <script src="vendor/dust-orb.js?v=45"></script>
-    <script src="sound.js?v=43"></script>
+    <script src="sound.js?v=44"></script>
     <script src="visualizer.js?v=43"></script>
-    <script src="speech.js?v=47"></script>
+    <script src="speech.js?v=48"></script>
     <script src="memory.js?v=43"></script>
-    <script src="gemini.js?v=50"></script>
+    <script src="gemini.js?v=51"></script>
     <script src="theme.js?v=43"></script>
     <script src="markdown.js?v=43"></script>
     <script src="diagnostics.js?v=43"></script>
-    <script src="camera.js?v=44"></script>
+    <script src="camera.js?v=45"></script>
     <script src="js/event-bus.js?v=43"></script>
-    <script src="app.js?v=48"></script>
+    <script src="app.js?v=49"></script>
     <script src="js/ui-init.js?v=48"></script>
     <script src="js/ui-events.js?v=50"></script>
     <script src="js/ui-tools.js?v=43"></script>
     <script src="js/ui-dashboards.js?v=43"></script>
     <script src="js/window-drag.js?v=3"></script>
-    <script src="js/hand-control.js?v=6"></script>
+    <script src="js/hand-control.js?v=7"></script>
+    <script src="js/face-auth.js?v=1"></script>
+    <script src="js/ada-panels.js?v=1"></script>
 </body>
 </html>

@@ -12,6 +12,8 @@ class FrejaSpeechEngine {
         this.synth = window.speechSynthesis;
         this.lang = 'sv-SE'; // Standard language (Swedish)
         this.isListening = false;
+        this.isSpeaking = false;
+        this.bargeInEnabled = localStorage.getItem("freja_barge_in") !== "false";
         this.continuous = true;
         this.voiceIndex = null;
         this.rate = 1.0;
@@ -73,7 +75,7 @@ class FrejaSpeechEngine {
 
         this.recognition = new SpeechRecognitionClass();
         this.recognition.continuous = true;
-        this.recognition.interimResults = false;
+        this.recognition.interimResults = true;
         this.recognition.lang = this.lang;
 
         this.recognition.onstart = () => {
@@ -83,13 +85,40 @@ class FrejaSpeechEngine {
         };
 
         this.recognition.onresult = (event) => {
-            const lastIdx = event.results.length - 1;
-            const transcript = event.results[lastIdx][0].transcript.trim();
-            const confidence = event.results[lastIdx][0].confidence;
-            
-            console.log(`[SPEECH] Heard: "${transcript}" (Confidence: ${confidence.toFixed(2)})`);
-            if (this.transcriptCallback && transcript) {
-                this.transcriptCallback(transcript);
+            for (let i = event.resultIndex; i < event.results.length; i++) {
+                const res = event.results[i];
+                const transcript = (res[0]?.transcript || "").trim();
+                const confidence = res[0]?.confidence || 0;
+                if (!transcript) continue;
+
+                // Barge-in (A.D.A. V2 style full-duplex interrupt):
+                // If Freja is currently speaking and the user speaks an interrupt command or >=2 words,
+                // immediately cut off speech output so Freja listens to the user.
+                if (this.isSpeaking && this.bargeInEnabled) {
+                    const lower = transcript.toLowerCase();
+                    const words = lower.split(/\s+/).filter(Boolean);
+                    const isInterruptKeyword = /\b(stopp|vänta|tyst|avbryt|sluta|freja|hörru|hallå|stop|wait|hold on)\b/i.test(lower);
+                    if (isInterruptKeyword || words.length >= 2 || res.isFinal) {
+                        console.log(`[SPEECH] Barge-in detected ("${transcript}") — interrupting speech output.`);
+                        this.stopSpeaking("voice-barge-in");
+                        if (window.uiController) {
+                            window.uiController.writeLog(`BARGE-IN INTERRUPT: "${transcript}"`, "warn");
+                        }
+                    }
+                }
+
+                if (res.isFinal) {
+                    console.log(`[SPEECH] Heard: "${transcript}" (Confidence: ${confidence.toFixed(2)})`);
+                    // If the user only said a single stop keyword to silence Freja, don't send it as a new LLM query
+                    const onlyStopWord = /^(stopp|tyst|sluta|avbryt|stop|quiet)[.!?\s]*$/i.test(transcript);
+                    if (onlyStopWord) {
+                        this.stopSpeaking("stop-command");
+                        continue;
+                    }
+                    if (this.transcriptCallback) {
+                        this.transcriptCallback(transcript);
+                    }
+                }
             }
         };
 
@@ -227,6 +256,35 @@ class FrejaSpeechEngine {
     }
 
     /**
+     * Immediately interrupts any ongoing ElevenLabs or native speech playback (Barge-In).
+     */
+    stopSpeaking(reason = "manual") {
+        this.speechToken = (this.speechToken || 0) + 1;
+        this.isSpeaking = false;
+        if (this.activeElevenNode) {
+            try {
+                this.activeElevenNode.onended = null;
+                this.activeElevenNode.stop();
+            } catch (e) {}
+            this.activeElevenNode = null;
+        }
+        if (this.synth) {
+            try {
+                this.synth.cancel();
+            } catch (e) {}
+        }
+        const vocalStatus = document.getElementById('vocal-status');
+        if (vocalStatus) {
+            vocalStatus.textContent = this.isListening ? "LISTENING" : "STANDBY";
+            if (!this.isListening) vocalStatus.classList.remove('active');
+        }
+        if (window.visualizer) {
+            window.visualizer.state = this.isListening ? 'LISTENING' : 'SLEEPING';
+        }
+        console.log(`[SPEECH] Speech output stopped (${reason})`);
+    }
+
+    /**
      * Master speak trigger. Chooses ElevenLabs if credentialed, or falls back to SpeechSynthesis natively.
      */
     speak(text) {
@@ -235,23 +293,12 @@ class FrejaSpeechEngine {
         }
 
         // Cancel any active ElevenLabs stream (and its queued chunks) before speaking anew
-        this.speechToken = (this.speechToken || 0) + 1;
-        if (this.activeElevenNode) {
-            try {
-                this.activeElevenNode.stop();
-            } catch (e) {}
-            this.activeElevenNode = null;
-        }
+        this.stopSpeaking("new-utterance");
 
-        // Suspend speech recognition so F.R.E.J.A. does not hear its own voice feedback
         const wasListening = this.isListening;
-        if (wasListening) {
+        // Only suspend recognition while speaking if Barge-In is disabled
+        if (wasListening && !this.bargeInEnabled && this.recognition) {
             this.recognition.abort();
-        }
-
-        // Stop any currently running native voice
-        if (this.synth) {
-            this.synth.cancel();
         }
 
         const cleanText = this.cleanTextForSpeech(text);
@@ -259,6 +306,7 @@ class FrejaSpeechEngine {
             return Promise.resolve();
         }
 
+        this.isSpeaking = true;
         const elevenEnabled = Boolean(this.elevenApiKey) && this.elevenVoice !== 'off';
         if (elevenEnabled) {
             return this.speakElevenLabs(cleanText, wasListening);
@@ -328,6 +376,7 @@ class FrejaSpeechEngine {
             clips.forEach(c => c.catch(() => {}));  // errors are handled where each is awaited
 
             const finishSpeaking = () => {
+                this.isSpeaking = false;
                 console.log("[ELEVENLABS] Audio playing finished");
                 document.getElementById('vocal-status').textContent = wasListening ? "LISTENING" : "STANDBY";
                 if (!wasListening) {
@@ -336,7 +385,7 @@ class FrejaSpeechEngine {
                 if (window.visualizer) {
                     window.visualizer.state = wasListening ? 'LISTENING' : 'SLEEPING';
                 }
-                if (wasListening) {
+                if (wasListening && !this.isListening) {
                     setTimeout(() => this.startListening(), 200);
                 }
                 resolve();
@@ -429,6 +478,7 @@ class FrejaSpeechEngine {
             };
 
             const finishSpeaking = () => {
+                this.isSpeaking = false;
                 console.log("[SPEECH] Native speaking finished");
                 document.getElementById('vocal-status').textContent = wasListening ? "LISTENING" : "STANDBY";
                 if (!wasListening) {
@@ -439,7 +489,7 @@ class FrejaSpeechEngine {
                     window.visualizer.state = wasListening ? 'LISTENING' : 'SLEEPING';
                 }
 
-                if (wasListening) {
+                if (wasListening && !this.isListening) {
                     setTimeout(() => {
                         this.startListening();
                     }, 200);

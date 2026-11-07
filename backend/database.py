@@ -238,9 +238,15 @@ def init_db():
                 db.commit()
                 print("[FREJA] Rotated a weak default token to a new random access token.")
 
-    # Default Antigravity + OmniRoute coding assistance to enabled if unset.
-    if get_api_key("freja_tool_antigravity_coding_help_allowed") is None:
-        set_api_key("freja_tool_antigravity_coding_help_allowed", "true")
+    # Default Antigravity + OmniRoute coding assistance and A.D.A. V2 tools to enabled if unset.
+    for default_tool_key in (
+        "freja_tool_antigravity_coding_help_allowed",
+        "freja_tool_run_web_agent_allowed",
+        "freja_tool_manage_projects_allowed",
+        "freja_tool_capture_screen_allowed",
+    ):
+        if get_api_key(default_tool_key) is None:
+            set_api_key(default_tool_key, "true")
     if get_api_key("freja_omniroute_base_url") is None:
         set_api_key("freja_omniroute_base_url", "http://192.168.107.15:20128/v1")
     if get_api_key("freja_omniroute_api_key") is None:

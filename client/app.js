@@ -393,8 +393,9 @@ class FrejaUIController {
                 // not UI copy - translating them would break voice control.
                 const visionKeywords = [
                     'se', 'titta', 'kamera', 'bild', 'vad är det', 'vem är det',
+                    'skärm', 'skärmen', 'fönster', 'skrivbord', 'felmeddelande',
                     'look', 'see', 'camera', 'picture', 'photo', 'what is this', 'who is this',
-                    'scanna', 'scan', 'analysera bild', 'analyze picture'
+                    'screen', 'desktop', 'window', 'scanna', 'scan', 'analysera bild', 'analyze picture'
                 ];
                 const cleanText = text.toLowerCase();
                 attachImage = visionKeywords.some(keyword => cleanText.includes(keyword));

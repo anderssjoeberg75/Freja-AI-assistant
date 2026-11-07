@@ -24,10 +24,10 @@ class FrejaSoundSynth {
             const AudioContextClass = window.AudioContext || window.webkitAudioContext;
             this.ctx = new AudioContextClass();
             
-            // Build the master frequency analyser node used for the HUD visualization
+            // Build the master frequency analyser node used for the HUD visualization.
+            // Do NOT connect analyser to destination so microphone input is never echoed to speakers.
             this.analyser = this.ctx.createAnalyser();
             this.analyser.fftSize = 256;
-            this.analyser.connect(this.ctx.destination);
             
             this.initialized = true;
             console.log("[AUDIO] Synth Engine Initialized");
@@ -172,7 +172,14 @@ class FrejaSoundSynth {
         if (this.microphoneStream) return this.microphoneStream;
         
         try {
-            const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+            const stream = await navigator.mediaDevices.getUserMedia({
+                audio: {
+                    echoCancellation: true,
+                    noiseSuppression: true,
+                    autoGainControl: true
+                },
+                video: false
+            });
             this.microphoneStream = stream;
             if (this.initialized) {
                 const source = this.ctx.createMediaStreamSource(stream);

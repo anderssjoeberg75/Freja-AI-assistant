@@ -69,15 +69,16 @@ class GeminiClient {
                 return null;
             }
 
-            // Draw visual frame to hidden canvas
+            // Draw visual frame to hidden canvas (use higher resolution for live screen shares)
+            const isScreen = Boolean(window.FrejaCamera && window.FrejaCamera.isScreenShare);
             const canvas = document.createElement('canvas');
-            canvas.width = 400; // Optimal small width to protect token payload limits
-            canvas.height = 300;
+            canvas.width = isScreen ? 1024 : 400;
+            canvas.height = isScreen ? 576 : 300;
             const ctx = canvas.getContext('2d');
             ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
 
-            // Encode as compressed JPEG (70% quality)
-            const dataUrl = canvas.toDataURL('image/jpeg', 0.7);
+            // Encode as compressed JPEG
+            const dataUrl = canvas.toDataURL('image/jpeg', isScreen ? 0.82 : 0.7);
 
             // Update last capture time since we succeeded
             this.lastWebcamCaptureTime = now;
@@ -232,6 +233,9 @@ class GeminiClient {
 
         // Inject directive for Antigravity + OmniRoute coding assistance
         dynamicSystemPrompt += "\n\n[DIRECTIVE: ANTIGRAVITY & OMNIROUTE CODING ASSISTANCE]\nWhenever you need help with coding, writing or refactoring code, debugging an issue, or answering a complex programming question, you must call the 'antigravity_coding_help' tool (with 'task' and optional 'file_path'). This tool routes your coding request through Antigravity paired with the OmniRoute gateway on 192.168.107.15:20128 (with automatic quota-aware fallback so coding never pauses).";
+
+        // Inject directive for Visual Web Agent, Project Workspaces, and Screen Capture (A.D.A. V2 features)
+        dynamicSystemPrompt += "\n\n[DIRECTIVE: VISUAL WEB AGENT, PROJECT WORKSPACES & SCREEN VISION]\n1. If the user asks you to open a website in the visual browser agent, click/interact with a web page, or perform autonomous web browsing (e.g. 'öppna webbläsaragenten', 'surfa till...', 'navigera till...'), call the 'run_web_agent' tool.\n2. If the user asks to create, switch, list, or save files in a project workspace (e.g. 'skapa projektet...', 'byt till projektet...', 'lista mina projekt'), call the 'manage_projects' tool.\n3. If the user asks what is on their computer screen and no video frame is attached yet, you may call the 'capture_screen' tool.";
 
 
         // Inject directive for Windows automation and environment awareness

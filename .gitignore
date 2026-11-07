@@ -20,6 +20,7 @@ facebook_state.json
 .telegram_bot.lock
 downloads/
 scratch/
+projects/
 
 # Python caches, virtual environments & test output
 __pycache__/
