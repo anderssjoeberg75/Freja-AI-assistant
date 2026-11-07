@@ -117,13 +117,16 @@ async def exec_read_project_file(args):
 async def exec_run_windows_command(args):
     """Executes actions on the user's host Windows machine safely."""
     import os
-    import re
+    import ntpath
     import webbrowser
-    import subprocess
     import asyncio
 
-    if os.name != "nt":
-        return {"error": "This tool is currently only available on Windows systems."}
+    # The platform guard sits right before each OS call (not at the top) so that all input
+    # validation - scheme, UNC, blocked binary/extension, executable allowlist - runs and is
+    # testable on every platform (CI runs on Linux). Nothing is ever executed off Windows.
+    # Target paths are parsed with ntpath so they split identically on every platform.
+    NOT_WINDOWS_ERROR = {"error": "This tool is currently only available on Windows systems."}
+    is_windows = os.name == "nt"
 
     action_type = args.get("action_type", "").strip()
     target = args.get("target", "").strip()
@@ -143,7 +146,7 @@ async def exec_run_windows_command(args):
             return {"error": "Security error: Only http://, https:// and mailto: URLs are allowed."}
         if target.startswith("\\\\"):
             return {"error": "Security error: UNC network paths are not allowed."}
-        app_base = os.path.basename(target.lower()).rsplit(".", 1)[0]
+        app_base = ntpath.basename(target.lower()).rsplit(".", 1)[0]
         BLOCKED_APPS = {
             "powershell", "pwsh", "cmd", "cscript", "wscript", "mshta", "rundll32",
             "regsvr32", "certutil", "bitsadmin", "wmic", "reg", "schtasks", "at",
@@ -155,9 +158,11 @@ async def exec_run_windows_command(args):
             ".bat", ".cmd", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".wsh", ".hta", ".ps1", ".psm1", ".scr", ".pif",
             ".msi", ".msp", ".lnk", ".reg", ".cpl", ".inf", ".diagcab", ".py", ".pyw", ".jar", ".com"
         }
-        ext = os.path.splitext(target.lower())[1]
+        ext = ntpath.splitext(target.lower())[1]
         if ext in BLOCKED_EXTENSIONS:
             return {"error": f"Security error: Executable script files with extension '{ext}' are not allowed via open_app."}
+        if not is_windows:
+            return NOT_WINDOWS_ERROR
         try:
             os.startfile(target)
             return {"status": "success", "message": f"Launched the application '{target}'."}
@@ -170,6 +175,8 @@ async def exec_run_windows_command(args):
         target_lower = target.lower()
         if not (target_lower.startswith("http://") or target_lower.startswith("https://") or target_lower.startswith("mailto:")):
             return {"error": "Security error: Only http://, https:// and mailto: addresses are allowed."}
+        if not is_windows:
+            return NOT_WINDOWS_ERROR
         try:
             webbrowser.open(target)
             return {"status": "success", "message": f"Opened the web address '{target}'."}
@@ -178,6 +185,8 @@ async def exec_run_windows_command(args):
 
     elif action_type == "open_folder":
         # Open a directory path in Windows Explorer.
+        if not is_windows:
+            return NOT_WINDOWS_ERROR
         if not os.path.exists(target):
             return {"error": f"The path '{target}' was not found."}
         if not os.path.isdir(target):
@@ -207,7 +216,7 @@ async def exec_run_windows_command(args):
         # previously `.rstrip(".exe")`, which strips trailing characters in the set
         # {'.','e','x'} rather than the literal suffix - "hostname.exe" lost five trailing
         # chars (down to "hostnam") and was silently denied despite being allowlisted.
-        base_cmd_name = os.path.basename(base_cmd)
+        base_cmd_name = ntpath.basename(base_cmd)
         if base_cmd_name.endswith(".exe"):
             base_cmd_name = base_cmd_name[:-4]
 
@@ -228,6 +237,8 @@ async def exec_run_windows_command(args):
         if base_cmd_name == "git" and any(a.startswith("-") for a in cmd_args[1:]):
             return {"error": "Security error: git arguments starting with '-' are not allowed here."}
 
+        if not is_windows:
+            return NOT_WINDOWS_ERROR
         try:
             # Execute command directly with safe structured argument array (bypassing the shell)
             proc = await asyncio.create_subprocess_exec(

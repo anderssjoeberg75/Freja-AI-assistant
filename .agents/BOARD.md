@@ -13,6 +13,14 @@ Status: `todo · in-progress · review · blocked · done` · Priority: `P1 · P
 
 ## Active
 
+### [T-113] Fix Linux CI: Windows-Only Assumptions in 3 Tests
+- Owner: claude
+- Status: done
+- Priority: P1
+- Created-by: anders
+- Files: `backend/services/tool_registry/system.py`, `backend/routes/settings.py`, `.agents/BOARD.md`
+- Spec: CI (`ubuntu-latest`) on `main` failed 3 tests. (1) `exec_run_windows_command` returned "only available on Windows" at the very top, before any validation, so `test_run_windows_command_open_url_invalid` and `test_open_app_blocks_dangerous_binaries_and_scripts` never reached the scheme/UNC/blocked-binary/blocked-extension checks. Moved the platform guard down to sit right before each OS call (`os.startfile` in open_app/open_folder, `webbrowser.open`, `asyncio.create_subprocess_exec`); target paths are now parsed with `ntpath` so Windows paths split the same on every platform (identical to `os.path` on Windows). Verified with patched OS calls that all four `action_type` branches still refuse to execute on non-Windows. Dropped unused `re`/`subprocess` imports. (2) `test_serve_doc_report_blocks_windows_absolute_path` got 404 on Linux: `PROJECT_ROOT` there contains `/`, so the single-segment `{filename}` route never matched and the request hit the `/api/{rest_of_path:path}` 404 catch-all. Changed the route to `{filename:path}` and reject any `\\`, `/` or `:` in `filename` with 400 "Ogiltigt filnamn." before resolving; the realpath/commonpath containment check is kept. Rejecting `/` keeps the endpoint flat-file-only, as before. Tests unchanged; full suite 330 passed, 1 skipped on Linux.
+
 ### [T-112] Hand Gesture Pointer Control (Pinch to Grab Panels)
 - Owner: claude
 - Status: done

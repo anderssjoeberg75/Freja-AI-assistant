@@ -216,7 +216,7 @@ async def clear_system_logs():
     )
 
 
-@router.get("/api/docs/{filename}")
+@router.get("/api/docs/{filename:path}")
 async def serve_doc_report(filename: str):
     """Securely serves generated codebase audit reports from the docs directory."""
     # The old ".."/leading-slash string checks didn't cover a Windows drive-absolute
@@ -225,6 +225,14 @@ async def serve_doc_report(filename: str):
     # entirely once the second argument is itself absolute on Windows, so that request
     # served the real file at the absolute path, completely bypassing the docs sandbox.
     # Resolving to a real path and checking containment is the actual safe pattern.
+    # Path separators and colons are rejected up front with a 400: reports are flat files
+    # directly in docs/, so a backslash, forward slash or drive colon is never a valid
+    # filename. The route uses {filename:path} so that a multi-segment value (e.g. a POSIX
+    # absolute path, or "C:\\...\\keys.db" on Linux) reaches this check instead of
+    # falling through to the generic /api 404 catch-all - the result is the same 400 on
+    # every platform.
+    if "\\" in filename or "/" in filename or ":" in filename:
+        raise HTTPException(status_code=400, detail="Ogiltigt filnamn.")
     docs_root = os.path.realpath(os.path.join(PROJECT_ROOT, "docs"))
     report_path = os.path.realpath(os.path.join(docs_root, filename))
     if os.path.commonpath([report_path, docs_root]) != docs_root:
