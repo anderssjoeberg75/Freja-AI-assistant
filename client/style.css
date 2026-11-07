@@ -2485,3 +2485,101 @@ body.light-mode .knowledge-list div[style*="#ff3b30"],
     outline: none !important;
     box-shadow: none !important;
 }
+
+/* Hand control calibration (client/js/hand-control.js) */
+.hand-speed-row label {
+    display: flex;
+    justify-content: space-between;
+}
+.hand-speed-row input[type="range"] {
+    width: 100%;
+    accent-color: var(--color-primary);
+}
+.hand-calib-buttons {
+    display: flex;
+    gap: 8px;
+    margin-top: 8px;
+}
+.hand-calib-btn {
+    flex: 1;
+    padding: 6px 10px;
+    font-size: 11px;
+    letter-spacing: 1px;
+    color: var(--color-primary);
+    background: rgba(0, 240, 255, 0.08);
+    border: 1px solid rgba(0, 240, 255, 0.35);
+    border-radius: 8px;
+    cursor: pointer;
+    transition: background 0.2s ease, box-shadow 0.2s ease;
+}
+.hand-calib-btn:hover {
+    background: rgba(0, 240, 255, 0.18);
+    box-shadow: 0 0 12px rgba(0, 240, 255, 0.25);
+}
+.hand-calibration {
+    position: fixed;
+    inset: 0;
+    z-index: 5000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(2, 4, 8, 0.35);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.25s ease;
+}
+.hand-calibration.active {
+    opacity: 1;
+    pointer-events: auto;
+}
+.hand-calibration-card {
+    width: min(520px, 90vw);
+    padding: 24px 28px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+.hand-calibration-card h2 {
+    font-family: var(--font-display);
+    font-size: 15px;
+    letter-spacing: 1.5px;
+    color: var(--color-primary);
+}
+.hand-calib-step {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--color-text-bright);
+}
+.hand-calib-text {
+    font-size: 13px;
+    color: var(--color-text-muted);
+    line-height: 1.5;
+}
+.hand-calib-progress {
+    height: 8px;
+    border-radius: 4px;
+    background: rgba(255, 255, 255, 0.08);
+    overflow: hidden;
+}
+.hand-calib-bar {
+    height: 100%;
+    width: 0;
+    background: var(--color-primary);
+    box-shadow: 0 0 10px var(--color-primary);
+    transition: width 0.1s linear;
+}
+.hand-calib-live {
+    font-size: 11px;
+    letter-spacing: 0.5px;
+    color: var(--color-text-muted);
+    min-height: 1.2em;
+}
+.hand-calib-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+}
+.hand-calib-actions .hand-calib-btn {
+    flex: 0 0 auto;
+    padding: 8px 16px;
+}

@@ -13,6 +13,10 @@
  *                                 move to drag (panel/modal headers via window-drag.js).
  *   - Release the pinch        -> pointerup. A short pinch without movement is a click.
  *
+ * Calibration (Calibrate button in the Optics panel) measures the user's open-hand and
+ * pinch finger distances and comfortable sweep range, and derives personal pinch
+ * thresholds and cursor speed. Stored in localStorage (`freja_hand_calibration`).
+ *
  * The camera itself is owned by camera.js; this module only reads frames from the video
  * element while the "Hand control" switch is on and the scanner is running. The MediaPipe
  * library and model are lazy-loaded the first time hand control is enabled.
@@ -25,9 +29,13 @@
     const MODEL_URL = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
     const STORAGE_KEY = 'freja_hand_control';
 
+    const CALIBRATION_KEY = 'freja_hand_calibration';
+
     // Pinch ratio = thumb-index tip distance / palm size. Hysteresis avoids flicker.
-    const PINCH_ON = 0.22;
-    const PINCH_OFF = 0.38;
+    // Defaults; calibration replaces them with per-user values (state.cfg).
+    const DEFAULT_CFG = { pinchOn: 0.22, pinchOff: 0.38, sensitivity: 1.0 };
+    const SENSITIVITY_MIN = 0.4;
+    const SENSITIVITY_MAX = 3.0;
     const PINCH_FRAMES = 3;           // consecutive frames needed to change pinch state
     // Relative (trackpad-style) motion. Per-frame hand movement, in normalised camera
     // units, is scaled by the viewport size times a speed-dependent gain.
@@ -65,6 +73,35 @@
         press: null,                  // { target, x, y, t, moved, ix, iy }
         trail: [],                    // recent cursor positions (for PRESS_LOOKBACK_FRAMES)
         hover: null,                  // clickable element currently under the cursor
+        cfg: { ...DEFAULT_CFG },      // active pinch thresholds + cursor sensitivity
+        calib: null,                  // active calibration step sampler, see runCalibration
+    };
+
+    const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+
+    const loadCfg = () => {
+        try {
+            const raw = JSON.parse(localStorage.getItem(CALIBRATION_KEY) || 'null');
+            if (raw && raw.pinchOn > 0 && raw.pinchOff > raw.pinchOn && raw.sensitivity > 0) {
+                state.cfg = {
+                    pinchOn: raw.pinchOn,
+                    pinchOff: raw.pinchOff,
+                    sensitivity: clamp(raw.sensitivity, SENSITIVITY_MIN, SENSITIVITY_MAX),
+                };
+            }
+        } catch (e) { /* keep defaults */ }
+    };
+
+    const syncSpeedSlider = () => {
+        const slider = document.getElementById('range-hand-speed');
+        const label = document.getElementById('hand-speed-value');
+        if (slider) slider.value = String(state.cfg.sensitivity);
+        if (label) label.textContent = `${state.cfg.sensitivity.toFixed(1)}x`;
+    };
+
+    const saveCfg = () => {
+        try { localStorage.setItem(CALIBRATION_KEY, JSON.stringify(state.cfg)); } catch (e) { /* ignore */ }
+        syncSpeedSlider();
     };
 
     const log = (msg, type = 'sys') => {
@@ -189,6 +226,14 @@
         const ids = [0, 5, 9, 13, 17];
         const px = 1 - ids.reduce((sum, i) => sum + lm[i].x, 0) / ids.length;  // mirrored
         const py = ids.reduce((sum, i) => sum + lm[i].y, 0) / ids.length;
+        const palm = dist(lm[0], lm[9]) || 1e-6;
+        const ratio = dist(lm[4], lm[8]) / palm;
+
+        if (state.calib) {
+            // Calibrating: only sample, never move the cursor or fire pointer events.
+            state.calib.sample({ ratio, px, py });
+            return;
+        }
 
         if (!state.hasPos) {
             state.x = window.innerWidth / 2;
@@ -206,7 +251,7 @@
             const speed = Math.hypot(dx, dy);
             if (speed > DEADZONE) {
                 const t = Math.min(1, speed / FAST_SPEED);
-                const gain = GAIN_SLOW + (GAIN_FAST - GAIN_SLOW) * t * t;
+                const gain = (GAIN_SLOW + (GAIN_FAST - GAIN_SLOW) * t * t) * state.cfg.sensitivity;
                 const mx = dx * window.innerWidth * gain;
                 const my = dy * window.innerHeight * gain;
                 const press = state.press;
@@ -230,9 +275,7 @@
             }
         }
 
-        const palm = dist(lm[0], lm[9]) || 1e-6;
-        const ratio = dist(lm[4], lm[8]) / palm;
-        const wantPinch = state.pinched ? ratio < PINCH_OFF : ratio < PINCH_ON;
+        const wantPinch = state.pinched ? ratio < state.cfg.pinchOff : ratio < state.cfg.pinchOn;
         if (wantPinch !== state.pinched) {
             state.pinchVotes += 1;
             if (state.pinchVotes >= PINCH_FRAMES) {
@@ -295,7 +338,8 @@
             handleLandmarks(hand);
         } else {
             setStatus('No hand in view');
-            handleNoHand();
+            if (state.calib) state.calib.noHand();
+            else handleNoHand();
         }
     };
 
@@ -325,6 +369,230 @@
         })();
         state.loading.catch(() => { state.loading = null; });
         return state.loading;
+    };
+
+    // ---------- calibration ----------
+
+    const median = (arr) => {
+        const a = [...arr].sort((x, y) => x - y);
+        return a.length ? a[Math.floor(a.length / 2)] : NaN;
+    };
+    const percentile = (arr, p) => {
+        const a = [...arr].sort((x, y) => x - y);
+        return a.length ? a[Math.min(a.length - 1, Math.floor(a.length * p))] : NaN;
+    };
+
+    const CALIBRATION_STEPS = [
+        {
+            key: 'open', seconds: 2, settle: 0.4,
+            title: 'Step 1 of 3 - Open hand',
+            text: 'Hold your hand open and relaxed in front of the camera, palm facing it.',
+        },
+        {
+            key: 'pinch', seconds: 2, settle: 0.6,
+            title: 'Step 2 of 3 - Pinch',
+            text: 'Press your thumb and index fingertip together and hold the pinch.',
+        },
+        {
+            key: 'range', seconds: 4, settle: 0.3,
+            title: 'Step 3 of 3 - Movement range',
+            text: 'Slowly move your hand from as far left to as far right as feels comfortable, a couple of times.',
+        },
+    ];
+
+    let overlay = null;
+    let previousCfg = null;
+
+    const buildOverlay = () => {
+        if (overlay) return overlay;
+        overlay = document.createElement('div');
+        overlay.id = 'hand-calibration';
+        overlay.className = 'hand-calibration';
+        overlay.innerHTML = `
+            <div class="hand-calibration-card glass-morphic" role="dialog" aria-labelledby="hand-calib-title">
+                <h2 id="hand-calib-title">HAND CONTROL CALIBRATION</h2>
+                <p class="hand-calib-step"></p>
+                <p class="hand-calib-text"></p>
+                <div class="hand-calib-progress"><div class="hand-calib-bar"></div></div>
+                <p class="hand-calib-live"></p>
+                <div class="hand-calib-actions">
+                    <button type="button" class="hand-calib-btn hand-calib-retry" hidden>Retry</button>
+                    <button type="button" class="hand-calib-btn hand-calib-save" hidden>Save</button>
+                    <button type="button" class="hand-calib-btn hand-calib-cancel">Cancel</button>
+                </div>
+            </div>`;
+        document.body.appendChild(overlay);
+        return overlay;
+    };
+
+    const ui = (sel) => buildOverlay().querySelector(sel);
+
+    const showStep = (step) => {
+        ui('.hand-calib-step').textContent = step.title;
+        ui('.hand-calib-text').textContent = step.text;
+        ui('.hand-calib-bar').style.width = '0%';
+        ui('.hand-calib-live').textContent = 'Waiting for your hand...';
+        ui('.hand-calib-retry').hidden = true;
+        ui('.hand-calib-save').hidden = true;
+    };
+
+    /** Samples one step; resolves with the samples once enough time with a visible hand passed. */
+    const sampleStep = (step) => new Promise((resolve, reject) => {
+        const samples = [];
+        let handTime = 0;
+        let last = performance.now();
+        state.calib = {
+            sample: ({ ratio, px, py }) => {
+                const now = performance.now();
+                handTime += Math.min(0.1, (now - last) / 1000);
+                last = now;
+                if (handTime >= step.settle) samples.push({ ratio, px, py });
+                const pct = Math.min(100, (handTime / (step.seconds + step.settle)) * 100);
+                ui('.hand-calib-bar').style.width = `${pct}%`;
+                ui('.hand-calib-live').textContent = step.key === 'range'
+                    ? `Hand position: ${Math.round(px * 100)}%`
+                    : `Finger gap: ${ratio.toFixed(2)}`;
+                if (handTime >= step.seconds + step.settle) {
+                    state.calib = null;
+                    resolve(samples);
+                }
+            },
+            noHand: () => {
+                last = performance.now();
+                ui('.hand-calib-live').textContent = 'No hand in view - hold it in front of the camera.';
+            },
+            cancel: () => { state.calib = null; reject(new Error('cancelled')); },
+        };
+    });
+
+    /** Turns raw samples into pinch thresholds and a cursor sensitivity. */
+    const computeCalibration = (measured) => {
+        const open = median(measured.open.map((s) => s.ratio));
+        const pinch = median(measured.pinch.map((s) => s.ratio));
+        const xs = measured.range.map((s) => s.px);
+        const range = percentile(xs, 0.95) - percentile(xs, 0.05);
+        if (!Number.isFinite(open) || !Number.isFinite(pinch) || !Number.isFinite(range)) {
+            return { error: 'Not enough hand samples were captured. Keep your hand in view and try again.' };
+        }
+        if (open - pinch < 0.15) {
+            return {
+                error: `Open hand (${open.toFixed(2)}) and pinch (${pinch.toFixed(2)}) were too similar. ` +
+                    'Spread your fingers more in step 1 and touch the fingertips fully in step 2.',
+            };
+        }
+        if (range < 0.08) {
+            return { error: 'The hand barely moved in step 3. Sweep it further from left to right.' };
+        }
+        const gap = open - pinch;
+        // A comfortable sweep at moderate speed (average gain ~2.2) should cross the screen once.
+        const sensitivity = clamp(1 / (range * 2.2), SENSITIVITY_MIN, SENSITIVITY_MAX);
+        return {
+            open, pinch, range,
+            cfg: {
+                pinchOn: pinch + gap * 0.35,
+                pinchOff: pinch + gap * 0.6,
+                sensitivity: Math.round(sensitivity * 10) / 10,
+            },
+        };
+    };
+
+    const closeOverlay = () => {
+        if (state.calib) state.calib.cancel();
+        if (overlay) overlay.classList.remove('active');
+    };
+
+    const runCalibration = async () => {
+        if (!state.enabled) {
+            const chk = document.getElementById('chk-hand-control');
+            if (chk) chk.checked = true;
+            await enable();
+            if (!state.enabled) return;
+        }
+        if (state.calib) state.calib.cancel();
+        // Release anything currently held before sampling.
+        if (state.pinched) { state.pinched = false; onPinchEnd(); }
+        state.hand = null;
+        setHover(null);
+        renderCursor(false);
+
+        if (!previousCfg) previousCfg = { ...state.cfg };
+        buildOverlay().classList.add('active');
+        log('calibration started');
+
+        let results;
+        try {
+            const measured = {};
+            for (const step of CALIBRATION_STEPS) {
+                showStep(step);
+                measured[step.key] = await sampleStep(step);
+            }
+            results = computeCalibration(measured);
+        } catch (e) {
+            if (e.message !== 'cancelled') log(`calibration failed (${e.message})`, 'err');
+            return;
+        }
+
+        ui('.hand-calib-bar').style.width = '100%';
+        ui('.hand-calib-retry').hidden = false;
+        if (results.error) {
+            ui('.hand-calib-step').textContent = 'Calibration not usable';
+            ui('.hand-calib-text').textContent = results.error;
+            ui('.hand-calib-live').textContent = '';
+            return;
+        }
+        // Preview: apply immediately so the new values can be tried (even pinch-click Save).
+        state.cfg = results.cfg;
+        syncSpeedSlider();
+        ui('.hand-calib-step').textContent = 'Calibration complete';
+        ui('.hand-calib-text').textContent =
+            'The new settings are active now - try moving and pinching, then save or retry.';
+        ui('.hand-calib-live').textContent =
+            `Open hand ${results.open.toFixed(2)} | pinch ${results.pinch.toFixed(2)} | ` +
+            `pinch threshold ${results.cfg.pinchOn.toFixed(2)}/${results.cfg.pinchOff.toFixed(2)} | ` +
+            `speed ${results.cfg.sensitivity.toFixed(1)}x`;
+        ui('.hand-calib-save').hidden = false;
+    };
+
+    const initCalibrationUi = () => {
+        buildOverlay();
+        ui('.hand-calib-cancel').addEventListener('click', () => {
+            if (previousCfg) state.cfg = previousCfg;
+            previousCfg = null;
+            syncSpeedSlider();
+            closeOverlay();
+            log('calibration cancelled');
+        });
+        ui('.hand-calib-retry').addEventListener('click', () => {
+            if (previousCfg) state.cfg = { ...previousCfg };
+            runCalibration();
+        });
+        ui('.hand-calib-save').addEventListener('click', () => {
+            previousCfg = null;
+            saveCfg();
+            closeOverlay();
+            log(`calibration saved (pinch ${state.cfg.pinchOn.toFixed(2)}/${state.cfg.pinchOff.toFixed(2)}, speed ${state.cfg.sensitivity.toFixed(1)}x)`);
+        });
+
+        const btn = document.getElementById('btn-hand-calibrate');
+        if (btn) btn.addEventListener('click', () => runCalibration());
+
+        const slider = document.getElementById('range-hand-speed');
+        if (slider) {
+            slider.addEventListener('input', () => {
+                state.cfg.sensitivity = clamp(parseFloat(slider.value) || 1, SENSITIVITY_MIN, SENSITIVITY_MAX);
+                saveCfg();
+            });
+        }
+        const reset = document.getElementById('btn-hand-reset');
+        if (reset) {
+            reset.addEventListener('click', () => {
+                state.cfg = { ...DEFAULT_CFG };
+                try { localStorage.removeItem(CALIBRATION_KEY); } catch (e) { /* ignore */ }
+                syncSpeedSlider();
+                log('calibration reset to defaults');
+            });
+        }
+        syncSpeedSlider();
     };
 
     // ---------- public on/off ----------
@@ -363,6 +631,8 @@
     };
 
     const init = () => {
+        loadCfg();
+        initCalibrationUi();
         const chk = document.getElementById('chk-hand-control');
         if (!chk) return;
         chk.addEventListener('change', () => {
@@ -378,5 +648,8 @@
     else init();
 
     // feedLandmarks lets the gesture logic be exercised without a camera (debugging/tests).
-    window.FrejaHandControl = { enable, disable, state, feedLandmarks: handleLandmarks };
+    window.FrejaHandControl = {
+        enable, disable, state, feedLandmarks: handleLandmarks,
+        calibrate: runCalibration, computeCalibration,
+    };
 })();

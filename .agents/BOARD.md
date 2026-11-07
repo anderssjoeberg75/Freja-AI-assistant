@@ -13,6 +13,14 @@ Status: `todo · in-progress · review · blocked · done` · Priority: `P1 · P
 
 ## Active
 
+### [T-113] Hand Control Calibration Wizard
+- Owner: claude
+- Status: done
+- Priority: P2
+- Created-by: anders
+- Files: `client/js/hand-control.js`, `client/index.html`, `client/style.css`, `tests/test_unified_gui_backend.py`
+- Spec: "Calibrate" button in the Optics panel opens a 3-step wizard (open hand 2 s, pinch 2 s, comfortable left-right sweep 4 s; time only counts while a hand is visible). From the medians it derives per-user pinch thresholds (pinch + 35%/60% of the open-pinch gap) and a cursor sensitivity (one comfortable sweep ≈ one screen width, clamped 0.4–3x). Results are applied as a live preview; Save persists to localStorage `freja_hand_calibration`, Cancel restores, Retry reruns. Rejects unusable runs (open/pinch too similar, hand barely moved, no samples). Also added a "Hand cursor speed" slider and a Reset-to-defaults button. Pointer events are suppressed while sampling. Browser-verified with simulated landmarks (full run → 0.35/0.53, 1.6x saved; cancel; error path). Hand-held run by Anders still pending.
+
 ### [T-111] Green CI on Linux + Keep Expanded Moved Panels On Screen
 - Owner: claude-code
 - Status: done

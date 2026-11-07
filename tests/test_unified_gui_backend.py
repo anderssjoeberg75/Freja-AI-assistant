@@ -90,3 +90,13 @@ def test_hand_control_module_served_and_wired():
     html = client.get("/").text
     assert "js/hand-control.js" in html
     assert 'id="chk-hand-control"' in html
+
+
+def test_hand_control_calibration_wired():
+    """Hand control calibration: wizard code is served and its controls are in the HUD."""
+    js = client.get("/js/hand-control.js").text
+    assert "freja_hand_calibration" in js
+    assert "computeCalibration" in js
+    html = client.get("/").text
+    for element_id in ("btn-hand-calibrate", "btn-hand-reset", "range-hand-speed"):
+        assert f'id="{element_id}"' in html
