@@ -1,4 +1,4 @@
-"""Visual Playwright Browser Agent for F.R.E.J.A. (inspired by A.D.A. V2 web_agent.py).
+"""Visual Playwright Browser Agent for F.R.E.J.A.
 
 Maintains a live Chromium/Edge browser session that can be controlled both:
   1. Interactively from the HUD Visual Browser Window (click at x/y, navigate, type, scroll).
@@ -292,7 +292,7 @@ class WebAgentService:
             elements = await self.get_interactive_elements()
             excerpt = await self.get_page_text_excerpt(2500)
             planner_prompt = (
-                f"You are F.R.E.J.A.'s autonomous visual Web Agent (inspired by A.D.A. V2).\n"
+                f"You are F.R.E.J.A.'s autonomous visual Web Agent.\n"
                 f"User task: {prompt}\n"
                 f"Current URL: {self.current_url}\n"
                 f"Page Title: {self.current_title}\n"
@@ -387,3 +387,4 @@ class WebAgentService:
 
 
 web_agent_service = WebAgentService()
+

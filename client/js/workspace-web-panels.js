@@ -1,14 +1,14 @@
 /**
- * HUD Controller for A.D.A. V2 inspired panels & controls:
- *   - Feature #3: Visual Playwright Browser Agent (#modal-web-agent, #btn-web-agent)
- *   - Feature #4: Full-Duplex Barge-In Voice Interrupt toggle (#chk-barge-in) + Escape key stop
- *   - Feature #8: Project Workspaces Manager (#modal-projects, #btn-projects)
+ * HUD Controller for F.R.E.J.A. Workspace, Web Agent & Barge-In controls:
+ *   - Visual Playwright Browser Agent (#modal-web-agent, #btn-web-agent)
+ *   - Full-Duplex Barge-In Voice Interrupt toggle (#chk-barge-in) + Escape key stop
+ *   - Project Workspaces Manager (#modal-projects, #btn-projects)
  */
 (function () {
     'use strict';
 
     const log = (msg, type = 'sys') => {
-        console.log(`[ADA-PANELS] ${msg}`);
+        console.log(`[HUD-PANELS] ${msg}`);
         try { window.uiController?.writeLog?.(msg, type); } catch (e) {}
     };
 
@@ -97,7 +97,7 @@
                 }
             }
         } catch (err) {
-            console.warn('[ADA-PANELS] Failed to load projects:', err);
+            console.warn('[HUD-PANELS] Failed to load projects:', err);
         }
     };
 
@@ -344,8 +344,9 @@
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
     else init();
 
-    window.FrejaAdaPanels = {
+    window.FrejaWorkspacePanels = {
         refreshProjectsUi,
         sendWebAgentAction,
     };
 })();
+

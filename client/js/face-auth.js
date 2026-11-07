@@ -1,5 +1,5 @@
 /**
- * Biometric Face Recognition & HUD Lock (inspired by A.D.A. V2 authenticator.py & AuthLock.jsx).
+ * Biometric Face Recognition & HUD Lock for F.R.E.J.A.
  *
  * Uses MediaPipe FaceLandmarker (/models/face_landmarker.task) on the active #webcam-video feed
  * to extract a pose-normalized 3D facial geometry vector and compare it against the operator's
@@ -380,3 +380,4 @@
         unlockHud,
     };
 })();
+

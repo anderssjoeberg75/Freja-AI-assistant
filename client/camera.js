@@ -60,7 +60,7 @@ window.FrejaCamera = {
             
             selectCam.innerHTML = '<option value="off">Scanner off</option>';
 
-            // Add A.D.A. V2 style Live Screen / Window Share option
+            // Add Live Screen / Window Share option
             const screenOpt = document.createElement('option');
             screenOpt.value = "screen:display";
             screenOpt.textContent = "🖥️ Share Screen / Window (Live)";
@@ -116,7 +116,7 @@ window.FrejaCamera = {
             return;
         }
 
-        // Screen / Window Share mode (A.D.A. V2 style screen vision)
+        // Screen / Window Share mode (live screen vision)
         if (deviceId === 'screen:display') {
             if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
                 if (window.uiController) {

@@ -102,8 +102,8 @@ def test_hand_control_calibration_wired():
         assert f'id="{element_id}"' in html
 
 
-def test_hand_control_ada_v2_features_wired():
-    """Verify A.D.A. V2 hand control upgrades: magnetic snap, closed-fist drag, skeleton canvas, local model."""
+def test_hand_control_advanced_features_wired():
+    """Verify hand control upgrades: magnetic snap, closed-fist drag, skeleton canvas, local model."""
     js = client.get("/js/hand-control.js").text
     assert "SNAP_THRESHOLD = 50" in js
     assert "UNSNAP_THRESHOLD = 100" in js

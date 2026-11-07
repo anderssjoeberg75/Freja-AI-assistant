@@ -234,7 +234,7 @@ class GeminiClient {
         // Inject directive for Antigravity + OmniRoute coding assistance
         dynamicSystemPrompt += "\n\n[DIRECTIVE: ANTIGRAVITY & OMNIROUTE CODING ASSISTANCE]\nWhenever you need help with coding, writing or refactoring code, debugging an issue, or answering a complex programming question, you must call the 'antigravity_coding_help' tool (with 'task' and optional 'file_path'). This tool routes your coding request through Antigravity paired with the OmniRoute gateway on 192.168.107.15:20128 (with automatic quota-aware fallback so coding never pauses).";
 
-        // Inject directive for Visual Web Agent, Project Workspaces, and Screen Capture (A.D.A. V2 features)
+        // Inject directive for Visual Web Agent, Project Workspaces, and Screen Capture
         dynamicSystemPrompt += "\n\n[DIRECTIVE: VISUAL WEB AGENT, PROJECT WORKSPACES & SCREEN VISION]\n1. If the user asks you to open a website in the visual browser agent, click/interact with a web page, or perform autonomous web browsing (e.g. 'öppna webbläsaragenten', 'surfa till...', 'navigera till...'), call the 'run_web_agent' tool.\n2. If the user asks to create, switch, list, or save files in a project workspace (e.g. 'skapa projektet...', 'byt till projektet...', 'lista mina projekt'), call the 'manage_projects' tool.\n3. If the user asks what is on their computer screen and no video frame is attached yet, you may call the 'capture_screen' tool.";
 
 

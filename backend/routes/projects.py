@@ -72,3 +72,4 @@ async def delete_project_route(name: str):
     if not result.get("ok"):
         raise HTTPException(status_code=400, detail=result.get("error", "Cannot delete project"))
     return result
+

@@ -91,7 +91,7 @@ class FrejaSpeechEngine {
                 const confidence = res[0]?.confidence || 0;
                 if (!transcript) continue;
 
-                // Barge-in (A.D.A. V2 style full-duplex interrupt):
+                // Barge-in (full-duplex voice interrupt):
                 // If Freja is currently speaking and the user speaks an interrupt command or >=2 words,
                 // immediately cut off speech output so Freja listens to the user.
                 if (this.isSpeaking && this.bargeInEnabled) {

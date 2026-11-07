@@ -1,4 +1,4 @@
-"""Tests for the 5 A.D.A. V2 features integrated into F.R.E.J.A.:
+"""Tests for F.R.E.J.A. Visual Web Agent, Voice Barge-In, Screen Share, Face Auth, and Project Workspaces:
 - #3: Visual Playwright Browser Agent (`/api/web-agent/*`, `run_web_agent` tool, `#modal-web-agent`)
 - #4: Full-Duplex Barge-In Voice Interrupt (`stopSpeaking`, `bargeInEnabled`, `#chk-barge-in`)
 - #5: Live Screen Sharing & Desktop Capture (`screen:display`, `/api/optics/screen-snapshot`, `capture_screen`)

@@ -1,4 +1,4 @@
-"""A.D.A. V2 inspired tools for F.R.E.J.A.:
+"""Workspace, Visual Web Agent, and Screen Capture tools for F.R.E.J.A.:
 - `run_web_agent`: Visual Playwright Browser Agent for autonomous web navigation & interaction
 - `manage_projects`: Create, switch, list, read, and save files in project workspaces
 - `capture_screen`: Capture a live snapshot of the user's desktop screen
@@ -145,3 +145,4 @@ async def exec_capture_screen(args: dict) -> dict:
         "height": snap.get("height"),
         "message": "Desktop screenshot captured successfully.",
     }
+

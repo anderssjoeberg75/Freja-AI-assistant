@@ -1,4 +1,4 @@
-"""Project workspace manager for F.R.E.J.A. (inspired by A.D.A. V2 project_manager.py).
+"""Project workspace manager for F.R.E.J.A.
 
 Organizes persistent per-project folders under `<PROJECT_ROOT>/projects/<project_name>/`
 with dedicated subdirectories (`notes/`, `browser/`, `artifacts/`) and a per-project
@@ -231,3 +231,4 @@ class ProjectManager:
 
 
 project_manager = ProjectManager()
+

@@ -56,3 +56,4 @@ async def run_web_agent_action(req: WebAgentActionRequest):
 async def close_web_agent():
     """Closes the active Playwright browser session."""
     return await web_agent_service.close()
+

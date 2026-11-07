@@ -1,9 +1,8 @@
 /**
- * Hand gesture pointer control (A.D.A. V2 + F.R.E.J.A. hybrid architecture).
+ * Hand gesture pointer control for F.R.E.J.A.
  *
  * Tracks one hand in the Neural Optics webcam feed (#webcam-video) with MediaPipe
- * HandLandmarker and drives an on-screen HUD cursor with four key capabilities inspired
- * by nazirlouis/ada_v2:
+ * HandLandmarker and drives an on-screen HUD cursor with four key capabilities:
  *
  *   1. Direct Pointer Mode with Center-Box Scaling (default) or Relative Trackpad Mode:
  *      - "pointer" mode maps the middle region of the camera view (scaled by sensitivity)
@@ -46,11 +45,11 @@
     const PINCH_FRAMES = 2;           // consecutive frames needed to change pinch state
     const FIST_FRAMES = 2;            // consecutive frames needed to change closed-fist state
 
-    // Direct Pointer Mode (ada_v2 center-box scaling + Lerp smoothing)
+    // Direct Pointer Mode (center-box scaling + Lerp smoothing)
     const POINTER_BASE_SENSITIVITY = 2.0; // 2.0 = middle 50% of camera maps to 100% of screen
     const POINTER_LERP = 0.22;            // EMA smoothing factor on screen coordinates
 
-    // Magnetic Snap-to-Button with Hysteresis (ada_v2 50px snap / 100px unsnap)
+    // Magnetic Snap-to-Button with Hysteresis (50px snap / 100px unsnap)
     const SNAP_THRESHOLD = 50;
     const UNSNAP_THRESHOLD = 100;
 
@@ -85,8 +84,8 @@
 
     const state = {
         enabled: false,
-        mode: 'pointer',              // 'pointer' (ada_v2 direct center-box) | 'trackpad' (relative palm)
-        snapEnabled: true,            // ada_v2 magnetic button snap with hysteresis
+        mode: 'pointer',              // 'pointer' (direct center-box) | 'trackpad' (relative palm)
+        snapEnabled: true,            // magnetic button snap with hysteresis
         landmarker: null,
         loading: null,
         rafId: 0,
@@ -342,7 +341,7 @@
     };
 
     /**
-     * A.D.A. V2 Magnetic Snap-to-Button with Hysteresis (50px snap-in / 100px unsnap).
+     * Magnetic Snap-to-Button with Hysteresis (50px snap-in / 100px unsnap).
      * Given raw/smoothed screen coordinates (rawX, rawY), returns the final (x, y) coordinates.
      */
     const applyMagneticSnap = (rawX, rawY) => {
@@ -423,7 +422,7 @@
     // ---------- Closed Fist detection & Wrist-anchored Window Dragging ----------
 
     /**
-     * Detects a Closed Fist gesture (ada_v2 algorithm):
+     * Detects a Closed Fist gesture:
      * Checks if all 4 fingers (index 8/5, middle 12/9, ring 16/13, pinky 20/17) have their
      * tips folded closer to the wrist (0) than their MCP knuckles.
      * Also ensures it's not an open-hand pinch (where middle/ring/pinky remain extended).
@@ -590,7 +589,7 @@
             state.hasPos = true;
         }
 
-        // Smooth wrist position for closed-fist window dragging (ada_v2 landmark 0 anchor)
+        // Smooth wrist position for closed-fist window dragging (landmark 0 anchor)
         const rawWristX = (1 - lm[0].x) * window.innerWidth;
         const rawWristY = lm[0].y * window.innerHeight;
         if (!state.wrist) {
@@ -600,7 +599,7 @@
             state.wrist.y += (rawWristY - state.wrist.y) * WRIST_LERP;
         }
 
-        // 1. Check Closed Fist gesture first (ada_v2 separate gesture for window dragging)
+        // 1. Check Closed Fist gesture first (separate gesture for window dragging)
         const fistNow = isClosedFist(lm);
         if (fistNow !== state.fist) {
             state.fistVotes += 1;
@@ -621,7 +620,7 @@
             return;
         }
 
-        // 2. Cursor movement: Direct Pointer (ada_v2 center-box) vs Relative Trackpad
+        // 2. Cursor movement: Direct Pointer (center-box) vs Relative Trackpad
         if (state.mode === 'pointer') {
             // Track Index Finger Tip (landmark 8) in mirrored camera coordinates
             const tipX = 1 - lm[8].x;
@@ -783,7 +782,7 @@
                 minHandPresenceConfidence: 0.6,
                 minTrackingConfidence: 0.5,
             });
-            // Prefer locally bundled model (/models/hand_landmarker.task) like ada_v2, fallback to CDN
+            // Prefer locally bundled model (/models/hand_landmarker.task), fallback to CDN
             for (const modelUrl of [LOCAL_MODEL_URL, CDN_MODEL_URL]) {
                 try {
                     state.landmarker = await create(modelUrl, 'GPU');
