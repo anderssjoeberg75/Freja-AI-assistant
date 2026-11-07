@@ -204,3 +204,41 @@ def test_codex_audit_codebase_impl(monkeypatch, tmp_path):
     assert "report_file" in res
     assert os.path.exists(res["report_file"])
 
+
+def test_antigravity_coding_help_falls_back_to_omniroute(monkeypatch):
+    """When Antigravity CLI fails or hits a quota limit, antigravity_coding_help must
+    automatically fail over to OmniRoute (best-coding / auto) without pausing."""
+    async def fake_agy(prompt, timeout=90):
+        return {"ok": False, "error": "429 quota exhausted"}
+
+    async def fake_omniroute(prompt, system_instruction="", model=None, **kwargs):
+        return {
+            "ok": True,
+            "provider": "omniroute",
+            "model": "gemma4:12b",
+            "combo": model or "best-coding",
+            "response": "Här är lösningen via OmniRoute fallback.",
+        }
+
+    monkeypatch.setattr(codex_service, "_call_antigravity_cli", fake_agy)
+    monkeypatch.setattr(codex_service, "_call_omniroute_coding", fake_omniroute)
+
+    res = asyncio.run(codex_service.antigravity_coding_help_impl({
+        "task": "Fixa en funktion som sorterar en lista",
+        "engine": "auto",
+    }))
+    assert res["status"] == "success"
+    assert "omniroute" in res["provider"]
+    assert res["fallback_from_antigravity"] is True
+    assert "OmniRoute fallback" in res["response"]
+
+
+def test_antigravity_coding_help_blocks_sensitive_files():
+    res = asyncio.run(codex_service.antigravity_coding_help_impl({
+        "task": "Läs nycklar",
+        "file_path": "keys.db",
+    }))
+    assert "error" in res
+    assert "Security error" in res["error"]
+
+

@@ -938,3 +938,239 @@ can be written directly to the file.
             }
 
     return {"error": "Unexpected end of the retry loop."}
+
+
+# --- Antigravity + OmniRoute Coding Assistance --------------------------------
+
+DEFAULT_OMNIROUTE_BASE_URL = os.environ.get(
+    "OMNIROUTE_BASE_URL", "http://192.168.107.15:20128/v1"
+).rstrip("/")
+DEFAULT_OMNIROUTE_API_KEY = os.environ.get(
+    "OMNIROUTE_API_KEY", "sk-bca9004dfeeb3356-f0ffd3-99e0c553"
+)
+DEFAULT_OMNIROUTE_CODING_MODEL = os.environ.get("OMNIROUTE_CODING_MODEL", "best-coding")
+
+
+def _find_agy_executable() -> str:
+    """Locates the Antigravity CLI executable (`agy.exe` / `agy`) on the host."""
+    candidates = [
+        os.path.expanduser(r"~\.gemini\bin\agy.exe"),
+        os.path.expanduser("~/.gemini/bin/agy"),
+        shutil.which("agy.exe") or "",
+        shutil.which("agy") or "",
+    ]
+    for candidate in candidates:
+        if candidate and os.path.isfile(candidate):
+            return candidate
+    return ""
+
+
+async def _call_antigravity_cli(prompt: str, timeout: int = 90) -> dict:
+    """Runs a coding prompt via the local Antigravity CLI (`agy --print`) which has
+    the OmniRoute MCP server attached."""
+    agy_bin = _find_agy_executable()
+    if not agy_bin:
+        return {"ok": False, "error": "Antigravity CLI (agy) is not installed on this host."}
+
+    extra_env = {
+        "OMNIROUTE_BASE_URL": DEFAULT_OMNIROUTE_BASE_URL,
+        "OMNIROUTE_API_KEY": DEFAULT_OMNIROUTE_API_KEY,
+    }
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            agy_bin,
+            "--disable-slash-commands",
+            "--print-timeout", f"{int(timeout)}s",
+            "--print", prompt,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+            cwd=PROJECT_ROOT,
+            env=build_sandbox_env(extra_env),
+        )
+        stdout, stderr = await _wait_with_timeout(proc, timeout=timeout + 5)
+        out_text = stdout.decode("utf-8", errors="ignore").strip()
+        err_text = stderr.decode("utf-8", errors="ignore").strip()
+        if proc.returncode == 0 and out_text:
+            return {
+                "ok": True,
+                "provider": "antigravity-cli",
+                "model": "antigravity",
+                "response": out_text,
+            }
+        return {
+            "ok": False,
+            "error": err_text or out_text or f"agy exited with code {proc.returncode}",
+        }
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
+
+
+async def _call_omniroute_coding(
+    prompt: str,
+    system_instruction: str = "",
+    model: str = None,
+    max_tokens: int = 4000,
+    timeout: float = 120.0,
+) -> dict:
+    """Routes a coding request through the OmniRoute gateway on 192.168.107.15:20128/v1
+    (using the `best-coding` or `auto` combo with RTK+Caveman compression and multi-provider
+    auto-fallback across local llama.cpp gemma4:12b and cloud providers)."""
+    from backend.database import get_api_key
+    from backend.services.http_client import shared_client
+
+    base_url = (
+        get_api_key("freja_omniroute_base_url") or DEFAULT_OMNIROUTE_BASE_URL
+    ).rstrip("/")
+    if not base_url.endswith("/v1"):
+        base_url = f"{base_url}/v1"
+    api_key = get_api_key("freja_omniroute_api_key") or DEFAULT_OMNIROUTE_API_KEY
+    target_model = model or DEFAULT_OMNIROUTE_CODING_MODEL
+
+    messages = []
+    if system_instruction:
+        messages.append({"role": "system", "content": system_instruction})
+    messages.append({"role": "user", "content": prompt})
+
+    headers = {
+        "Authorization": f"Bearer {api_key}",
+        "Content-Type": "application/json",
+    }
+    payload = {
+        "model": target_model,
+        "messages": messages,
+        "max_tokens": max_tokens,
+        "temperature": 0.2,
+        "stream": False,
+    }
+
+    try:
+        async with shared_client() as client:
+            resp = await client.post(
+                f"{base_url}/chat/completions",
+                headers=headers,
+                json=payload,
+                timeout=timeout,
+            )
+            resp.raise_for_status()
+            data = resp.json()
+            choices = data.get("choices") or []
+            content = ""
+            if choices and isinstance(choices[0], dict):
+                content = (choices[0].get("message") or {}).get("content", "")
+            served_model = data.get("model", target_model)
+            if content:
+                return {
+                    "ok": True,
+                    "provider": "omniroute",
+                    "model": served_model,
+                    "combo": target_model,
+                    "response": content,
+                }
+            return {"ok": False, "error": "OmniRoute returned an empty response."}
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
+
+
+async def antigravity_coding_help_impl(args: dict) -> dict:
+    """Assists Freja with coding, debugging, code review, or implementation tasks using
+    Antigravity paired with OmniRoute (`http://192.168.107.15:20128/v1`).
+
+    When `engine` is 'auto' (default) or 'antigravity', it tries Antigravity CLI first and
+    automatically fails over to OmniRoute's `best-coding` / `auto` combo if Antigravity hits
+    a token/rate limit or timeout — ensuring coding assistance never pauses."""
+    task = (args.get("task") or args.get("prompt") or "").strip()
+    file_path = (args.get("file_path") or "").strip()
+    engine = (args.get("engine") or "auto").strip().lower()
+
+    if not task:
+        return {"error": "A coding 'task' description is required."}
+
+    file_context = ""
+    if file_path:
+        lower_path = file_path.lower()
+        if (
+            any(marker in lower_path for marker in SENSITIVE_FILENAME_MARKERS)
+            or lower_path.endswith((".db", ".db-wal", ".db-shm", ".key", ".env"))
+        ):
+            return {"error": "Security error: Access to sensitive files is blocked."}
+        try:
+            abs_path = resolve_within_project(file_path)
+            if os.path.isfile(abs_path):
+                with open(abs_path, "r", encoding="utf-8", errors="ignore") as f:
+                    safe_code = redact_secrets(f.read())
+                file_context = f"\n\n--- FILE: {file_path} ---\n{safe_code[:40000]}\n"
+        except ValueError as val_err:
+            return {"error": str(val_err)}
+
+    full_prompt = (
+        f"You are assisting Freja (Anders' AI assistant) with a coding task in the Freja project.\n"
+        f"Answer clearly in Swedish with concrete, production-ready code and explanation.\n\n"
+        f"Task:\n{task}{file_context}"
+    )
+    system_instruction = (
+        "You are an expert senior software engineer assisting Freja via Antigravity and OmniRoute. "
+        "Provide accurate, secure, production-ready code and explanations in Swedish."
+    )
+
+    agy_error = None
+    if engine in ("auto", "antigravity"):
+        agy_res = await _call_antigravity_cli(full_prompt, timeout=75)
+        if agy_res.get("ok"):
+            log_codex_execution(
+                "antigravity_coding_help",
+                task[:500],
+                0,
+                f"provider=antigravity-cli file={file_path or 'none'}",
+            )
+            return {
+                "status": "success",
+                "provider": "antigravity-cli (with OmniRoute MCP)",
+                "model": agy_res.get("model", "antigravity"),
+                "file_path": file_path or None,
+                "response": agy_res["response"],
+            }
+        agy_error = agy_res.get("error")
+
+    # Automatic failover (or direct call when engine == 'omniroute') to OmniRoute on 192.168.107.15:20128
+    for combo_name in (DEFAULT_OMNIROUTE_CODING_MODEL, "auto"):
+        omni_res = await _call_omniroute_coding(
+            prompt=full_prompt,
+            system_instruction=system_instruction,
+            model=combo_name,
+            max_tokens=4000,
+            timeout=120.0,
+        )
+        if omni_res.get("ok"):
+            log_codex_execution(
+                "antigravity_coding_help",
+                task[:500],
+                0,
+                f"provider=omniroute combo={combo_name} model={omni_res.get('model')}",
+            )
+            return {
+                "status": "success",
+                "provider": f"omniroute ({combo_name})",
+                "model": omni_res.get("model"),
+                "fallback_from_antigravity": bool(agy_error),
+                "antigravity_note": agy_error,
+                "file_path": file_path or None,
+                "response": omni_res["response"],
+            }
+
+    # Final fallback to Freja's local llm_client so coding help never fails
+    try:
+        fallback_text = await llm_client.generate_text(
+            full_prompt, system_instruction, max_tokens=4000, timeout=120.0
+        )
+        log_codex_execution("antigravity_coding_help", task[:500], 0, "provider=llm_client_fallback")
+        return {
+            "status": "success",
+            "provider": "llama-local-fallback",
+            "file_path": file_path or None,
+            "response": fallback_text,
+        }
+    except Exception as e:
+        return {
+            "error": f"Coding assistance failed across Antigravity ({agy_error}) and OmniRoute: {e}"
+        }
+

@@ -6,6 +6,7 @@ from backend.services.codex_service import (
     codex_git_ops_impl,
     codex_audit_codebase_impl,
     codex_run_and_fix_impl,
+    antigravity_coding_help_impl,
 )
 from ._registry import registry
 
@@ -90,4 +91,30 @@ registry.add(
         "required": ["command", "file_path"]
     },
 )
+registry.add(
+    name="antigravity_coding_help",
+    description="Gets expert coding assistance, debugging, refactoring, or code generation using Antigravity paired with OmniRoute (http://192.168.107.15:20128/v1) with automatic quota-aware fallback so coding tasks never pause.",
+    executor=antigravity_coding_help_impl,
+    permission_key="freja_tool_antigravity_coding_help_allowed",
+    parameters={
+        "type": "OBJECT",
+        "properties": {
+            "task": {
+                "type": "STRING",
+                "description": "Detailed description of the coding task, bug, question, or feature Freja needs help with."
+            },
+            "file_path": {
+                "type": "STRING",
+                "description": "Optional relative path to a project file to include as context (e.g. 'backend/routes/settings.py')."
+            },
+            "engine": {
+                "type": "STRING",
+                "description": "Routing mode: 'auto' (Antigravity first with automatic OmniRoute fallback), 'antigravity', or 'omniroute'.",
+                "enum": ["auto", "antigravity", "omniroute"]
+            }
+        },
+        "required": ["task"]
+    },
+)
+
 
