@@ -181,12 +181,14 @@ FrejaUIController.prototype.bindEvents = function () {
     const selectCamera = document.getElementById('select-camera');
     if (selectCamera) {
         selectCamera.addEventListener('focus', () => {
-            self.loadCameraDevices();
+            if (selectCamera.options.length <= 1) {
+                self.loadCameraDevices();
+            }
         });
         selectCamera.addEventListener('change', () => {
             const val = selectCamera.value;
-            self.startCameraStream(val);
             localStorage.setItem("freja_camera_device_id", val);
+            self.startCameraStream(val);
         });
     }
 
