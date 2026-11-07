@@ -100,3 +100,23 @@ def test_hand_control_calibration_wired():
     html = client.get("/").text
     for element_id in ("btn-hand-calibrate", "btn-hand-reset", "range-hand-speed"):
         assert f'id="{element_id}"' in html
+
+
+def test_hand_control_ada_v2_features_wired():
+    """Verify A.D.A. V2 hand control upgrades: magnetic snap, closed-fist drag, skeleton canvas, local model."""
+    js = client.get("/js/hand-control.js").text
+    assert "SNAP_THRESHOLD = 50" in js
+    assert "UNSNAP_THRESHOLD = 100" in js
+    assert "applyMagneticSnap" in js
+    assert "isClosedFist" in js
+    assert "drawHandSkeleton" in js
+    assert "/models/hand_landmarker.task" in js
+
+    html = client.get("/").text
+    for element_id in ("hand-skeleton-canvas", "chk-hand-snap", "select-hand-mode"):
+        assert f'id="{element_id}"' in html
+
+    model_resp = client.get("/models/hand_landmarker.task")
+    assert model_resp.status_code == 200
+    assert len(model_resp.content) > 1_000_000
+

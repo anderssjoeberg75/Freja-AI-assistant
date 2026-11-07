@@ -135,6 +135,7 @@
                                 <div class="scanner-reticle"></div>
                                 <span class="scanner-status" id="scanner-status">OPTICS OFFLINE</span>
                             </div>
+                            <canvas id="hand-skeleton-canvas" class="hand-skeleton-canvas" aria-hidden="true"></canvas>
                         </div>
                         <div class="control-row" style="margin-top: 14px;">
                             <label for="select-camera">Camera Input</label>
@@ -150,11 +151,25 @@
                             </label>
                         </div>
                         <div class="control-row-toggle" style="margin-top: 12px;">
-                            <span style="font-size: 11px; color: var(--color-text-muted);" title="Move the cursor with your hand; pinch thumb and index finger to grab, drag and click">Hand control (pinch to grab)</span>
+                            <span style="font-size: 11px; color: var(--color-text-muted);" title="Point with index finger, pinch to click, make a fist to drag panels">Hand control (pinch=click · fist=drag)</span>
                             <label class="hud-switch">
                                 <input type="checkbox" id="chk-hand-control">
                                 <span class="slider"></span>
                             </label>
+                        </div>
+                        <div class="control-row-toggle" style="margin-top: 8px;">
+                            <span style="font-size: 11px; color: var(--color-text-muted);" title="Magnetically snap cursor to nearby buttons with hysteresis (50px snap / 100px release)">Magnetic button snap</span>
+                            <label class="hud-switch">
+                                <input type="checkbox" id="chk-hand-snap" checked>
+                                <span class="slider"></span>
+                            </label>
+                        </div>
+                        <div class="control-row" style="margin-top: 8px;">
+                            <label for="select-hand-mode">Tracking Mode</label>
+                            <select id="select-hand-mode" class="hud-select">
+                                <option value="pointer" selected>Direct Pointer (A.D.A. Center-Box)</option>
+                                <option value="trackpad">Relative Trackpad (Palm)</option>
+                            </select>
                         </div>
                         <div class="hand-control-status-row">HAND: <span id="hand-control-status">Off</span></div>
                         <div class="control-row hand-speed-row">

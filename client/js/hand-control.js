@@ -1,63 +1,92 @@
 /**
- * Hand gesture pointer control.
+ * Hand gesture pointer control (A.D.A. V2 + F.R.E.J.A. hybrid architecture).
  *
  * Tracks one hand in the Neural Optics webcam feed (#webcam-video) with MediaPipe
- * HandLandmarker and drives an on-screen cursor with it:
+ * HandLandmarker and drives an on-screen HUD cursor with four key capabilities inspired
+ * by nazirlouis/ada_v2:
  *
- *   - Move the hand            -> the cursor moves like on a trackpad: relative to the
- *                                 hand's motion, with acceleration (slow = precise, fast =
- *                                 crosses even an ultrawide screen). Mirrored like a selfie.
- *                                 Taking the hand out of view and back "lifts" it, so the
- *                                 cursor stays put - just like lifting a mouse.
- *   - Pinch thumb + index tip  -> "grab": a pointerdown at the cursor. Keep pinching and
- *                                 move to drag (panel/modal headers via window-drag.js).
- *   - Release the pinch        -> pointerup. A short pinch without movement is a click.
+ *   1. Direct Pointer Mode with Center-Box Scaling (default) or Relative Trackpad Mode:
+ *      - "pointer" mode maps the middle region of the camera view (scaled by sensitivity)
+ *        directly to 100% of the viewport using the index fingertip (landmark 8) + Lerp
+ *        smoothing, so you never have to reach to the edges of the webcam frame.
+ *      - "trackpad" mode moves the cursor relatively using palm motion with acceleration.
  *
- * Calibration (Calibrate button in the Optics panel) measures the user's open-hand and
- * pinch finger distances and comfortable sweep range, and derives personal pinch
- * thresholds and cursor speed. Stored in localStorage (`freja_hand_calibration`).
+ *   2. Magnetic "Snap-to-Button" with Hysteresis (50px snap-in / 100px unsnap):
+ *      - When the cursor approaches within 50px of an interactive HUD control, it snaps
+ *        magnetically to the control's center and stays locked until the hand moves more
+ *        than 100px away. This prevents finger movement during a pinch from missing buttons.
  *
- * The camera itself is owned by camera.js; this module only reads frames from the video
- * element while the "Hand control" switch is on and the scanner is running. The MediaPipe
- * library and model are lazy-loaded the first time hand control is enabled.
+ *   3. Separate Gestures for Clicking vs. Window Dragging:
+ *      - Pinch (thumb tip 4 + index tip 8) -> Clicks the snapped/hovered element (or drags
+ *        range sliders / rotates the Dust Orb).
+ *      - Closed Fist (all 4 fingers folded toward wrist 0) -> Grabs and drags HUD panels or
+ *        modals anchored on the stable wrist landmark (landmark 0).
+ *
+ *   4. Live Cyan Hand Skeleton & FPS Overlay (#hand-skeleton-canvas):
+ *      - Renders the 21 hand landmarks, skeleton connections, active center-box boundary,
+ *        and live tracking FPS directly over the Neural Optics camera preview.
  */
 (function () {
     'use strict';
 
     const MP_VERSION = '0.10.14';
     const MP_BASE = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VERSION}`;
-    const MODEL_URL = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
+    const LOCAL_MODEL_URL = '/models/hand_landmarker.task';
+    const CDN_MODEL_URL = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
+
     const STORAGE_KEY = 'freja_hand_control';
-
     const CALIBRATION_KEY = 'freja_hand_calibration';
+    const MODE_STORAGE_KEY = 'freja_hand_mode';
+    const SNAP_STORAGE_KEY = 'freja_hand_snap';
 
-    // Pinch ratio = thumb-index tip distance / palm size. Hysteresis avoids flicker.
-    // Defaults; calibration replaces them with per-user values (state.cfg).
-    const DEFAULT_CFG = { pinchOn: 0.22, pinchOff: 0.38, sensitivity: 1.0 };
+    // Default pinch thresholds (thumb-index distance / palm size) + sensitivity multiplier.
+    const DEFAULT_CFG = { pinchOn: 0.24, pinchOff: 0.38, sensitivity: 1.0 };
     const SENSITIVITY_MIN = 0.4;
     const SENSITIVITY_MAX = 3.0;
-    const PINCH_FRAMES = 3;           // consecutive frames needed to change pinch state
-    // Relative (trackpad-style) motion. Per-frame hand movement, in normalised camera
-    // units, is scaled by the viewport size times a speed-dependent gain.
-    const HAND_SMOOTHING = 0.5;       // EMA on the tracked palm position (higher = snappier)
-    const DEADZONE = 0.0012;          // ignore sub-jitter movement per frame
-    const GAIN_SLOW = 1.2;            // precision gain for slow movements
-    const GAIN_FAST = 4.5;            // gain for fast sweeps
-    const FAST_SPEED = 0.025;         // per-frame movement treated as "fast"
-    // Pinch-and-release = click. While pinched the cursor is locked in place until the
-    // hand clearly moves (DRAG_START_FRACTION of the viewport width); only then it becomes
-    // a drag. A pinch held longer than CLICK_MAX_MS without dragging is not a click.
+    const PINCH_FRAMES = 2;           // consecutive frames needed to change pinch state
+    const FIST_FRAMES = 2;            // consecutive frames needed to change closed-fist state
+
+    // Direct Pointer Mode (ada_v2 center-box scaling + Lerp smoothing)
+    const POINTER_BASE_SENSITIVITY = 2.0; // 2.0 = middle 50% of camera maps to 100% of screen
+    const POINTER_LERP = 0.22;            // EMA smoothing factor on screen coordinates
+
+    // Magnetic Snap-to-Button with Hysteresis (ada_v2 50px snap / 100px unsnap)
+    const SNAP_THRESHOLD = 50;
+    const UNSNAP_THRESHOLD = 100;
+
+    // Relative (trackpad-style) motion constants
+    const HAND_SMOOTHING = 0.5;
+    const DEADZONE = 0.0012;
+    const GAIN_SLOW = 1.2;
+    const GAIN_FAST = 4.5;
+    const FAST_SPEED = 0.025;
+
+    // Wrist-anchored fist dragging sensitivity
+    const WRIST_LERP = 0.32;
+    const FIST_DRAG_GAIN = 1.6;
+
+    // Click & drag timing
     const DRAG_START_FRACTION = 0.02;
-    const DRAG_START_MIN_PX = 40;
+    const DRAG_START_MIN_PX = 36;
     const CLICK_MAX_MS = 1500;
-    // Fingers closing nudge the palm before the pinch registers; the press uses the
-    // cursor position from this many frames earlier.
     const PRESS_LOOKBACK_FRAMES = 4;
-    const CLICKABLE = 'button, a, label, input, select, textarea, [role="button"], .modal-close, .hud-btn-icon, dust-orb';
+    const CLICKABLE = 'button, a, label, input, select, textarea, [role="button"], .hud-switch, .modal-close, .hud-btn-icon, .theme-choice-card, dust-orb';
+    const SNAP_SELECTOR = 'button, a, select, input, textarea, [role="button"], .hud-switch, .modal-close, .hud-btn-icon, .theme-choice-card';
     const LOST_HAND_FRAMES = 6;
+
+    // Standard MediaPipe 21-landmark hand skeleton connections
+    const HAND_CONNECTIONS = [
+        [0, 1], [1, 2], [2, 3], [3, 4],           // thumb
+        [0, 5], [5, 6], [6, 7], [7, 8],           // index
+        [5, 9], [9, 10], [10, 11], [11, 12],      // middle
+        [9, 13], [13, 14], [14, 15], [15, 16],    // ring
+        [13, 17], [0, 17], [17, 18], [18, 19], [19, 20], // pinky & palm base
+    ];
 
     const state = {
         enabled: false,
+        mode: 'pointer',              // 'pointer' (ada_v2 direct center-box) | 'trackpad' (relative palm)
+        snapEnabled: true,            // ada_v2 magnetic button snap with hysteresis
         landmarker: null,
         loading: null,
         rafId: 0,
@@ -65,19 +94,29 @@
         cursor: null,
         x: window.innerWidth / 2,
         y: window.innerHeight / 2,
+        smoothed: { x: window.innerWidth / 2, y: window.innerHeight / 2 },
         hasPos: false,
-        hand: null,                   // smoothed palm position {x, y}, null when lifted
+        hand: null,                   // smoothed palm position {x, y} for trackpad mode
+        wrist: null,                  // smoothed wrist position {x, y} for fist dragging
         pinched: false,
         pinchVotes: 0,
+        fist: false,
+        fistVotes: 0,
+        fistDrag: null,               // { handle, win, x, y } active window drag via closed fist
+        snappedElement: null,         // element currently locked by magnetic snap
         lostFrames: 0,
         press: null,                  // { target, x, y, t, moved, ix, iy }
-        trail: [],                    // recent cursor positions (for PRESS_LOOKBACK_FRAMES)
+        trail: [],                    // recent cursor positions
         hover: null,                  // clickable element currently under the cursor
         cfg: { ...DEFAULT_CFG },      // active pinch thresholds + cursor sensitivity
-        calib: null,                  // active calibration step sampler, see runCalibration
+        calib: null,                  // active calibration step sampler
+        fps: 0,
+        frameCount: 0,
+        lastFpsTime: performance.now(),
     };
 
     const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+    const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
     const loadCfg = () => {
         try {
@@ -89,19 +128,33 @@
                     sensitivity: clamp(raw.sensitivity, SENSITIVITY_MIN, SENSITIVITY_MAX),
                 };
             }
+            const savedMode = localStorage.getItem(MODE_STORAGE_KEY);
+            if (savedMode === 'pointer' || savedMode === 'trackpad') {
+                state.mode = savedMode;
+            }
+            const savedSnap = localStorage.getItem(SNAP_STORAGE_KEY);
+            if (savedSnap !== null) {
+                state.snapEnabled = savedSnap !== 'false';
+            }
         } catch (e) { /* keep defaults */ }
     };
 
-    const syncSpeedSlider = () => {
+    const syncControlsUi = () => {
         const slider = document.getElementById('range-hand-speed');
         const label = document.getElementById('hand-speed-value');
         if (slider) slider.value = String(state.cfg.sensitivity);
         if (label) label.textContent = `${state.cfg.sensitivity.toFixed(1)}x`;
+
+        const modeSelect = document.getElementById('select-hand-mode');
+        if (modeSelect) modeSelect.value = state.mode;
+
+        const snapChk = document.getElementById('chk-hand-snap');
+        if (snapChk) snapChk.checked = state.snapEnabled;
     };
 
     const saveCfg = () => {
         try { localStorage.setItem(CALIBRATION_KEY, JSON.stringify(state.cfg)); } catch (e) { /* ignore */ }
-        syncSpeedSlider();
+        syncControlsUi();
     };
 
     const log = (msg, type = 'sys') => {
@@ -132,13 +185,106 @@
         c.classList.toggle('visible', visible);
         c.classList.toggle('lifted', lifted);
         c.classList.toggle('pinched', state.pinched);
+        c.classList.toggle('fist', state.fist);
+        c.classList.toggle('snapped', Boolean(state.snappedElement) && !state.fist);
         c.style.transform = `translate(${state.x}px, ${state.y}px)`;
     };
 
-    // ---------- synthetic pointer events ----------
+    // ---------- skeleton overlay on camera preview ----------
 
-    // Descend into open shadow roots so synthetic events reach the real element, e.g. the
-    // canvas inside <dust-orb>, whose pointer listeners an event on the host never reaches.
+    const clearSkeletonCanvas = () => {
+        const canvas = document.getElementById('hand-skeleton-canvas');
+        if (!canvas) return;
+        const ctx = canvas.getContext('2d');
+        if (ctx) ctx.clearRect(0, 0, canvas.width, canvas.height);
+    };
+
+    const drawHandSkeleton = (lm) => {
+        const canvas = document.getElementById('hand-skeleton-canvas');
+        const video = document.getElementById('webcam-video');
+        if (!canvas || !video) return;
+
+        const w = video.videoWidth || canvas.clientWidth || 320;
+        const h = video.videoHeight || canvas.clientHeight || 240;
+        if (canvas.width !== w) canvas.width = w;
+        if (canvas.height !== h) canvas.height = h;
+
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return;
+        ctx.clearRect(0, 0, w, h);
+
+        // Update FPS counter
+        state.frameCount += 1;
+        const now = performance.now();
+        if (now - state.lastFpsTime >= 1000) {
+            state.fps = state.frameCount;
+            state.frameCount = 0;
+            state.lastFpsTime = now;
+        }
+
+        // In pointer mode, draw the active center-box boundary so user sees the 100% screen zone
+        if (state.mode === 'pointer') {
+            const centerScale = POINTER_BASE_SENSITIVITY * state.cfg.sensitivity;
+            const boxFraction = clamp(1 / centerScale, 0.2, 1.0);
+            const bw = w * boxFraction;
+            const bh = h * boxFraction;
+            const bx = (w - bw) / 2;
+            const by = (h - bh) / 2;
+            ctx.save();
+            ctx.strokeStyle = 'rgba(0, 240, 255, 0.28)';
+            ctx.lineWidth = 1;
+            ctx.setLineDash([4, 4]);
+            ctx.strokeRect(bx, by, bw, bh);
+            ctx.restore();
+        }
+
+        if (!lm) return;
+
+        // Draw skeleton connections (matching video coordinate space)
+        ctx.save();
+        ctx.strokeStyle = state.fist ? '#f59e0b' : (state.pinched ? '#10b981' : '#00f0ff');
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        for (const [startIdx, endIdx] of HAND_CONNECTIONS) {
+            const a = lm[startIdx];
+            const b = lm[endIdx];
+            if (!a || !b) continue;
+            ctx.moveTo(a.x * w, a.y * h);
+            ctx.lineTo(b.x * w, b.y * h);
+        }
+        ctx.stroke();
+
+        // Draw all 21 landmarks
+        for (let i = 0; i < lm.length; i++) {
+            const pt = lm[i];
+            const isTip = (i === 4 || i === 8);
+            const isWrist = (i === 0);
+            ctx.beginPath();
+            ctx.arc(pt.x * w, pt.y * h, isTip ? 4.5 : (isWrist ? 4 : 2.5), 0, Math.PI * 2);
+            if (state.fist && isWrist) {
+                ctx.fillStyle = '#f59e0b';
+            } else if (isTip) {
+                ctx.fillStyle = state.pinched ? '#10b981' : '#ffffff';
+            } else {
+                ctx.fillStyle = '#00f0ff';
+            }
+            ctx.fill();
+        }
+
+        // Draw HUD telemetry badge in top-right corner
+        const modeTag = state.fist
+            ? 'FIST DRAG'
+            : (state.pinched ? 'PINCH CLICK' : (state.snappedElement ? 'SNAP LOCK' : 'TRACKING'));
+        ctx.font = '10px monospace';
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.65)';
+        ctx.fillRect(6, 6, 132, 18);
+        ctx.fillStyle = state.fist ? '#f59e0b' : '#00f0ff';
+        ctx.fillText(`${modeTag} · ${state.fps} FPS`, 10, 18);
+        ctx.restore();
+    };
+
+    // ---------- synthetic pointer events & magnetic snap ----------
+
     const targetAt = (x, y) => {
         let el = document.elementFromPoint(x, y) || document.body;
         while (el && el.shadowRoot) {
@@ -149,14 +295,17 @@
         return el;
     };
 
-    const firePointer = (type, target, x, y) => {
+    const firePointer = (type, target, x, y, buttonsOverride = null) => {
         const pressed = type !== 'pointerup';
+        const activeButtons = buttonsOverride !== null
+            ? buttonsOverride
+            : (pressed && (state.pinched || state.fist) ? 1 : 0);
         const init = {
             bubbles: true, cancelable: true, composed: true,
             clientX: x, clientY: y, screenX: x, screenY: y,
             pointerId: 77, pointerType: 'mouse', isPrimary: true,
             button: (type === 'pointermove') ? -1 : 0,
-            buttons: pressed && state.pinched ? 1 : 0,
+            buttons: activeButtons,
         };
         target.dispatchEvent(new PointerEvent(type, init));
         const mouseType = { pointerdown: 'mousedown', pointermove: 'mousemove', pointerup: 'mouseup' }[type];
@@ -170,7 +319,94 @@
         if (el) el.classList.add('hand-hover');
     };
 
+    const clearSnap = () => {
+        if (state.snappedElement) {
+            state.snappedElement.classList.remove('hand-snapped');
+            state.snappedElement = null;
+        }
+    };
+
+    const isElementSnapCandidate = (el) => {
+        if (!el || !el.isConnected || el.disabled) return false;
+        // Skip hidden inputs or elements inside closed modals/collapsed panels
+        const modal = el.closest('.hud-modal');
+        if (modal && !modal.classList.contains('active')) return false;
+        const calib = el.closest('.hand-calibration');
+        if (calib && !calib.classList.contains('active')) return false;
+        const rect = el.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) return false;
+        if (rect.bottom < 0 || rect.top > window.innerHeight || rect.right < 0 || rect.left > window.innerWidth) {
+            return false;
+        }
+        return true;
+    };
+
+    /**
+     * A.D.A. V2 Magnetic Snap-to-Button with Hysteresis (50px snap-in / 100px unsnap).
+     * Given raw/smoothed screen coordinates (rawX, rawY), returns the final (x, y) coordinates.
+     */
+    const applyMagneticSnap = (rawX, rawY) => {
+        if (!state.snapEnabled || state.fist || (state.press && state.press.moved)) {
+            clearSnap();
+            return { x: rawX, y: rawY };
+        }
+
+        // 1. If already snapped to an element, stay locked until hand moves > UNSNAP_THRESHOLD (100px)
+        if (state.snappedElement) {
+            if (isElementSnapCandidate(state.snappedElement)) {
+                const rect = state.snappedElement.getBoundingClientRect();
+                const centerX = rect.left + rect.width / 2;
+                const centerY = rect.top + rect.height / 2;
+                const d = Math.hypot(rawX - centerX, rawY - centerY);
+                if (d < UNSNAP_THRESHOLD) {
+                    return { x: centerX, y: centerY };
+                }
+            }
+            clearSnap();
+        }
+
+        // 2. Otherwise search for the closest interactive target within SNAP_THRESHOLD (50px)
+        const candidates = document.querySelectorAll(SNAP_SELECTOR);
+        let closest = null;
+        let minDist = SNAP_THRESHOLD;
+        let snapX = rawX;
+        let snapY = rawY;
+
+        for (let i = 0; i < candidates.length; i++) {
+            const el = candidates[i];
+            if (!isElementSnapCandidate(el)) continue;
+            // Don't snap to range sliders so the user can slide them freely
+            if (el.tagName === 'INPUT' && el.type === 'range') continue;
+
+            const rect = el.getBoundingClientRect();
+            const centerX = rect.left + rect.width / 2;
+            const centerY = rect.top + rect.height / 2;
+            const d = Math.hypot(rawX - centerX, rawY - centerY);
+            if (d < minDist) {
+                // Verify the element (or a child/label) is actually reachable at its center
+                const hit = document.elementFromPoint(centerX, centerY);
+                if (hit && (el === hit || el.contains(hit) || hit.contains(el))) {
+                    minDist = d;
+                    closest = el;
+                    snapX = centerX;
+                    snapY = centerY;
+                }
+            }
+        }
+
+        if (closest) {
+            state.snappedElement = closest;
+            closest.classList.add('hand-snapped');
+            return { x: snapX, y: snapY };
+        }
+
+        return { x: rawX, y: rawY };
+    };
+
     const clickableAt = (x, y) => {
+        if (state.snappedElement && isElementSnapCandidate(state.snappedElement)) {
+            return state.snappedElement;
+        }
         const el = targetAt(x, y);
         const host = el.getRootNode && el.getRootNode().host;
         if (host && host.matches && host.matches(CLICKABLE)) return host;
@@ -184,53 +420,165 @@
         c.classList.add('clicked');
     };
 
+    // ---------- Closed Fist detection & Wrist-anchored Window Dragging ----------
+
+    /**
+     * Detects a Closed Fist gesture (ada_v2 algorithm):
+     * Checks if all 4 fingers (index 8/5, middle 12/9, ring 16/13, pinky 20/17) have their
+     * tips folded closer to the wrist (0) than their MCP knuckles.
+     * Also ensures it's not an open-hand pinch (where middle/ring/pinky remain extended).
+     */
+    const isClosedFist = (lm) => {
+        if (!lm || lm.length < 21) return false;
+        const wrist = lm[0];
+        const fingers = [
+            [8, 5],   // index tip vs index MCP
+            [12, 9],  // middle tip vs middle MCP
+            [16, 13], // ring tip vs ring MCP
+            [20, 17], // pinky tip vs pinky MCP
+        ];
+        return fingers.every(([tipIdx, mcpIdx]) => dist(lm[tipIdx], wrist) < dist(lm[mcpIdx], wrist));
+    };
+
+    const findDraggableWindowHandle = (x, y) => {
+        const el = targetAt(x, y);
+        if (!el || el === document.body) return null;
+        const modalContent = el.closest && el.closest('.hud-modal.active .modal-content, .hud-modal .modal-content');
+        if (modalContent && modalContent.offsetParent !== null) {
+            const header = modalContent.querySelector(':scope > .modal-header.drag-handle, :scope > .modal-header');
+            if (header) return { win: modalContent, handle: header };
+        }
+        const panel = el.closest && el.closest('.hud-panel[id]');
+        if (panel && panel.offsetParent !== null) {
+            const header = panel.querySelector(':scope > .panel-header.drag-handle, :scope > .panel-header');
+            if (header) return { win: panel, handle: header };
+        }
+        return null;
+    };
+
+    const onFistStart = (wristScreenX, wristScreenY) => {
+        // Cancel any active pinch when transitioning into a fist
+        if (state.pinched) {
+            state.pinched = false;
+            state.press = null;
+        }
+        clearSnap();
+
+        const draggable = findDraggableWindowHandle(state.x, state.y);
+        if (draggable) {
+            const rect = draggable.handle.getBoundingClientRect();
+            const startX = rect.left + Math.min(rect.width / 2, 60);
+            const startY = rect.top + rect.height / 2;
+            state.fistDrag = {
+                win: draggable.win,
+                handle: draggable.handle,
+                px: startX,
+                py: startY,
+                lastWristX: wristScreenX,
+                lastWristY: wristScreenY,
+            };
+            firePointer('pointerdown', draggable.handle, startX, startY, 1);
+            log(`fist-grabbed #${draggable.win.id || 'modal'}`);
+        } else {
+            // Allow fist-dragging on the Dust Orb as well
+            const target = targetAt(state.x, state.y);
+            state.fistDrag = {
+                win: null,
+                handle: target,
+                px: state.x,
+                py: state.y,
+                lastWristX: wristScreenX,
+                lastWristY: wristScreenY,
+            };
+            firePointer('pointerdown', target, state.x, state.y, 1);
+        }
+    };
+
+    const onFistMove = (wristScreenX, wristScreenY) => {
+        if (!state.fistDrag) return;
+        const dx = (wristScreenX - state.fistDrag.lastWristX) * FIST_DRAG_GAIN;
+        const dy = (wristScreenY - state.fistDrag.lastWristY) * FIST_DRAG_GAIN;
+        state.fistDrag.lastWristX = wristScreenX;
+        state.fistDrag.lastWristY = wristScreenY;
+        state.fistDrag.px += dx;
+        state.fistDrag.py += dy;
+        state.x = clamp(state.x + dx, 0, window.innerWidth - 1);
+        state.y = clamp(state.y + dy, 0, window.innerHeight - 1);
+        state.smoothed.x = state.x;
+        state.smoothed.y = state.y;
+        const moveTarget = state.fistDrag.win ? window : state.fistDrag.handle;
+        firePointer('pointermove', moveTarget, state.fistDrag.px, state.fistDrag.py, 1);
+    };
+
+    const onFistEnd = () => {
+        if (!state.fistDrag) return;
+        const upTarget = state.fistDrag.win ? window : state.fistDrag.handle;
+        firePointer('pointerup', upTarget, state.fistDrag.px, state.fistDrag.py, 0);
+        state.fistDrag = null;
+    };
+
+    // ---------- Pinch click & slider interaction ----------
+
     const onPinchStart = () => {
-        // Snap back to where the cursor was just before the fingers started closing.
-        const back = state.trail[Math.max(0, state.trail.length - 1 - PRESS_LOOKBACK_FRAMES)];
-        if (back) { state.x = back.x; state.y = back.y; }
-        const target = targetAt(state.x, state.y);
+        // If magnetically snapped to a button, keep the exact snapped center!
+        if (state.snappedElement && isElementSnapCandidate(state.snappedElement)) {
+            const rect = state.snappedElement.getBoundingClientRect();
+            state.x = rect.left + rect.width / 2;
+            state.y = rect.top + rect.height / 2;
+        } else {
+            // Otherwise snap back to where the cursor was just before fingers started closing
+            const back = state.trail[Math.max(0, state.trail.length - 1 - PRESS_LOOKBACK_FRAMES)];
+            if (back) { state.x = back.x; state.y = back.y; }
+        }
+        const target = state.snappedElement && isElementSnapCandidate(state.snappedElement)
+            ? state.snappedElement
+            : targetAt(state.x, state.y);
         state.press = {
             target, x: state.x, y: state.y, ix: state.x, iy: state.y,
             t: performance.now(), moved: false,
+            snapped: Boolean(state.snappedElement),
         };
-        firePointer('pointerdown', target, state.x, state.y);
+        firePointer('pointerdown', target, state.x, state.y, 1);
     };
 
     const onPinchEnd = () => {
         const press = state.press;
         state.press = null;
         if (!press) return;
-        // Like real pointer capture: the release goes to the element that was grabbed, so
-        // widgets that track their own drag (e.g. the orb's rotation) always see it end.
         const target = press.target.isConnected ? press.target : targetAt(state.x, state.y);
-        firePointer('pointerup', target, state.x, state.y);
+        firePointer('pointerup', target, state.x, state.y, 0);
         const quick = performance.now() - press.t < CLICK_MAX_MS;
         const inOrb = press.target.getRootNode && press.target.getRootNode().host
             && press.target.getRootNode().host.localName === 'dust-orb';
-        if (inOrb && !press.moved && quick) flashClick();   // orb fires its own orb-click
+        if (inOrb && !press.moved && quick) flashClick();
         if (!inOrb && !press.moved && quick && press.target.isConnected) {
             const clickable = (press.target.closest && press.target.closest(CLICKABLE)) || press.target;
-            if (typeof clickable.focus === 'function' && clickable.matches('input, select, textarea')) clickable.focus();
-            clickable.click();
+            if (clickable.classList && clickable.classList.contains('hud-switch')) {
+                const input = clickable.querySelector('input[type="checkbox"]');
+                if (input) input.click();
+                else clickable.click();
+            } else {
+                if (typeof clickable.focus === 'function' && clickable.matches('input, select, textarea')) {
+                    clickable.focus();
+                }
+                clickable.click();
+            }
             flashClick();
         }
     };
 
-    // ---------- tracking ----------
-
-    const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+    // ---------- main landmark processing ----------
 
     const handleLandmarks = (lm) => {
-        // Anchor on the palm centre (wrist + finger knuckles): it barely moves when the
-        // fingers pinch, so grabbing doesn't make the cursor jump.
+        // Palm center for calibration & trackpad mode
         const ids = [0, 5, 9, 13, 17];
         const px = 1 - ids.reduce((sum, i) => sum + lm[i].x, 0) / ids.length;  // mirrored
         const py = ids.reduce((sum, i) => sum + lm[i].y, 0) / ids.length;
         const palm = dist(lm[0], lm[9]) || 1e-6;
-        const ratio = dist(lm[4], lm[8]) / palm;
+        const rawPinchDist = dist(lm[4], lm[8]);
+        const ratio = rawPinchDist / palm;
 
         if (state.calib) {
-            // Calibrating: only sample, never move the cursor or fire pointer events.
             state.calib.sample({ ratio, px, py });
             return;
         }
@@ -238,44 +586,105 @@
         if (!state.hasPos) {
             state.x = window.innerWidth / 2;
             state.y = window.innerHeight / 2;
+            state.smoothed = { x: state.x, y: state.y };
             state.hasPos = true;
         }
-        if (!state.hand) {
-            state.hand = { x: px, y: py };            // hand (re)appeared: no jump
+
+        // Smooth wrist position for closed-fist window dragging (ada_v2 landmark 0 anchor)
+        const rawWristX = (1 - lm[0].x) * window.innerWidth;
+        const rawWristY = lm[0].y * window.innerHeight;
+        if (!state.wrist) {
+            state.wrist = { x: rawWristX, y: rawWristY };
         } else {
-            const hx = state.hand.x + (px - state.hand.x) * HAND_SMOOTHING;
-            const hy = state.hand.y + (py - state.hand.y) * HAND_SMOOTHING;
-            const dx = hx - state.hand.x;
-            const dy = hy - state.hand.y;
-            state.hand = { x: hx, y: hy };
-            const speed = Math.hypot(dx, dy);
-            if (speed > DEADZONE) {
-                const t = Math.min(1, speed / FAST_SPEED);
-                const gain = (GAIN_SLOW + (GAIN_FAST - GAIN_SLOW) * t * t) * state.cfg.sensitivity;
-                const mx = dx * window.innerWidth * gain;
-                const my = dy * window.innerHeight * gain;
-                const press = state.press;
-                if (press && !press.moved) {
-                    // Locked while pinched: accumulate the intended motion and only start
-                    // dragging once it clearly exceeds the threshold.
-                    press.ix += mx;
-                    press.iy += my;
-                    const threshold = Math.max(DRAG_START_MIN_PX, window.innerWidth * DRAG_START_FRACTION);
-                    if (Math.hypot(press.ix - press.x, press.iy - press.y) > threshold) {
-                        press.moved = true;
-                        state.x = press.ix;
-                        state.y = press.iy;
+            state.wrist.x += (rawWristX - state.wrist.x) * WRIST_LERP;
+            state.wrist.y += (rawWristY - state.wrist.y) * WRIST_LERP;
+        }
+
+        // 1. Check Closed Fist gesture first (ada_v2 separate gesture for window dragging)
+        const fistNow = isClosedFist(lm);
+        if (fistNow !== state.fist) {
+            state.fistVotes += 1;
+            if (state.fistVotes >= FIST_FRAMES) {
+                state.fistVotes = 0;
+                state.fist = fistNow;
+                if (fistNow) onFistStart(state.wrist.x, state.wrist.y);
+                else onFistEnd();
+            }
+        } else {
+            state.fistVotes = 0;
+        }
+
+        if (state.fist) {
+            onFistMove(state.wrist.x, state.wrist.y);
+            setHover(null);
+            renderCursor(true);
+            return;
+        }
+
+        // 2. Cursor movement: Direct Pointer (ada_v2 center-box) vs Relative Trackpad
+        if (state.mode === 'pointer') {
+            // Track Index Finger Tip (landmark 8) in mirrored camera coordinates
+            const tipX = 1 - lm[8].x;
+            const tipY = lm[8].y;
+            const centerScale = POINTER_BASE_SENSITIVITY * state.cfg.sensitivity;
+            const normX = clamp((tipX - 0.5) * centerScale + 0.5, 0, 1);
+            const normY = clamp((tipY - 0.5) * centerScale + 0.5, 0, 1);
+            const targetX = normX * window.innerWidth;
+            const targetY = normY * window.innerHeight;
+
+            state.smoothed.x += (targetX - state.smoothed.x) * POINTER_LERP;
+            state.smoothed.y += (targetY - state.smoothed.y) * POINTER_LERP;
+
+            // If pinched on a locked button, keep cursor still so click never slips off
+            if (state.press && state.press.snapped && !state.press.moved) {
+                // Keep state.x / state.y locked on the snapped button
+            } else {
+                const snapped = applyMagneticSnap(state.smoothed.x, state.smoothed.y);
+                state.x = clamp(snapped.x, 0, window.innerWidth - 1);
+                state.y = clamp(snapped.y, 0, window.innerHeight - 1);
+            }
+        } else {
+            // Relative Trackpad Mode (palm center)
+            if (!state.hand) {
+                state.hand = { x: px, y: py };
+            } else {
+                const hx = state.hand.x + (px - state.hand.x) * HAND_SMOOTHING;
+                const hy = state.hand.y + (py - state.hand.y) * HAND_SMOOTHING;
+                const dx = hx - state.hand.x;
+                const dy = hy - state.hand.y;
+                state.hand = { x: hx, y: hy };
+                const speed = Math.hypot(dx, dy);
+                if (speed > DEADZONE) {
+                    const t = Math.min(1, speed / FAST_SPEED);
+                    const gain = (GAIN_SLOW + (GAIN_FAST - GAIN_SLOW) * t * t) * state.cfg.sensitivity;
+                    const mx = dx * window.innerWidth * gain;
+                    const my = dy * window.innerHeight * gain;
+                    const press = state.press;
+                    if (press && !press.moved) {
+                        press.ix += mx;
+                        press.iy += my;
+                        const threshold = Math.max(DRAG_START_MIN_PX, window.innerWidth * DRAG_START_FRACTION);
+                        if (!press.snapped && Math.hypot(press.ix - press.x, press.iy - press.y) > threshold) {
+                            press.moved = true;
+                            state.smoothed.x = press.ix;
+                            state.smoothed.y = press.iy;
+                        }
+                    } else {
+                        state.smoothed.x = clamp(state.smoothed.x + mx, 0, window.innerWidth - 1);
+                        state.smoothed.y = clamp(state.smoothed.y + my, 0, window.innerHeight - 1);
                     }
-                } else {
-                    state.x += mx;
-                    state.y += my;
+                    const snapped = applyMagneticSnap(state.smoothed.x, state.smoothed.y);
+                    state.x = clamp(snapped.x, 0, window.innerWidth - 1);
+                    state.y = clamp(snapped.y, 0, window.innerHeight - 1);
                 }
-                state.x = Math.min(window.innerWidth - 1, Math.max(0, state.x));
-                state.y = Math.min(window.innerHeight - 1, Math.max(0, state.y));
             }
         }
 
-        const wantPinch = state.pinched ? ratio < state.cfg.pinchOff : ratio < state.cfg.pinchOn;
+        // 3. Pinch detection (thumb tip 4 + index tip 8)
+        const wantPinch = state.pinched
+            ? (ratio < state.cfg.pinchOff || rawPinchDist < 0.065)
+            : (ratio < state.cfg.pinchOn || rawPinchDist < 0.048);
+
         if (wantPinch !== state.pinched) {
             state.pinchVotes += 1;
             if (state.pinchVotes >= PINCH_FRAMES) {
@@ -292,7 +701,7 @@
 
         if (state.press && state.press.moved) {
             const t = state.press.target.isConnected ? state.press.target : targetAt(state.x, state.y);
-            firePointer('pointermove', t, state.x, state.y);
+            firePointer('pointermove', t, state.x, state.y, 1);
         }
         setHover(state.press ? null : clickableAt(state.x, state.y));
         renderCursor(true);
@@ -305,9 +714,16 @@
             state.pinched = false;
             onPinchEnd();
         }
-        state.hand = null;                            // "lifted": cursor keeps its place
+        if (state.fist) {
+            state.fist = false;
+            onFistEnd();
+        }
+        state.hand = null;
+        state.wrist = null;
         state.trail = [];
+        clearSnap();
         setHover(null);
+        clearSkeletonCanvas();
         renderCursor(state.hasPos, true);
     };
 
@@ -334,8 +750,17 @@
         const hand = result && result.landmarks && result.landmarks[0];
         if (hand) {
             state.lostFrames = 0;
-            setStatus(state.pinched ? 'Grabbing' : 'Tracking hand');
             handleLandmarks(hand);
+            drawHandSkeleton(hand);
+            if (state.fist) {
+                setStatus('Fist: Dragging window');
+            } else if (state.pinched) {
+                setStatus('Pinch: Clicking');
+            } else if (state.snappedElement) {
+                setStatus('Locked on button (Pinch to click)');
+            } else {
+                setStatus('Tracking hand');
+            }
         } else {
             setStatus('No hand in view');
             if (state.calib) state.calib.noHand();
@@ -350,22 +775,31 @@
         state.loading = (async () => {
             const vision = await import(`${MP_BASE}/vision_bundle.mjs`);
             const fileset = await vision.FilesetResolver.forVisionTasks(`${MP_BASE}/wasm`);
-            const create = (delegate) => vision.HandLandmarker.createFromOptions(fileset, {
-                baseOptions: { modelAssetPath: MODEL_URL, delegate },
+            const create = (modelAssetPath, delegate) => vision.HandLandmarker.createFromOptions(fileset, {
+                baseOptions: { modelAssetPath, delegate },
                 runningMode: 'VIDEO',
                 numHands: 1,
                 minHandDetectionConfidence: 0.6,
                 minHandPresenceConfidence: 0.6,
                 minTrackingConfidence: 0.5,
             });
-            try {
-                state.landmarker = await create('GPU');
-            } catch (e) {
-                console.warn('[HAND] GPU delegate unavailable, falling back to CPU:', e);
-                state.landmarker = await create('CPU');
+            // Prefer locally bundled model (/models/hand_landmarker.task) like ada_v2, fallback to CDN
+            for (const modelUrl of [LOCAL_MODEL_URL, CDN_MODEL_URL]) {
+                try {
+                    state.landmarker = await create(modelUrl, 'GPU');
+                    log(`hand model loaded (${modelUrl === LOCAL_MODEL_URL ? 'local GPU' : 'CDN GPU'})`);
+                    return state.landmarker;
+                } catch (gpuErr) {
+                    try {
+                        state.landmarker = await create(modelUrl, 'CPU');
+                        log(`hand model loaded (${modelUrl === LOCAL_MODEL_URL ? 'local CPU' : 'CDN CPU'})`);
+                        return state.landmarker;
+                    } catch (cpuErr) {
+                        console.warn(`[HAND] Could not load model from ${modelUrl}:`, cpuErr);
+                    }
+                }
             }
-            log('hand model loaded');
-            return state.landmarker;
+            throw new Error('Failed to initialize HandLandmarker from local and CDN sources');
         })();
         state.loading.catch(() => { state.loading = null; });
         return state.loading;
@@ -484,7 +918,6 @@
             return { error: 'The hand barely moved in step 3. Sweep it further from left to right.' };
         }
         const gap = open - pinch;
-        // A comfortable sweep at moderate speed (average gain ~2.2) should cross the screen once.
         const sensitivity = clamp(1 / (range * 2.2), SENSITIVITY_MIN, SENSITIVITY_MAX);
         return {
             open, pinch, range,
@@ -509,9 +942,10 @@
             if (!state.enabled) return;
         }
         if (state.calib) state.calib.cancel();
-        // Release anything currently held before sampling.
         if (state.pinched) { state.pinched = false; onPinchEnd(); }
+        if (state.fist) { state.fist = false; onFistEnd(); }
         state.hand = null;
+        clearSnap();
         setHover(null);
         renderCursor(false);
 
@@ -540,9 +974,8 @@
             ui('.hand-calib-live').textContent = '';
             return;
         }
-        // Preview: apply immediately so the new values can be tried (even pinch-click Save).
         state.cfg = results.cfg;
-        syncSpeedSlider();
+        syncControlsUi();
         ui('.hand-calib-step').textContent = 'Calibration complete';
         ui('.hand-calib-text').textContent =
             'The new settings are active now - try moving and pinching, then save or retry.';
@@ -558,7 +991,7 @@
         ui('.hand-calib-cancel').addEventListener('click', () => {
             if (previousCfg) state.cfg = previousCfg;
             previousCfg = null;
-            syncSpeedSlider();
+            syncControlsUi();
             closeOverlay();
             log('calibration cancelled');
         });
@@ -583,16 +1016,43 @@
                 saveCfg();
             });
         }
+
+        const modeSelect = document.getElementById('select-hand-mode');
+        if (modeSelect) {
+            modeSelect.addEventListener('change', () => {
+                state.mode = modeSelect.value === 'trackpad' ? 'trackpad' : 'pointer';
+                state.hand = null;
+                try { localStorage.setItem(MODE_STORAGE_KEY, state.mode); } catch (e) { /* ignore */ }
+                log(`tracking mode switched to ${state.mode.toUpperCase()}`);
+            });
+        }
+
+        const snapChk = document.getElementById('chk-hand-snap');
+        if (snapChk) {
+            snapChk.addEventListener('change', () => {
+                state.snapEnabled = snapChk.checked;
+                if (!state.snapEnabled) clearSnap();
+                try { localStorage.setItem(SNAP_STORAGE_KEY, String(state.snapEnabled)); } catch (e) { /* ignore */ }
+                log(`magnetic button snap ${state.snapEnabled ? 'ON' : 'OFF'}`);
+            });
+        }
+
         const reset = document.getElementById('btn-hand-reset');
         if (reset) {
             reset.addEventListener('click', () => {
                 state.cfg = { ...DEFAULT_CFG };
-                try { localStorage.removeItem(CALIBRATION_KEY); } catch (e) { /* ignore */ }
-                syncSpeedSlider();
+                state.mode = 'pointer';
+                state.snapEnabled = true;
+                try {
+                    localStorage.removeItem(CALIBRATION_KEY);
+                    localStorage.removeItem(MODE_STORAGE_KEY);
+                    localStorage.removeItem(SNAP_STORAGE_KEY);
+                } catch (e) { /* ignore */ }
+                syncControlsUi();
                 log('calibration reset to defaults');
             });
         }
-        syncSpeedSlider();
+        syncControlsUi();
     };
 
     // ---------- public on/off ----------
@@ -620,9 +1080,13 @@
         try { localStorage.setItem(STORAGE_KEY, 'false'); } catch (e) { /* ignore */ }
         cancelAnimationFrame(state.rafId);
         if (state.pinched) { state.pinched = false; onPinchEnd(); }
+        if (state.fist) { state.fist = false; onFistEnd(); }
         state.hand = null;
+        state.wrist = null;
         state.trail = [];
+        clearSnap();
         setHover(null);
+        clearSkeletonCanvas();
         document.body.classList.remove('hand-control-on');
         if (state.cursor) renderCursor(false);
         setStatus('Off');
@@ -636,8 +1100,13 @@
         const chk = document.getElementById('chk-hand-control');
         if (!chk) return;
         chk.addEventListener('change', () => {
-            if (chk.checked) { log('enabled - pinch thumb and index finger to grab'); enable(); }
-            else { log('disabled'); disable(); }
+            if (chk.checked) {
+                log('enabled - point with index finger, pinch to click, make a fist to drag windows');
+                enable();
+            } else {
+                log('disabled');
+                disable();
+            }
         });
         let saved = false;
         try { saved = localStorage.getItem(STORAGE_KEY) === 'true'; } catch (e) { /* ignore */ }
@@ -649,7 +1118,13 @@
 
     // feedLandmarks lets the gesture logic be exercised without a camera (debugging/tests).
     window.FrejaHandControl = {
-        enable, disable, state, feedLandmarks: handleLandmarks,
-        calibrate: runCalibration, computeCalibration,
+        enable,
+        disable,
+        state,
+        feedLandmarks: handleLandmarks,
+        calibrate: runCalibration,
+        computeCalibration,
+        isClosedFist,
+        applyMagneticSnap,
     };
 })();
