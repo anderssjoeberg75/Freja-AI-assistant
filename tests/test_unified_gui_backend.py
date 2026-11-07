@@ -90,3 +90,5 @@ def test_hand_control_module_served_and_wired():
     html = client.get("/").text
     assert "js/hand-control.js" in html
     assert 'id="chk-hand-control"' in html
+    assert 'id="btn-hand-calibrate"' in html
+    assert "computeCalibration" in resp.text

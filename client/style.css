@@ -2485,3 +2485,21 @@ body.light-mode .knowledge-list div[style*="#ff3b30"],
     outline: none !important;
     box-shadow: none !important;
 }
+
+/* Hand-control calibration */
+.hand-cal-row { display: flex; gap: 8px; margin-top: 8px; }
+.hand-cal-overlay {
+    position: fixed;
+    inset: 0;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    text-align: center;
+    font-size: 22px;
+    letter-spacing: 1px;
+    color: var(--color-primary);
+    background: rgba(0, 0, 0, 0.55);
+    z-index: 99999;
+    pointer-events: none;
+}

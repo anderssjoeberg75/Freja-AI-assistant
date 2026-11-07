@@ -26,8 +26,9 @@
     const STORAGE_KEY = 'freja_hand_control';
 
     // Pinch ratio = thumb-index tip distance / palm size. Hysteresis avoids flicker.
-    const PINCH_ON = 0.22;
-    const PINCH_OFF = 0.38;
+    const DEFAULT_PINCH_ON = 0.22;
+    const DEFAULT_PINCH_OFF = 0.38;
+    const CAL_KEY = 'freja_hand_calibration';
     const PINCH_FRAMES = 3;           // consecutive frames needed to change pinch state
     // Relative (trackpad-style) motion. Per-frame hand movement, in normalised camera
     // units, is scaled by the viewport size times a speed-dependent gain.
@@ -65,6 +66,9 @@
         press: null,                  // { target, x, y, t, moved, ix, iy }
         trail: [],                    // recent cursor positions (for PRESS_LOOKBACK_FRAMES)
         hover: null,                  // clickable element currently under the cursor
+        // Per-user calibration (see runCalibration): pinch thresholds and a cursor-speed multiplier.
+        cal: { pinchOn: DEFAULT_PINCH_ON, pinchOff: DEFAULT_PINCH_OFF, gainScale: 1 },
+        sampler: null,                // when set, receives {ratio, px, py} for every tracked frame
     };
 
     const log = (msg, type = 'sys') => {
@@ -206,7 +210,7 @@
             const speed = Math.hypot(dx, dy);
             if (speed > DEADZONE) {
                 const t = Math.min(1, speed / FAST_SPEED);
-                const gain = GAIN_SLOW + (GAIN_FAST - GAIN_SLOW) * t * t;
+                const gain = (GAIN_SLOW + (GAIN_FAST - GAIN_SLOW) * t * t) * state.cal.gainScale;
                 const mx = dx * window.innerWidth * gain;
                 const my = dy * window.innerHeight * gain;
                 const press = state.press;
@@ -232,7 +236,8 @@
 
         const palm = dist(lm[0], lm[9]) || 1e-6;
         const ratio = dist(lm[4], lm[8]) / palm;
-        const wantPinch = state.pinched ? ratio < PINCH_OFF : ratio < PINCH_ON;
+        if (state.sampler) state.sampler({ ratio, px, py });
+        const wantPinch = state.pinched ? ratio < state.cal.pinchOff : ratio < state.cal.pinchOn;
         if (wantPinch !== state.pinched) {
             state.pinchVotes += 1;
             if (state.pinchVotes >= PINCH_FRAMES) {
@@ -327,6 +332,107 @@
         return state.loading;
     };
 
+
+    // ---------- calibration ----------
+
+    const median = (a) => { const b = [...a].sort((x, y) => x - y); return b[Math.floor(b.length / 2)]; };
+    const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+
+    // Pure: turns the samples collected in the three calibration steps into settings.
+    //   open/closed: arrays of thumb-index/palm ratios; xs/ys: palm positions while reaching.
+    // Returns null when the data is unusable (e.g. no visible difference between open and pinch).
+    const computeCalibration = ({ open, closed, xs, ys }) => {
+        if (!open || !closed || open.length < 10 || closed.length < 10) return null;
+        const o = median(open);
+        const c = median(closed);
+        if (!(o > c * 1.6) || o - c < 0.15) return null;
+        const pinchOn = clamp(c + (o - c) * 0.35, 0.08, 0.35);
+        const pinchOff = clamp(c + (o - c) * 0.65, pinchOn + 0.08, 0.6);
+        let gainScale = 1;
+        if (xs && ys && xs.length >= 10) {
+            const span = (v) => Math.max(...v) - Math.min(...v);
+            // Current gain maps a reach of ~1/GAIN_SLOW of the frame onto the whole screen;
+            // scale it so the user's own comfortable reach covers the screen instead.
+            const reach = Math.max(span(xs), span(ys) * (window.innerWidth / window.innerHeight));
+            if (reach > 0.05) gainScale = clamp((1 / GAIN_SLOW) / reach, 0.6, 2.5);
+        }
+        return { pinchOn, pinchOff, gainScale };
+    };
+
+    const loadCalibration = () => {
+        try {
+            const c = JSON.parse(localStorage.getItem(CAL_KEY) || 'null');
+            if (c && [c.pinchOn, c.pinchOff, c.gainScale].every(Number.isFinite)) state.cal = c;
+        } catch (e) { /* keep defaults */ }
+    };
+
+    const resetCalibration = () => {
+        state.cal = { pinchOn: DEFAULT_PINCH_ON, pinchOff: DEFAULT_PINCH_OFF, gainScale: 1 };
+        try { localStorage.removeItem(CAL_KEY); } catch (e) { /* ignore */ }
+        log('calibration reset to defaults');
+    };
+
+    const showCalOverlay = () => {
+        let el = document.getElementById('hand-cal-overlay');
+        if (!el) {
+            el = document.createElement('div');
+            el.id = 'hand-cal-overlay';
+            el.className = 'hand-cal-overlay';
+            el.setAttribute('role', 'status');
+            document.body.appendChild(el);
+        }
+        el.style.display = 'flex';
+        return el;
+    };
+
+    let calibrating = false;
+
+    const runCalibration = async () => {
+        if (calibrating) return null;
+        if (!state.enabled) { setStatus('Turn hand control on first'); return null; }
+        calibrating = true;
+        const overlay = showCalOverlay();
+        const data = { open: [], closed: [], xs: [], ys: [] };
+        const steps = [
+            { text: 'Hold your hand open and relaxed in front of the camera', secs: 3, key: 'open' },
+            { text: 'Now pinch thumb and index finger together and hold', secs: 3, key: 'closed' },
+            { text: 'Open your hand and move it around as far as is comfortable', secs: 5, key: 'reach' },
+        ];
+        const wasPinched = state.pinched;
+        try {
+            for (const step of steps) {
+                const until = performance.now() + step.secs * 1000;
+                state.sampler = ({ ratio, px, py }) => {
+                    if (step.key === 'reach') { data.xs.push(px); data.ys.push(py); }
+                    else data[step.key].push(ratio);
+                };
+                while (performance.now() < until) {
+                    overlay.textContent = `${step.text}  (${Math.ceil((until - performance.now()) / 1000)})`;
+                    await new Promise((r) => setTimeout(r, 100));
+                }
+                state.sampler = null;
+            }
+            const result = computeCalibration(data);
+            if (!result) {
+                overlay.textContent = 'Calibration failed - keep your hand in view and try again';
+                log('calibration failed: not enough clear open/pinch samples', 'err');
+            } else {
+                state.cal = result;
+                try { localStorage.setItem(CAL_KEY, JSON.stringify(result)); } catch (e) { /* ignore */ }
+                overlay.textContent = 'Calibration saved';
+                log(`calibrated: pinch on ${result.pinchOn.toFixed(2)} / off ${result.pinchOff.toFixed(2)}, speed x${result.gainScale.toFixed(2)}`);
+            }
+            await new Promise((r) => setTimeout(r, 1500));
+            return result;
+        } finally {
+            state.sampler = null;
+            overlay.style.display = 'none';
+            calibrating = false;
+            // Samples are taken while the user pinches, which may have fired a click; do not leave a press stuck.
+            if (!wasPinched && state.pinched && !state.press) state.pinched = false;
+        }
+    };
+
     // ---------- public on/off ----------
 
     const enable = async () => {
@@ -369,6 +475,11 @@
             if (chk.checked) { log('enabled - pinch thumb and index finger to grab'); enable(); }
             else { log('disabled'); disable(); }
         });
+        loadCalibration();
+        const calBtn = document.getElementById('btn-hand-calibrate');
+        if (calBtn) calBtn.addEventListener('click', () => runCalibration());
+        const calReset = document.getElementById('btn-hand-calibrate-reset');
+        if (calReset) calReset.addEventListener('click', resetCalibration);
         let saved = false;
         try { saved = localStorage.getItem(STORAGE_KEY) === 'true'; } catch (e) { /* ignore */ }
         if (saved) { chk.checked = true; enable(); }
@@ -378,5 +489,5 @@
     else init();
 
     // feedLandmarks lets the gesture logic be exercised without a camera (debugging/tests).
-    window.FrejaHandControl = { enable, disable, state, feedLandmarks: handleLandmarks };
+    window.FrejaHandControl = { enable, disable, state, feedLandmarks: handleLandmarks, runCalibration, resetCalibration, computeCalibration };
 })();

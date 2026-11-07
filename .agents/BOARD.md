@@ -13,6 +13,14 @@ Status: `todo · in-progress · review · blocked · done` · Priority: `P1 · P
 
 ## Active
 
+### [T-113] Hand Control Calibration + Security Issues #2-#5
+- Owner: claude
+- Status: done
+- Priority: P2
+- Created-by: scheduled audit
+- Files: `client/js/hand-control.js`, `client/index.html`, `client/style.css`, `backend/**`, `tests/**`
+- Spec: Fixed issues #2-#5 (registration closed by default, admin-gated tool/system routes, no localhost bypass behind a proxy, SSRF/key hardening). Added a Calibrate/Reset button to the Optics panel: a 3-step guided routine (open hand, pinch, reach) sets the pinch on/off thresholds and a cursor-speed multiplier, stored in localStorage (`freja_hand_calibration`). Logic unit-checked with node; not yet tried with a real hand - Anders to try.
+
 ### [T-112] Hand Gesture Pointer Control (Pinch to Grab Panels)
 - Owner: claude
 - Status: done
