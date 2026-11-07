@@ -4,7 +4,9 @@ import json
 import re
 import httpx
 from backend.services.http_client import shared_client
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from backend.models import User
+from backend.routes.auth import require_admin
 from backend.services import gemini_client
 
 router = APIRouter()
@@ -22,7 +24,8 @@ MAX_PAYLOAD_BYTES = 2_000_000
 @router.post("/api/gemini/generate")
 async def proxy_gemini_generate(
     request: Request,
-    model: str = Query(None, description="Gemini model identifier (defaults to server-configured model)")
+    model: str = Query(None, description="Gemini model identifier (defaults to server-configured model)"),
+    _admin: User = Depends(require_admin),
 ):
     if model is not None and not _MODEL_NAME_PATTERN.match(model):
         raise HTTPException(status_code=400, detail="Invalid model identifier.")

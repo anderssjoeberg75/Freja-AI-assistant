@@ -124,6 +124,9 @@ def test_non_admin_jwt_cannot_use_tool_endpoints(monkeypatch):
         h = {"Authorization": f"Bearer {token}"}
         assert client.post("/api/tools/execute", json={"name": "x"}, headers=h).status_code == 403
         assert client.get("/api/system/db-status", headers=h).status_code == 403
+        assert client.post("/api/gemini/generate", json={"contents": []}, headers=h).status_code == 403
+        assert client.post("/api/elevenlabs/tts/voice123", json={"text": "hej"}, headers=h).status_code == 403
+        assert client.post("/api/mem0/search", json={"query": "hej"}, headers=h).status_code == 403
     finally:
         with get_db_session() as db:
             db.query(User).filter(User.email == "nonadmin_tools@example.com").delete(synchronize_session=False)

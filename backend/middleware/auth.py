@@ -46,10 +46,24 @@ def reset_auth_lockout():
     _locked_until.clear()
 
 
+def _trusted_proxies() -> set[str]:
+    raw = os.environ.get("FREJA_TRUSTED_PROXIES", "")
+    return {item.strip() for item in raw.split(",") if item.strip()}
+
+
 def _client_ip(request: Request) -> str:
     host = request.client.host if request.client else "unknown"
     if host.startswith("::ffff:"):
-        return host[7:]
+        host = host[7:]
+    if host in _trusted_proxies():
+        xff = (request.headers.get("x-forwarded-for") or "").strip()
+        if xff:
+            first_ip = xff.split(",")[0].strip()
+            if first_ip:
+                return first_ip
+        xri = (request.headers.get("x-real-ip") or "").strip()
+        if xri:
+            return xri
     return host
 
 

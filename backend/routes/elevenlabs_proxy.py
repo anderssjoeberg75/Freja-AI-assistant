@@ -4,9 +4,11 @@ import httpx
 from backend.services.http_client import shared_client
 import hashlib
 import os
-from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from backend.database import get_api_key
 from backend.config import PROJECT_ROOT, ELEVENLABS_PLACEHOLDER_KEY_HASH
+from backend.models import User
+from backend.routes.auth import require_admin
 
 import re
 
@@ -42,7 +44,7 @@ def _evict_cache_if_needed():
 
 
 @router.post("/api/elevenlabs/tts/{voice_id}")
-async def proxy_elevenlabs_tts(voice_id: str, request: Request):
+async def proxy_elevenlabs_tts(voice_id: str, request: Request, _admin: User = Depends(require_admin)):
     if not _VOICE_ID_PATTERN.match(voice_id):
         raise HTTPException(status_code=400, detail="Invalid voice_id format.")
     try:

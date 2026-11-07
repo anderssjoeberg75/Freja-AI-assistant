@@ -3,8 +3,10 @@
 import re
 import httpx
 from backend.services.http_client import shared_client
-from fastapi import APIRouter, HTTPException, Request, Response, Query
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, Query
 from backend.database import get_api_key
+from backend.models import User
+from backend.routes.auth import require_admin
 
 router = APIRouter()
 
@@ -39,19 +41,19 @@ async def _forward_mem0_post(endpoint_path: str, request: Request) -> Response:
         raise HTTPException(status_code=500, detail=f"Failed to communicate with Mem0 API: {str(e)}")
 
 @router.post("/api/mem0/add")
-async def proxy_mem0_add(request: Request):
+async def proxy_mem0_add(request: Request, _admin: User = Depends(require_admin)):
     return await _forward_mem0_post("add/", request)
 
 @router.post("/api/mem0/search")
-async def proxy_mem0_search(request: Request):
+async def proxy_mem0_search(request: Request, _admin: User = Depends(require_admin)):
     return await _forward_mem0_post("search/", request)
 
 @router.post("/api/mem0/all")
-async def proxy_mem0_all(request: Request):
+async def proxy_mem0_all(request: Request, _admin: User = Depends(require_admin)):
     return await _forward_mem0_post("", request)
 
 @router.delete("/api/mem0/delete/{memory_id}")
-async def proxy_mem0_delete(memory_id: str):
+async def proxy_mem0_delete(memory_id: str, _admin: User = Depends(require_admin)):
     api_key = get_mem0_api_key()
     if not api_key:
         raise HTTPException(status_code=400, detail="Mem0 API key is not configured on the server.")
@@ -70,7 +72,7 @@ async def proxy_mem0_delete(memory_id: str):
         raise HTTPException(status_code=500, detail=f"Failed to communicate with Mem0 API: {str(e)}")
 
 @router.delete("/api/mem0/wipe")
-async def proxy_mem0_wipe(user_id: str = Query(..., description="User ID to wipe memories for")):
+async def proxy_mem0_wipe(user_id: str = Query(..., description="User ID to wipe memories for"), _admin: User = Depends(require_admin)):
     api_key = get_mem0_api_key()
     if not api_key:
         raise HTTPException(status_code=400, detail="Mem0 API key is not configured on the server.")

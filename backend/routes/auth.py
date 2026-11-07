@@ -189,7 +189,8 @@ def register(req: RegisterRequest, request: Request):
             status_code=403,
             detail="Registration is disabled. Ask the administrator to create an account.",
         )
-    ip = request.client.host if request.client else "unknown"
+    from backend.middleware.auth import _client_ip
+    ip = _client_ip(request)
     _check_auth_rate_limit(f"register:{ip}", max_attempts=5, window_secs=300)
 
     email_clean = req.email.strip().lower()
@@ -224,7 +225,8 @@ def register(req: RegisterRequest, request: Request):
 
 @router.post("/login", response_model=TokenResponse)
 def login(req: LoginRequest, request: Request):
-    ip = request.client.host if request.client else "unknown"
+    from backend.middleware.auth import _client_ip
+    ip = _client_ip(request)
     _check_auth_rate_limit(f"login:{ip}", max_attempts=10, window_secs=300)
 
     email_clean = req.email.strip().lower()
