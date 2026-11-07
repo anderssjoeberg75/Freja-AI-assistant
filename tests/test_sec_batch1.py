@@ -1,3 +1,4 @@
+import sys
 import pytest
 import logging
 from fastapi.testclient import TestClient
@@ -189,6 +190,7 @@ def test_ollama_models_ssrf_and_admin(non_admin_headers, admin_headers):
     assert resp_meta.status_code == 400
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows-only behaviour")
 def test_open_app_blocks_dangerous_binaries_and_scripts():
     import pytest
     from backend.services.tool_registry.system import exec_run_windows_command

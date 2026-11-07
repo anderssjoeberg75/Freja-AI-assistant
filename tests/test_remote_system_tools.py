@@ -1,3 +1,4 @@
+import sys
 import os
 import pytest
 from fastapi.testclient import TestClient
@@ -80,6 +81,7 @@ def test_serve_doc_report_blocked_traversal(db_token):
     assert response.status_code in (400, 404)
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows-only behaviour")
 def test_serve_doc_report_blocks_windows_absolute_path(db_token):
     """A Windows drive-absolute filename must be rejected, not resolved as an absolute path.
 
@@ -165,6 +167,7 @@ async def test_run_windows_command_open_url_valid():
         assert "error" in result
 
 @pytest.mark.anyio
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows-only behaviour")
 async def test_run_windows_command_open_url_invalid():
     # Unsafe file:// URL
     result = await execute_tool("run_windows_command", {

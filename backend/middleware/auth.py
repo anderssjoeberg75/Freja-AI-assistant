@@ -53,6 +53,23 @@ def _client_ip(request: Request) -> str:
     return host
 
 
+FORWARDING_HEADERS = ("x-forwarded-for", "forwarded", "x-real-ip", "x-forwarded-host")
+
+
+def is_local_bypass(request: Request) -> bool:
+    """True only for a genuine loopback caller with the bypass explicitly enabled.
+
+    A reverse proxy on the same host makes every remote request arrive from 127.0.0.1, which
+    would otherwise skip authentication entirely (issue #4). A proxy normally adds a
+    forwarding header, so a request carrying one is never treated as a local caller.
+    """
+    if os.environ.get("FREJA_ALLOW_LOCALHOST_BYPASS", "").lower() not in ("true", "1", "yes"):
+        return False
+    if any(h in request.headers for h in FORWARDING_HEADERS):
+        return False
+    return _client_ip(request) in ("127.0.0.1", "::1", "localhost")
+
+
 def _is_locked_out(ip: str) -> bool:
     unlock_at = _locked_until.get(ip)
     if unlock_at is None:
@@ -112,6 +129,13 @@ def _cors_response(request: Request, status_code: int, content: dict, headers: d
     return JSONResponse(status_code=status_code, content=content, headers=res_headers)
 
 
+def _user_is_active(user_id: int) -> bool:
+    from backend.database import get_db_session
+    from backend.models import User
+    with get_db_session() as db:
+        return db.query(User).filter(User.id == user_id, User.is_active == 1).first() is not None
+
+
 class FrejaAuthMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
         path = request.url.path
@@ -158,8 +182,7 @@ class FrejaAuthMiddleware(BaseHTTPMiddleware):
         #    callers from *any* address - combined with `GET /api/keys?unmask=true` and the
         #    wildcard CORS policy, that exposed every stored secret to anyone who could reach
         #    the port. Keep this an AND, and keep the default off.
-        bypass_enabled = os.environ.get("FREJA_ALLOW_LOCALHOST_BYPASS", "").lower() in ("true", "1", "yes")
-        if bypass_enabled and ip in ("127.0.0.1", "::1", "localhost"):
+        if is_local_bypass(request):
             _record_success(ip)
             return await call_next(request)
 
@@ -168,7 +191,10 @@ class FrejaAuthMiddleware(BaseHTTPMiddleware):
         if auth_header and auth_header.startswith("Bearer "):
             token_str = auth_header[7:].strip()
             try:
-                jwt.decode(token_str, JWT_SECRET, algorithms=[JWT_ALGORITHM])
+                payload = jwt.decode(token_str, JWT_SECRET, algorithms=[JWT_ALGORITHM])
+                # The token must belong to an existing, active account (issue #3).
+                if not _user_is_active(int(payload.get("sub"))):
+                    raise ValueError("inactive or unknown user")
                 _record_success(ip)
                 return await call_next(request)
             except Exception:
