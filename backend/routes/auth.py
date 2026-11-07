@@ -151,8 +151,36 @@ def get_current_user(token: str | None = Depends(oauth2_scheme)) -> User:
         return user
 
 
+def _registration_allowed(request: Request) -> bool:
+    """Self-service sign-up is closed by default.
+
+    /api/auth/register is exempt from FrejaAuthMiddleware, and the middleware accepts ANY
+    valid JWT for the rest of /api/. Open registration therefore handed every network caller
+    a token that unlocked the tool, LLM-proxy and status endpoints. Registration now needs
+    either FREJA_ALLOW_REGISTRATION=true or the master X-Freja-Token (admin creating users).
+    """
+    import os
+    import secrets
+    if os.environ.get("FREJA_ALLOW_REGISTRATION", "").lower() in ("true", "1", "yes"):
+        return True
+    supplied = (request.headers.get("X-Freja-Token") or "").strip()
+    if not supplied:
+        return False
+    try:
+        from backend.database import get_api_key
+        expected = (get_api_key("freja_access_token") or "").strip()
+    except Exception:
+        return False
+    return bool(expected) and secrets.compare_digest(supplied, expected)
+
+
 @router.post("/register", response_model=TokenResponse)
 def register(req: RegisterRequest, request: Request):
+    if not _registration_allowed(request):
+        raise HTTPException(
+            status_code=403,
+            detail="Registration is disabled. Ask the administrator to create an account.",
+        )
     ip = request.client.host if request.client else "unknown"
     _check_auth_rate_limit(f"register:{ip}", max_attempts=5, window_secs=300)
 
