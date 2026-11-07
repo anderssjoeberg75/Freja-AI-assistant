@@ -1,10 +1,10 @@
 # 🌌 F.R.E.J.A. // Fully Responsive Electronic Judicial Assistant
 
-> **Holographic Neural Interface powered by Gemini AI, Web Audio, & Web Speech APIs**
+> **Holographic Neural Interface powered by Local Llama (`llama.cpp`), Google Gemini, OmniRoute, MediaPipe Vision, Web Audio & Web Speech APIs**
 
-Welcome to **F.R.E.J.A. (Freja)** – a premium, cyberpunk-inspired AI assistant equipped with advanced voice controls, a holographic particle reactor, long-term neural memory, health & fitness integrations (Garmin, Strava, Withings, Fitbit, Rouvy, Google Calendar, AI Personal Trainer), and real-time multimodal optical scanning (webcam support).
+Welcome to **F.R.E.J.A. (Freja)** – a futuristic, cyberpunk-inspired personal AI assistant equipped with full-duplex voice controls (with instant Barge-In interrupt), a 3D Living Dust Orb visualizer, MediaPipe hand-gesture pointer control, 3D biometric face recognition, live screen/window sharing, an autonomous visual Playwright browser agent, persistent project workspaces, long-term neural memory, and coding assistance via Antigravity + OmniRoute.
 
-F.R.E.J.A. is built using pure modern web standards (Vanilla HTML5, CSS3, ES6 Javascript) and has been fully modularized into clean, independent files with an event-driven architecture (`FrejaEventBus`) to ensure maximum performance, maintainability, and code readability.
+F.R.E.J.A. is built using pure modern web standards (Vanilla HTML5, CSS3, ES6 JavaScript) served alongside a unified **FastAPI** backend on port `8888` (`http://localhost:8888`) with an event-driven architecture (`FrejaEventBus`) for maximum performance, maintainability, and zero-friction local operation.
 
 ---
 
@@ -130,24 +130,25 @@ To run the F.R.E.J.A. Backend automatically in the background on system boot (e.
 
 ---
 
-## 🌐 Client-Backend Architecture
+## 🌐 Unified Client & Backend Architecture
 
-F.R.E.J.A. is strictly divided into a **Frontend Client HUD** and a **FastAPI Backend Server & Admin Control Panel**:
-- **Backend Admin GUI (`http://localhost:8000/`)**: Served by `server.py`. Contains strictly server-side configurations, API key database management, integration credentials (Telegram, Garmin, Strava, Withings, Google Calendar, Instagram/Meta), backend tool permission toggles, and live server status.
-- **Client HUD (`http://localhost:5000/` or `http://localhost:8000/client/`)**: Holographic AI Assistant interface containing voice controls, speech synthesis, optics camera scanner, Arc Reactor visualizer, personal health & fitness dashboards, and neural memory vault.
+F.R.E.J.A. runs as a **Unified Single-Server Application** on port **`8888`** (`server.py`), while still supporting an optional standalone client proxy (`run_client.py` on port `5000`) if desired:
+- **Unified HUD & Control Center (`http://localhost:8888/`)**: Served directly by `server.py`. Hosts the complete holographic AI interface (Living Dust Orb, voice & barge-in controls, Neural Optics scanner, hand-gesture pointer, biometric Face ID, Visual Web Agent, Project Workspaces, and Neural Memory Vault) **and** the unified **System & Interface Control Center** modal (`#modal-settings` — AI provider selection, Llama/Gemini configuration, ElevenLabs voice synthesis, security settings, tool permission toggles, and live backend logs).
+- **Zero-Login Instant Startup**: Starts directly into the neural HUD without login barriers; loopback (`localhost` / `127.0.0.1`) is trusted automatically while remote LAN/WAN requests are protected by the encrypted `X-Freja-Token` middleware and optional IP allowlist.
+- **Legacy Redirects**: Visiting `/admin` automatically redirects to `/`, and static assets resolve at both root (`/app.js`) and `/client/app.js` for backward compatibility.
 
 ---
 
 ## 🚀 Running the Project
 
-### 1. Start the Backend Server & Admin Panel
-Ensure your virtual environment is active, then run:
+### 1. Quick Start (Unified Mode on Port 8888 — Recommended)
+On Windows, simply run `start-freja.bat` (or launch `server.py` directly):
 ```bash
 python server.py
 ```
-- Open **Backend Admin Control Panel**: `http://localhost:8000/`
+Then open **`http://localhost:8888/`** in your browser. Both the HUD and all `/api/*` endpoints run together on port `8888`.
 
-### 2. Start the Client Assistant HUD (Standalone — Recommended)
+### 2. Optional Standalone Client Proxy (`run_client.py`)
 
 Leave the backend running from step 1 and follow these steps in a **second** terminal:
 
@@ -367,42 +368,35 @@ To unlock F.R.E.J.A.'s full cognitive capabilities, configure your credentials i
 
 ---
 
-## 🧠 AI Providers — Google Gemini and self-hosted Ollama
+## 🧠 AI Providers — Self-Hosted Llama (`llama.cpp`), Google Gemini & OmniRoute
 
-F.R.E.J.A. can run on Google's Gemini API, on a self-hosted [Ollama](https://ollama.com)
-server, or on both with automatic failover. Everything is configured in the **Backend
-Control Center** (`/admin`) under *Core API Credentials & Security* — no code change, no
-redeploy.
+F.R.E.J.A. defaults to running on your self-hosted **Llama** server (`llama.cpp` / `llama-server` or Ollama on `http://192.168.107.15:11434`, model `gemma4:12b`), on Google's **Gemini API**, or on both with automatic failover. Everything is configured live in the HUD's **System & Interface Control Center** (`⚙️` icon in the top-right header) under *AI Provider & LLM Models*.
 
 ### Choosing the provider
 
-| Setting | Meaning |
-| --- | --- |
-| `auto` | Ollama first, Gemini as fallback. Nothing leaves the LAN unless the local server fails. |
-| `auto_gemini` | Gemini first, Ollama as fallback. Use this when the local box is slow or down. |
-| `ollama` | Pinned to the local server. **No fallback** — a failure surfaces as an error rather than silently going to Google. |
-| `gemini` | Pinned to the Google API. No fallback. |
+| Setting | UI Label | Meaning |
+| --- | --- | --- |
+| `ollama` *(Default)* | **Llama only (192.168.107.15)** | Pinned to the local Llama server. **No Google API key required** — works 100% locally on your LAN, including multimodal vision frames and tool calling. |
+| `auto` | **Auto — Llama first, Gemini as fallback** | Uses the local Llama server first and falls back to Gemini only if the local server is unreachable. |
+| `auto_gemini` | **Auto — Gemini first, Llama as fallback** | Uses Google Gemini first and falls back to the local Llama server if Gemini fails or hits quota limits. |
+| `gemini` | **Google Gemini only** | Pinned to the Google Gemini API. |
 
-The choice governs the main chat, the personal trainer, the learning engine and Codex —
-everything that goes through `backend/services/llm_client.py`. The **Telegram bot always
-uses Gemini**, because it depends on Gemini's tool-calling loop.
+The backend (`backend/services/ollama_client.py` and `backend/routes/gemini_proxy.py`) automatically detects whether `http://192.168.107.15:11434` is serving the native Ollama API (`/api/chat`, `/api/tags`) or `llama.cpp`'s OpenAI-compatible API (`/v1/chat/completions`, `/v1/models`), and translates multimodal webcam/screen images and tool-calling loops seamlessly.
 
-The **AI PROVIDER** card at the top of the portal shows which engine would answer right
-now, with one light per provider: green when the backend can reach it, red when it cannot
-(hover the light for the reason). Freja is told the same facts in her system prompt — the
-provider setting, both models, both machines, which integrations are configured, which
-tools are permanently allowed, and which engine is serving the current reply. Ask her and
-she answers from that block instead of guessing. Credentials never appear in it; keys are
-reported only as *configured* / *not configured*.
+### 🚀 OmniRoute + Antigravity Coding Gateway (`192.168.107.15:20128`)
 
-### Ollama settings
+For programming, debugging, and codebase engineering tasks, F.R.E.J.A. is integrated with **OmniRoute** (`v3.8.53`, running as a persistent `systemd` service `omniroute.service` on `http://192.168.107.15:20128`) and **Antigravity**:
+- **`antigravity_coding_help` Tool**: Whenever you ask Freja for coding help, refactoring, or debugging, she invokes `antigravity_coding_help` (`backend/services/codex_service.py`), which routes the request through OmniRoute's intelligent model combos (`best-coding` $\rightarrow$ `auto` $\rightarrow$ `unlimited-local` on `llama-local/gemma4:12b`) with local Llama fallback.
+- **Stacked Token Compression (RTK + Caveman)**: OmniRoute applies Rust Token Killer (RTK) + Caveman prompt compression (`60–85%` token reduction) before upstream dispatch and automatically rotates providers if any rate limit or token quota is reached.
+
+### Llama server settings
 
 | Key | Default | Purpose |
 | --- | --- | --- |
-| `freja_ollama_base_url` | `http://192.168.107.15:11434` | Where the Ollama server listens. |
-| `freja_ollama_model` | `qwen2.5:14b` | Model name. The portal's picker lists what is actually installed on that server. |
+| `freja_ollama_base_url` | `http://192.168.107.15:11434` | Where the Llama (`llama-server` / Ollama) instance listens. |
+| `freja_ollama_model` | `gemma4:12b` | Active local model name (populated dynamically from `/v1/models` or `/api/tags`). |
 | `freja_ollama_num_ctx` | `12288` | Context window (prompt + reply) per request. |
-| `freja_ollama_keep_alive` | `30m` | How long Ollama keeps the model loaded. `-1` keeps it loaded forever. |
+| `freja_ollama_keep_alive` | `30m` | How long the server keeps the model loaded in VRAM. |
 
 **About `num_ctx`:** it decides how much VRAM the model needs, so it is the number that
 determines whether the model still fits on the GPU. Measured on this project's server:
@@ -527,9 +521,25 @@ from beyond your own machine. Both are comma-separated, and both always allow lo
 
 ## ⚡ Core Features
 
-* 🌀 **Holographic Arc Reactor Core**: An interactive HTML5 Canvas visualizer that pulses, rotates, and displays real-time frequency equalizers reflecting your active microphone capture or assistant speech.
-* 🎙️ **Hands-free Voice Controls**: Speak naturally after activating the microphone. F.R.E.J.A. automatically pauses speech recognition while speaking to prevent capturing its own voice loop.
-* 👁️ **Neural Optics Scanner**: Choose your webcam directly from the HUD panel. F.R.E.J.A. captures frames in the background to analyze objects, expressions, or visual queries via Gemini's multimodal vision model.
+* 🌀 **Living Dust Orb 3D Core (`<dust-orb>`)**: An interactive WebGL/Three.js particle visualizer in the center of the HUD that reacts to your voice, assistant speech, and theme color. Click (or pinch with hand control) on the orb to toggle microphone listening, or drag to rotate it in 3D.
+* 🗣️ **Full-Duplex Voice Controls with Instant "Barge-In" Interrupt**: Speak naturally after activating the microphone. With **Voice Barge-In (Interrupt)** (`#chk-barge-in`) enabled, you can interrupt F.R.E.J.A. mid-sentence simply by speaking (or saying *"Stopp"*, *"Vänta"*, *"Tyst"*, *"Freja"*, or pressing `Esc`) — she immediately silences ElevenLabs/browser speech playback and listens to your new instruction. Microphone capture uses hardware echo cancellation, noise suppression, and auto-gain without speaker feedback.
+* 🖐️ **MediaPipe Hand Gesture Pointer Control (`client/js/hand-control.js`)**: Control the entire HUD hands-free via your webcam using the locally bundled MediaPipe `HandLandmarker` model (`client/models/hand_landmarker.task`):
+  * **Direct Pointer Mode (Center-Box Scaling) & Trackpad Mode**: Maps the middle region of the camera frame to 100% of the screen via your index fingertip (`landmark 8`) with Lerp smoothing, or switch to relative palm trackpad mode (`#select-hand-mode`).
+  * **Magnetic "Snap-to-Button" with Hysteresis (`50px` snap / `100px` release)**: Automatically locks the cursor onto nearby buttons, switches, and inputs within `50px` and holds the lock until your hand moves more than `100px` away, preventing finger movement during a pinch from missing targets.
+  * **Separate Gestures for Clicking vs. Window Dragging**: **Pinch** (thumb + index tip) performs a clean click on the locked control, while a **Closed Fist** (all 4 fingers folded toward the wrist) grabs and drags HUD panels or modals anchored on the stable wrist landmark (`landmark 0`).
+  * **Live Cyan Hand Skeleton & FPS Overlay (`#hand-skeleton-canvas`)**: Renders all 21 hand landmarks, skeleton connections, active center-box boundary, gesture state (`TRACKING`, `SNAP LOCK`, `PINCH CLICK`, `FIST DRAG`), and live FPS directly over the camera preview, alongside a 3-step personal calibration wizard (`#btn-hand-calibrate`).
+* 🖥️ **Neural Optics Multi-Camera & Live Screen Sharing (`client/camera.js`, `backend/routes/optics.py`)**:
+  * **Multi-Camera Hardware Selection**: Enforces `{ deviceId: { exact: deviceId } }` with automatic driver release delays and DOM option signature caching so switching between multiple connected webcams works reliably.
+  * **Live Screen / Window Sharing (`🖥️ Share Screen / Window (Live)`)**: Select screen sharing directly in the **Camera Input** dropdown to stream any monitor or application window (`1024x576`) into F.R.E.J.A.'s vision pipeline, or let F.R.E.J.A. invoke the `capture_screen` tool (`/api/optics/screen-snapshot`) to inspect your desktop on demand.
+* 👁️ **Biometric 3D Face Recognition & Face Lock (`client/js/face-auth.js`)**:
+  * Uses the locally bundled MediaPipe `FaceLandmarker` model (`client/models/face_landmarker.task`) to extract a pose- and scale-invariant 3D facial geometry vector (normalized by nose tip and inter-ocular distance) and verify your identity via cosine similarity (`/api/optics/face-reference`).
+  * Enroll your face with one click (**Enroll Face**) and optionally enable **Biometric Face Lock** (`#chk-face-lock`) to automatically lock the HUD when you step away and unlock it the instant your face returns to the camera view.
+* 🌐 **Visual Playwright Web Browser Agent (`backend/services/web_agent_service.py`, `#modal-web-agent`)**:
+  * Open the **Visual Web Agent** window (globe icon in the header or via the `run_web_agent` voice/chat tool) to launch a live Playwright Chromium/Edge browser session inside the HUD.
+  * View real-time JPEG screenshots of the browser viewport, **click directly on the screenshot** to send mouse clicks at exact `(x, y)` coordinates, type into fields, scroll, or give F.R.E.J.A. an autonomous multi-step web task.
+* 📁 **Project Workspaces (`backend/services/project_service.py`, `#modal-projects`)**:
+  * Organize your work into persistent project workspaces (`projects/<name>/notes/`, `browser/`, `artifacts/`, `chat_history.jsonl`) via the header workspace button (`[📁 default]`) or voice commands (`manage_projects` tool: *"Skapa projektet..."*, *"Byt till projektet..."*).
+* 🪟 **Draggable HUD Panels & Modals (`client/js/window-drag.js`)**: Drag any HUD panel or modal dialog by its header, with automatic viewport boundary clamping, persistent panel positions in `localStorage`, and double-click to reset.
 * 🧠 **Neural Memory Vault**: Remembers personal details, names, cities, and habits across sessions. Open the Vault modal (brain icon in the header) to view, add, or purge engram cards manually.
 * 🏃 **Health & Fitness Dashboards**: Synchronize Garmin Fit metrics, Strava activity logs, Withings measurements, and Google Calendar events into an AI-powered Personal Trainer dashboard.
 * 🛟 **Syncs Fail Loudly, Never Destructively**: A sync that cannot reach its provider reports an error instead of quietly substituting demo data, and never reports success for a run that did not happen. Strava's "overwrite" re-sync replaces history in a single transaction, so an expired token or a rate limit leaves the existing activities untouched rather than wiping them. The Google Calendar cleanup pass only prunes events inside the window it actually fetched, so PT sessions booked further ahead are not deleted locally while still live in Google.
@@ -563,33 +573,41 @@ from beyond your own machine. Both are comma-separated, and both always allow lo
 The application separates the client frontend from focused backend modules:
 
 ```
-├── client/                     # Frontend Static Files
-│   ├── index.html              # HUD panel layouts, diagnostics grids, and modals
+├── client/                     # Frontend Static Files (served at / and /client)
+│   ├── index.html              # Unified HUD layout, panels, and control modals
 │   ├── google_callback.html    # Cross-origin Google Calendar OAuth redirect handler
 │   ├── style.css               # Glassmorphism grids, animations, and theme variables
 │   ├── app.js                  # Browser-side UI orchestration and DOM bindings
-│   ├── gemini.js               # Gemini client and multimodal context handling
+│   ├── gemini.js               # AI client (Llama / Gemini proxy) & multimodal frame capture
 │   ├── memory.js               # Mem0 integration and local memory fallback
-│   ├── speech.js               # Speech-to-Text and Text-to-Speech engines
-│   ├── camera.js               # Webcam capture modules
+│   ├── speech.js               # STT/TTS engine with full-duplex Barge-In interrupt
+│   ├── camera.js               # Multi-camera & live Screen/Window sharing module
 │   ├── diagnostics.js          # HUD diagnostics indicators
-│   ├── sound.js                # UI sound synthesis
-│   ├── theme.js                # System theme switcher
-│   ├── visualizer.js           # Holographic Arc Reactor visualizer
-│   └── js/                     # UI components modules
+│   ├── sound.js                # Procedural Web Audio synthesizer & mic echo cancellation
+│   ├── theme.js                # System theme switcher (Cyan, Amber, Crimson, Emerald + Light Mode)
+│   ├── visualizer.js           # Living Dust Orb 3D & Arc Reactor visualizers
+│   ├── models/                 # Locally bundled MediaPipe vision models
+│   │   ├── hand_landmarker.task # 21-point 3D Hand Landmarker model
+│   │   └── face_landmarker.task # 478-point 3D Face Landmarker model
+│   └── js/                     # Modular UI & interaction controllers
 │       ├── event-bus.js        # Decoupled Pub/Sub event bus & state manager
 │       ├── ui-init.js          # UI initialization
-│       ├── ui-events.js        # Event listener bindings
+│       ├── ui-events.js        # Event listener bindings & unified settings controller
 │       ├── ui-tools.js         # Tool call & terminal log rendering
-│       └── ui-dashboards.js    # Health & Fitness dashboard visualizations
-├── server.py                   # FastAPI backend server launcher (optional static server)
+│       ├── ui-dashboards.js    # Dashboards & integrations controller
+│       ├── window-drag.js      # Draggable HUD panels & modals with viewport clamping
+│       ├── hand-control.js     # MediaPipe hand pointer, magnetic snap & closed-fist drag
+│       ├── face-auth.js        # Biometric 3D face recognition & HUD Face Lock
+│       └── workspace-web-panels.js # Visual Web Agent & Project Workspaces UI controller
+├── server.py                   # Unified FastAPI server (serves HUD + API on port 8888)
+├── start-freja.bat             # One-click Windows launcher & autostart script
 ├── backend/                    # Python Backend Application
-│   ├── config.py               # Runtime paths and environment configuration
-│   ├── database.py             # SQLite schema initialization and migrations
-│   ├── middleware/             # Backend middleware (CORS, Auth)
-│   ├── routes/                 # Domain-specific HTTP handlers (Garmin, Strava, Calendar, Trainer, etc.)
-│   └── services/               # External integration services & Tool Registry
-└── tests/                      # Backend route regression test suite
+│   ├── config.py               # Runtime paths and environment configuration (default port 8888)
+│   ├── database.py             # SQLite schema initialization, encryption & tool permissions
+│   ├── middleware/             # Backend middleware (CORS, Auth with localhost bypass)
+│   ├── routes/                 # Domain-specific HTTP handlers (LLM, Optics, Web Agent, Projects, etc.)
+│   └── services/               # LLM/Llama/OmniRoute clients, Web Agent, Project Manager & Tool Registry
+└── tests/                      # Automated pytest regression suite
 ```
 
 Backend routes are registered centrally but implemented in focused domain modules. This keeps the server entry point small and makes route behavior independently testable.
