@@ -10,6 +10,17 @@ client = TestClient(app)
 
 
 @pytest.fixture(autouse=True)
+def allow_registration(monkeypatch):
+    monkeypatch.setenv("FREJA_ALLOW_REGISTRATION", "true")
+
+
+def test_register_disabled_by_default(monkeypatch):
+    monkeypatch.delenv("FREJA_ALLOW_REGISTRATION", raising=False)
+    resp = client.post("/api/auth/register", json={"email": "nobody_x@example.com", "password": "password123"})
+    assert resp.status_code == 403
+
+
+@pytest.fixture(autouse=True)
 def setup_db():
     init_db()
     with get_db_session() as db:
