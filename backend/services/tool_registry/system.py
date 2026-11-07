@@ -122,8 +122,11 @@ async def exec_run_windows_command(args):
     import subprocess
     import asyncio
 
-    if os.name != "nt":
-        return {"error": "This tool is currently only available on Windows systems."}
+    # Input validation below runs on every platform, so the security checks are enforced
+    # (and testable) everywhere. The Windows-only guard sits immediately before each OS call,
+    # so nothing is ever launched or executed on a non-Windows host.
+    windows_only_error = {"error": "This tool is currently only available on Windows systems."}
+    is_windows = os.name == "nt"
 
     action_type = args.get("action_type", "").strip()
     target = args.get("target", "").strip()
@@ -158,6 +161,8 @@ async def exec_run_windows_command(args):
         ext = os.path.splitext(target.lower())[1]
         if ext in BLOCKED_EXTENSIONS:
             return {"error": f"Security error: Executable script files with extension '{ext}' are not allowed via open_app."}
+        if not is_windows:
+            return windows_only_error
         try:
             os.startfile(target)
             return {"status": "success", "message": f"Launched the application '{target}'."}
@@ -170,6 +175,8 @@ async def exec_run_windows_command(args):
         target_lower = target.lower()
         if not (target_lower.startswith("http://") or target_lower.startswith("https://") or target_lower.startswith("mailto:")):
             return {"error": "Security error: Only http://, https:// and mailto: addresses are allowed."}
+        if not is_windows:
+            return windows_only_error
         try:
             webbrowser.open(target)
             return {"status": "success", "message": f"Opened the web address '{target}'."}
@@ -178,6 +185,8 @@ async def exec_run_windows_command(args):
 
     elif action_type == "open_folder":
         # Open a directory path in Windows Explorer.
+        if not is_windows:
+            return windows_only_error
         if not os.path.exists(target):
             return {"error": f"The path '{target}' was not found."}
         if not os.path.isdir(target):
@@ -228,6 +237,8 @@ async def exec_run_windows_command(args):
         if base_cmd_name == "git" and any(a.startswith("-") for a in cmd_args[1:]):
             return {"error": "Security error: git arguments starting with '-' are not allowed here."}
 
+        if not is_windows:
+            return windows_only_error
         try:
             # Execute command directly with safe structured argument array (bypassing the shell)
             proc = await asyncio.create_subprocess_exec(
