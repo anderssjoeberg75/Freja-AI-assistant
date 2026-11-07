@@ -3,7 +3,7 @@ import uuid
 from fastapi import APIRouter, HTTPException, Request, BackgroundTasks, Depends
 from backend.services.tool_registry import TOOL_DECLARATIONS, TOOL_PERMISSION_KEYS, execute_tool
 from backend.database import get_api_key
-from backend.routes.auth import get_current_user_from_token
+from backend.routes.auth import get_current_user_from_token, require_admin
 from backend.models import User
 
 router = APIRouter()
@@ -161,7 +161,7 @@ async def get_tools_metadata():
     ]
 
 @router.post("/api/tools/execute")
-async def post_execute_tool(request: Request, background_tasks: BackgroundTasks):
+async def post_execute_tool(request: Request, background_tasks: BackgroundTasks, _admin: User = Depends(require_admin)):
     """Starts a tool in the background and returns a task_id immediately."""
     try:
         body = await request.json()
@@ -200,7 +200,7 @@ async def post_execute_tool(request: Request, background_tasks: BackgroundTasks)
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.get("/api/tools/status/{task_id}")
-async def get_tool_status(task_id: str):
+async def get_tool_status(task_id: str, _admin: User = Depends(require_admin)):
     """Returns the status and result/error of a background task."""
     task = TOOL_TASKS.get(task_id)
     if not task:
@@ -227,7 +227,7 @@ async def post_grant_once(request: Request, current_user: User = Depends(get_cur
     return {"status": "granted", "name": name, "expires_in": ONE_TIME_GRANT_TTL_SECONDS}
 
 @router.post("/api/tools/cancel_download")
-async def post_cancel_download():
+async def post_cancel_download(_admin: User = Depends(require_admin)):
     """Aborts/cancels any active learning task."""
     try:
         from backend.services.learning_service import cancel_learning

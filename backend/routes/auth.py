@@ -97,12 +97,8 @@ def get_current_user_from_token(request: Request, token: str | None = Depends(oa
 
     # Support master token authentication via X-Freja-Token or localhost bypass for admin user (user_id = 1)
     if request:
-        import os
-        ip = request.client.host if request.client else "unknown"
-        if ip.startswith("::ffff:"):
-            ip = ip[7:]
-        bypass_enabled = os.environ.get("FREJA_ALLOW_LOCALHOST_BYPASS", "").lower() in ("true", "1", "yes")
-        if bypass_enabled and ip in ("127.0.0.1", "::1", "localhost"):
+        from backend.middleware.auth import is_local_bypass
+        if is_local_bypass(request):
             with get_db_session() as db:
                 user = db.query(User).filter(User.id == 1, User.is_active == 1).first()
                 if not user:
@@ -130,18 +126,30 @@ def get_current_user_from_token(request: Request, token: str | None = Depends(oa
     )
 
 
+def require_admin(user: User = Depends(get_current_user_from_token)) -> User:
+    """Dependency for routes only the administrator (user id 1) may call."""
+    if not user.is_active or user.id != 1:
+        raise HTTPException(status_code=403, detail="Administrator access required.")
+    return user
+
+
 def get_current_user(token: str | None = Depends(oauth2_scheme)) -> User:
-    """Dependency that returns the authenticated User from JWT token, or falls back to user_id=1 for single-tenant mode."""
+    """Dependency that returns the authenticated User from JWT token, or falls back to user_id=1 for single-tenant mode.
+
+    A token that was supplied but is invalid, expired or belongs to an inactive/unknown user is
+    rejected with 401 rather than silently resolved to the admin account (issue #3). The
+    middleware has already authenticated callers that send no token."""
     if token:
         try:
             payload = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGORITHM])
             user_id = int(payload.get("sub"))
-            with get_db_session() as db:
-                user = db.query(User).filter(User.id == user_id, User.is_active == 1).first()
-                if user:
-                    return user
         except (jwt.PyJWTError, ValueError, TypeError):
-            pass
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired token")
+        with get_db_session() as db:
+            user = db.query(User).filter(User.id == user_id, User.is_active == 1).first()
+            if not user:
+                raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found")
+            return user
 
     # Fallback to default primary user (user_id = 1) for backward compatibility
     with get_db_session() as db:
@@ -194,8 +202,6 @@ def register(req: RegisterRequest, request: Request):
         if existing:
             _record_auth_failure(f"register:{ip}")
             raise HTTPException(status_code=400, detail="This email address is already registered.")
-
-        _record_auth_failure(f"register:{ip}")
 
         user = User(
             email=email_clean,

@@ -18,7 +18,7 @@ from fastapi.responses import FileResponse, Response
 from backend.config import PROJECT_ROOT, DB_FILE
 from backend.database import get_all_api_keys, get_api_key, set_api_key
 from backend.models import User
-from backend.routes.auth import get_current_user, get_current_user_from_token
+from backend.routes.auth import get_current_user, get_current_user_from_token, require_admin
 
 router = APIRouter()
 
@@ -160,7 +160,7 @@ async def get_token_qr(request: Request, url: str = Query("", description="Overr
 
 
 @router.get("/api/system/db-status")
-async def get_db_status_endpoint():
+async def get_db_status_endpoint(_admin: User = Depends(require_admin)):
     from backend.database import get_db_info
     return get_db_info()
 
@@ -242,7 +242,7 @@ LAST_CLIENT_HOSTNAME = "Unknown"
 
 
 @router.post("/api/client/heartbeat")
-async def client_heartbeat(request: Request):
+async def client_heartbeat(request: Request, _user: User = Depends(get_current_user_from_token)):
     """Periodic endpoint called by the Web HUD client to report activity."""
     global LAST_HEARTBEAT_TIME, LAST_HEARTBEAT_INFO, LAST_CLIENT_HOSTNAME
     import time
@@ -330,10 +330,10 @@ async def get_gemini_models():
     if not api_key:
         return fallback_models
 
-    url = f"https://generativelanguage.googleapis.com/v1beta/models?key={api_key}"
+    url = "https://generativelanguage.googleapis.com/v1beta/models"
     try:
         async with shared_client() as client:
-            resp = await client.get(url, timeout=5.0)
+            resp = await client.get(url, headers={"x-goog-api-key": api_key}, timeout=5.0)
             if resp.status_code == 200:
                 data = resp.json()
                 models = data.get("models", [])
@@ -368,6 +368,22 @@ async def get_gemini_models():
     return fallback_models
 
 
+def _reject_unsafe_base_url(hostname: str):
+    """SSRF guard: resolve the host and refuse link-local (cloud metadata), unspecified and
+    multicast targets. Private LAN and loopback stay allowed because the model server is
+    normally self-hosted on the LAN."""
+    import ipaddress
+    import socket
+    try:
+        infos = socket.getaddrinfo(hostname, None)
+    except socket.gaierror:
+        raise HTTPException(status_code=400, detail="Ogiltig base_url. Värdnamnet kunde inte slås upp.")
+    for info in infos:
+        addr = ipaddress.ip_address(info[4][0].split("%")[0])
+        if addr.is_link_local or addr.is_unspecified or addr.is_multicast or addr.is_reserved:
+            raise HTTPException(status_code=400, detail="Otillåten nätverksadress för base_url.")
+
+
 @router.get("/api/system/ollama-models")
 async def get_ollama_models(request: Request, base_url: str = Query(None), current_user: User = Depends(get_current_user_from_token)):
     """Fetches list of available models installed on the configured Ollama server (or given base_url).
@@ -383,10 +399,7 @@ async def get_ollama_models(request: Request, base_url: str = Query(None), curre
         parsed = urlparse(base_url)
         if parsed.scheme not in ("http", "https") or not parsed.hostname:
             raise HTTPException(status_code=400, detail="Ogiltig base_url. Endast http:// och https:// tillåts.")
-        # Block cloud metadata addresses and dangerous targets
-        hostname_lower = parsed.hostname.lower()
-        if hostname_lower in ("169.254.169.254", "metadata.google.internal") or hostname_lower.startswith("169.254."):
-            raise HTTPException(status_code=400, detail="Otillåten nätverksadress för base_url.")
+        _reject_unsafe_base_url(parsed.hostname)
 
     url = (base_url or get_ollama_base_url()).rstrip("/")
     current_model = get_ollama_model()

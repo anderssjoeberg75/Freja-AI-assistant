@@ -105,3 +105,35 @@ def test_user_chat_isolation():
     contents_b = [m["content"] for m in hist_b]
     assert "Hemligt meddelande från User B" in contents_b
     assert "Hemligt meddelande från User A" not in contents_b
+
+
+def test_forwarded_request_does_not_get_localhost_bypass(monkeypatch):
+    """A reverse proxy on the same host makes remote callers look like loopback (issue #4)."""
+    monkeypatch.setenv("FREJA_ALLOW_LOCALHOST_BYPASS", "true")
+    local = TestClient(app, client=("127.0.0.1", 50000))
+    assert local.get("/api/keys").status_code == 200
+    assert local.get("/api/keys", headers={"X-Forwarded-For": "203.0.113.9"}).status_code == 401
+
+
+def test_non_admin_jwt_cannot_use_tool_endpoints(monkeypatch):
+    """A valid but non-admin JWT must not reach admin-only routes (issue #3)."""
+    monkeypatch.setenv("FREJA_ALLOW_REGISTRATION", "true")
+    reg = client.post("/api/auth/register", json={"email": "nonadmin_tools@example.com", "password": "password123"})
+    token = reg.json()["access_token"]
+    try:
+        h = {"Authorization": f"Bearer {token}"}
+        assert client.post("/api/tools/execute", json={"name": "x"}, headers=h).status_code == 403
+        assert client.get("/api/system/db-status", headers=h).status_code == 403
+    finally:
+        with get_db_session() as db:
+            db.query(User).filter(User.email == "nonadmin_tools@example.com").delete(synchronize_session=False)
+            db.commit()
+
+
+def test_jwt_of_deleted_user_is_rejected(monkeypatch):
+    monkeypatch.setenv("FREJA_ALLOW_REGISTRATION", "true")
+    token = client.post("/api/auth/register", json={"email": "ghost_user@example.com", "password": "password123"}).json()["access_token"]
+    with get_db_session() as db:
+        db.query(User).filter(User.email == "ghost_user@example.com").delete(synchronize_session=False)
+        db.commit()
+    assert client.get("/api/keys", headers={"Authorization": f"Bearer {token}"}).status_code == 401
