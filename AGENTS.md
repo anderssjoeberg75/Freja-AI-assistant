@@ -7,7 +7,15 @@ hands the next step to the other through a shared, git-synced task board.
 ## Read first
 - **Collaboration protocol** — [`.agents/COLLABORATION.md`](.agents/COLLABORATION.md): roles, the "who is best at what" routing, the board workflow, the handoff matrix, definition of done. This is the single source of truth.
 - **Live task board** — [`.agents/BOARD.md`](.agents/BOARD.md).
-- **Shared project rules** — [`.agents/AGENTS.md`](.agents/AGENTS.md): English-only code/docs (Freja replies to the user in Swedish), descriptive logging, always commit + push, and **never start `server.py` locally** (the backend is remote-hosted on 192.168.107.15).
+- **Shared project rules** — [`.agents/AGENTS.md`](.agents/AGENTS.md): English-only code/docs (Freja replies to the user in Swedish), descriptive logging, always commit + push, and **never start `server.py` locally** (Freja already runs on Anders' own computer — see *Where Freja runs* below).
+
+## Where Freja runs
+- **Freja itself runs locally on Anders' own computer** (Windows): `start-freja.bat` launches
+  `server.py`, which serves both the HUD and the backend API on `http://localhost:8888`.
+  Updates reach it via `git pull` on that computer (or the HUD's "Hämta senaste kod från GitHub"
+  button).
+- **192.168.107.15 is only the LLM server** (llama.cpp / `llama-server`, OpenAI-compatible API
+  on port 11434). It does not host Freja's backend or GUI.
 
 ## Your lane (Codex)
 Backend Python (`backend/**`), the LLM provider layer (`llm_client.py`, `gemini_client.py`,
