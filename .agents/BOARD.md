@@ -13,6 +13,15 @@ Status: `todo · in-progress · review · blocked · done` · Priority: `P1 · P
 
 ## Active
 
+### [T-111] Green CI on Linux + Keep Expanded Moved Panels On Screen
+- Owner: claude-code
+- Status: done
+- Priority: P2
+- Created-by: anders
+- Files: `backend/services/tool_registry/system.py`, `backend/routes/settings.py`, `tests/test_remote_system_tools.py`, `client/js/window-drag.js`, `client/index.html`
+- Spec: (1) CI (ubuntu) was red on 3 Windows-only tests. `exec_run_windows_command` now runs all input/security validation on every platform and checks `os.name == "nt"` immediately before each OS call (`os.startfile`, `webbrowser.open`, `os.path` folder open, `create_subprocess_exec`), so nothing ever runs on a non-Windows host while the security checks stay testable everywhere. `serve_doc_report` rejects filenames containing `\\` or `:` with 400 before path resolution (logged as `[DOCS]`). `test_serve_doc_report_blocks_windows_absolute_path` uses a synthetic `C:\\Freja\\keys.db` off Windows (the real `PROJECT_ROOT` starts with `/` there and split the URL). (2) `client/js/window-drag.js`: a moved panel that is expanded (or restored on a smaller screen, or after a viewport/grid resize) is lifted just enough that its bottom edge stays on screen, never past the top. Verified: full pytest suite 330 passed / 1 skipped; headless Chromium drag test (expanded + collapsed drag, expand near bottom lifts the panel, persistence after reload, no page errors).
+
+
 ### [T-112] Hand Gesture Pointer Control (Pinch to Grab Panels)
 - Owner: claude
 - Status: done

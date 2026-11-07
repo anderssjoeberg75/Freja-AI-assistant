@@ -92,7 +92,12 @@ def test_serve_doc_report_blocks_windows_absolute_path(db_token):
     from backend.config import PROJECT_ROOT
     client = TestClient(app)
     headers = {"X-Freja-Token": db_token}
-    absolute_target = str(PROJECT_ROOT) + "\\keys.db"
+    # On Windows use the real project root; elsewhere PROJECT_ROOT starts with "/", which would
+    # split the URL path, so use a synthetic drive-absolute path to exercise the same check.
+    if os.name == "nt":
+        absolute_target = str(PROJECT_ROOT) + "\\keys.db"
+    else:
+        absolute_target = "C:\\Freja\\keys.db"
     response = client.get(f"/api/docs/{absolute_target}", headers=headers)
     assert response.status_code == 400
 

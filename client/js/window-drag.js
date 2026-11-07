@@ -12,6 +12,8 @@
  * - Double-clicking a header resets that window to its default position.
  * - A drag never triggers the header's click handler (e.g. the collapse toggle).
  * - Windows are clamped so their header always stays reachable on screen.
+ * - When a moved panel is expanded (or the viewport shrinks), it is lifted just enough that
+ *   its bottom edge stays on screen, so an expanded panel never hangs off the bottom.
  */
 (function () {
     'use strict';
@@ -70,6 +72,27 @@
         };
     };
 
+    // Matches the `.hud-panel` max-height transition (0.35s) plus a small margin.
+    const EXPAND_SETTLE_MS = 450;
+    const BOTTOM_MARGIN_PX = 8;
+
+    /**
+     * Lifts a moved, expanded window so its bottom edge stays inside the viewport. Only the
+     * vertical offset is reduced, and never past the point where the header would leave the top.
+     */
+    const fitBottom = (win, header, storageId) => {
+        if (!win || !header || win.offsetParent === null || win.classList.contains('is-collapsed')) return;
+        const off = currentOffset(win);
+        if (!off.y) return;
+        const overflow = win.getBoundingClientRect().bottom - (window.innerHeight - BOTTOM_MARGIN_PX);
+        if (overflow <= 0) return;
+        const pos = clampOffset(win, header, off.x, off.y - overflow);
+        if (pos.y === off.y) return;
+        applyOffset(win, pos.x, pos.y);
+        if (storageId) writeStored(storageId, pos);
+        console.info(`[WINDOW-DRAG] #${win.id || 'window'} lifted ${off.y - pos.y}px to keep its bottom edge on screen`);
+    };
+
     const makeDraggable = (win, header, storageId) => {
         if (!win || !header || header.dataset.dragReady) return;
         header.dataset.dragReady = 'true';
@@ -78,7 +101,11 @@
 
         if (storageId) {
             const stored = readStored(storageId);
-            if (stored) applyOffset(win, stored.x, stored.y);
+            if (stored) {
+                applyOffset(win, stored.x, stored.y);
+                // A position saved on a taller screen may leave the panel hanging off the bottom.
+                setTimeout(() => fitBottom(win, header, storageId), EXPAND_SETTLE_MS);
+            }
         }
 
         header.addEventListener('pointerdown', (e) => {
@@ -119,6 +146,20 @@
             window.addEventListener('pointercancel', onUp);
         });
 
+        // Expanding a collapsed panel grows it downwards; refit once the animation settles.
+        if (storageId && 'MutationObserver' in window) {
+            let wasCollapsed = win.classList.contains('is-collapsed');
+            let settleTimer = null;
+            new MutationObserver(() => {
+                const collapsed = win.classList.contains('is-collapsed');
+                if (wasCollapsed && !collapsed) {
+                    clearTimeout(settleTimer);
+                    settleTimer = setTimeout(() => fitBottom(win, header, storageId), EXPAND_SETTLE_MS);
+                }
+                wasCollapsed = collapsed;
+            }).observe(win, { attributes: true, attributeFilter: ['class'] });
+        }
+
         header.addEventListener('dblclick', (e) => {
             if (e.target.closest(INTERACTIVE)) return;
             applyOffset(win, 0, 0);
@@ -147,6 +188,7 @@
             if (!off.x && !off.y) return;
             const pos = clampOffset(win, header, off.x, off.y);
             applyOffset(win, pos.x, pos.y);
+            if (win.classList.contains('hud-panel')) fitBottom(win, header, win.id || null);
         });
     });
 

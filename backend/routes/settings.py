@@ -225,6 +225,11 @@ async def serve_doc_report(filename: str):
     # entirely once the second argument is itself absolute on Windows, so that request
     # served the real file at the absolute path, completely bypassing the docs sandbox.
     # Resolving to a real path and checking containment is the actual safe pattern.
+    # Report names are plain file names: a backslash or drive colon is never legitimate, and
+    # rejecting them up front blocks Windows drive-absolute paths on every host OS.
+    if "\\" in filename or ":" in filename:
+        logging.getLogger("freja").warning(f"[DOCS] Rejected doc filename with path separator or drive colon: {filename!r}")
+        raise HTTPException(status_code=400, detail="Ogiltigt filnamn.")
     docs_root = os.path.realpath(os.path.join(PROJECT_ROOT, "docs"))
     report_path = os.path.realpath(os.path.join(docs_root, filename))
     if os.path.commonpath([report_path, docs_root]) != docs_root:
