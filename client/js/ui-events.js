@@ -89,6 +89,12 @@ FrejaUIController.prototype.bindEvents = function () {
 
     // Voice Microphone Activation Toggle Button
     const btnMic = document.getElementById('btn-mic');
+
+    // Clicking the Dust Orb (mouse or hand-control pinch) toggles listening like the mic button.
+    const frejaOrb = document.getElementById('freja-orb');
+    if (frejaOrb && btnMic) {
+        frejaOrb.addEventListener('orb-click', () => btnMic.click());
+    }
     if (btnMic) {
         btnMic.addEventListener('click', () => {
             soundSynth.playClick();
@@ -200,14 +206,9 @@ FrejaUIController.prototype.bindEvents = function () {
         if (!hudMain) return;
         const panelOptics = document.getElementById('panel-optics');
         const panelChat = document.getElementById('panel-chat');
-        // Floating (freely placed) panels leave the grid, so only docked panels shape it.
-        const opticsFloating = panelOptics?.classList.contains('is-floating') || false;
-        const chatFloating = panelChat?.classList.contains('is-floating') || false;
-        const opticsCollapsed = !opticsFloating && (panelOptics?.classList.contains('is-collapsed') || false);
-        const chatCollapsed = !chatFloating && (panelChat?.classList.contains('is-collapsed') || false);
+        const opticsCollapsed = panelOptics?.classList.contains('is-collapsed') || false;
+        const chatCollapsed = panelChat?.classList.contains('is-collapsed') || false;
 
-        hudMain.classList.toggle('optics-floating', opticsFloating);
-        hudMain.classList.toggle('chat-floating', chatFloating);
         hudMain.classList.toggle('both-collapsed', opticsCollapsed && chatCollapsed);
         hudMain.classList.toggle('optics-collapsed', opticsCollapsed && !chatCollapsed);
         hudMain.classList.toggle('chat-collapsed', chatCollapsed && !opticsCollapsed);
@@ -239,7 +240,6 @@ FrejaUIController.prototype.bindEvents = function () {
             try { soundSynth.playClick(); } catch (err) {}
             const panelName = panelId.replace('panel-', '').toUpperCase();
             self.writeLog(`${panelName} PANEL ${isCollapsed ? 'COLLAPSED' : 'EXPANDED'}`, "sys");
-            if (window.FrejaPanelLayout) window.FrejaPanelLayout.refresh(panel);
             updateMainGridState();
         };
 
@@ -259,17 +259,6 @@ FrejaUIController.prototype.bindEvents = function () {
 
     setupCollapsiblePanel('panel-optics', 'btn-toggle-optics');
     setupCollapsiblePanel('panel-chat', 'btn-toggle-chat');
-
-    // Free placement: drag a panel by its header (collapsed or expanded); pin icon docks it back.
-    if (window.FrejaPanelLayout) {
-        window.FrejaPanelLayout.init(['panel-optics', 'panel-chat'], (panel, state) => {
-            const panelName = panel.id.replace('panel-', '').toUpperCase();
-            self.writeLog(`${panelName} PANEL ${state === 'floating' ? 'DETACHED (FREE PLACEMENT)' : 'DOCKED'}`, "sys");
-            try { soundSynth.playClick(); } catch (err) {}
-            updateMainGridState();
-        });
-        updateMainGridState();
-    }
 
     // Clear Chat button click trigger
     const btnClearChat = document.getElementById('btn-clear-chat');

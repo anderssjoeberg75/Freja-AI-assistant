@@ -12,8 +12,9 @@ if exist "%~dp0venv\Scripts\python.exe" (
     set "PYTHON_EXE=python"
 )
 
-REM Start the unified local server if port 8888 is not already listening
-netstat -ano | findstr /R /C:":%FREJA_PORT% .*LISTENING" >nul 2>&1
+REM Start the unified local server unless Freja already answers on the port. An HTTP probe
+REM is used instead of netstat: a stale/foreign listener on the port must not stop startup.
+curl.exe -s -o nul -m 3 "http://localhost:%FREJA_PORT%/api/system/llm-status" >nul 2>&1
 if errorlevel 1 (
     echo [F.R.E.J.A.] Starting unified local server on port %FREJA_PORT%...
     start "F.R.E.J.A. Server" /min "%PYTHON_EXE%" "%~dp0server.py"

@@ -13,14 +13,29 @@ Status: `todo · in-progress · review · blocked · done` · Priority: `P1 · P
 
 ## Active
 
-### [T-110] Free Placement of Neural Optics Scanner & Neural Chat Hub Panels
-- Owner: claude-code
+### [T-112] Hand Gesture Pointer Control (Pinch to Grab Panels)
+- Owner: claude
 - Status: done
 - Priority: P2
 - Created-by: anders
-- Files: `client/js/panel-layout.js` (new), `client/js/ui-events.js`, `client/style.css`, `client/index.html`
-- Spec: Anders wanted to place the Neural Optics Scanner and Neural Chat Hub panels freely, both collapsed and expanded. Implemented by: (1) new `client/js/panel-layout.js` (`window.FrejaPanelLayout`) — dragging a panel by its header lifts it out of the grid into a `position: fixed` floating panel (5px drag threshold so normal header clicks still collapse/expand, a drag never toggles), clamped so the header stays reachable, last-touched panel on top, resizable from the bottom-right corner while expanded, position/size persisted per panel in `localStorage` (`freja_panel_layout_<panel-id>`), kept on screen on expand and window resize; a thumbtack button (only shown while floating) docks the panel back. (2) `updateMainGridState()` in `client/js/ui-events.js` now ignores floating panels (`optics-floating` / `chat-floating` classes) so the orb gets the freed columns. (3) `client/style.css` grid columns refactored to CSS variables (`--w-optics`, `--w-chat`, `--w-collapsed`) plus floating/dragging styles. Verified in headless Chromium against a static serve of `client/`: drag expanded + collapsed panels, click-to-collapse still works, layout restores after reload, dock returns to grid. Python suite: 324 passed; the 3 Windows-specific failures (`test_remote_system_tools.py` x2, `test_sec_batch1.py`) fail identically on the base commit under Linux.
+- Files: `client/js/hand-control.js` (new), `client/index.html`, `client/style.css`, `tests/test_unified_gui_backend.py`
+- Spec: Anders wants to move the Neural Chat Hub / Optics panels with hand movements, pinching thumb + index finger to grab. Added a "Hand control (pinch to grab)" switch in the Optics panel. When on, `hand-control.js` lazy-loads MediaPipe Tasks Vision `HandLandmarker` (`@mediapipe/tasks-vision@0.10.14` from jsDelivr + float16 model from Google storage; GPU delegate with CPU fallback), reads frames from the existing `#webcam-video` stream (camera.js still owns the camera), and drives an on-screen ring cursor (mirrored, central 70% of frame maps to full screen, EMA smoothing). Pinch (tip distance / palm size, hysteresis 0.28/0.42, 2-frame debounce) dispatches synthetic pointerdown/move/up, so the T-111 drag handler moves panels and modals; a short pinch without movement clicks. Losing the hand releases the grab. State persists in localStorage (`freja_hand_control`). Browser-verified: model loads, real detection runs at ~60 fps on the webcam, simulated pinch-drag moved the chat panel and pinch-click toggled the optics collapse button. Not yet verified with a real hand in front of the camera — Anders to try. Needs internet for the first model load (could be vendored into `client/vendor/` later for offline use).
 
+### [T-111] Draggable HUD Windows (Panels & Modals)
+- Owner: claude
+- Status: done
+- Priority: P2
+- Created-by: anders
+- Files: `client/js/window-drag.js` (new), `client/style.css`, `client/index.html`, `tests/test_unified_gui_backend.py`
+- Spec: Anders reported the windows could not be moved — the client never had drag support. Added `client/js/window-drag.js`: the Neural Optics Scanner and Neural Chat Hub panels and every `.hud-modal` dialog can be dragged by their header. Offsets use the CSS `translate` property (doesn't conflict with the modal `scaleUp` transform animation or the grid layout); panel positions persist in localStorage (`freja_window_pos_<id>`); double-click a header resets it; a drag never fires the header's collapse click; windows are clamped so the header stays on screen. Move/up listeners sit on `window` so fast drags aren't lost. Browser-verified with real mouse drags on the local server (panel, settings modal, reset, persistence across reload).
+
+### [T-110] T-109 Follow-up: Verify Llama End-to-End and Remove Leftover Ollama/API-Key Text
+- Owner: claude
+- Status: done
+- Priority: P1
+- Created-by: anders
+- Files: `client/gemini.js`, `backend/services/system_context.py`, `tests/test_system_context.py`
+- Spec: Finished Antigravity's T-109. Verified live: llama.cpp on `192.168.107.15:11434` serves `gemma4:12b`; `/api/gemini/generate` on the local unified server (`:8888`) returns plain-text replies and Gemini-shaped `functionCall`s; the HUD chat answers via Llama with no login and no API-key warning. Removed the dead `generateMockOfflineResponse()` in `client/gemini.js` (still carried the "no Gemini API key configured" text Anders complained about). Renamed the provider labels in the backend system prompt from "Ollama (self-hosted)" to "Llama (self-hosted llama.cpp)" so Freja no longer tells the user she runs "via Ollama". 323 tests pass. Note: the running local server must be restarted (`start-freja.bat`) to pick up the prompt change. Telegram polling returns HTTP 401 locally — the bot token in this machine's keys.db is invalid (config, not code).
 
 ### [T-109] Local Unified Setup, Login Removal & llama.cpp (192.168.107.15) Integration
 - Owner: antigravity

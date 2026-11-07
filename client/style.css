@@ -14,7 +14,7 @@
     --hue: 188;
     --color-bg: #03060f;
     --color-bg-gradient: radial-gradient(circle at 50% 35%, #080f22 0%, #040712 55%, #020306 100%);
-    --color-panel-bg: rgba(8, 14, 26, 0.75);
+    --color-panel-bg: rgba(8, 14, 26, 0.2);
     --color-panel-border: rgba(0, 240, 255, 0.18);
     --color-panel-border-hover: rgba(0, 240, 255, 0.45);
     --color-border: hsla(var(--hue), 100%, 50%, 0.2);
@@ -141,9 +141,9 @@ body {
     height: 64px;
     border: 1px solid var(--color-panel-border);
     padding: 0 20px;
-    background: rgba(8, 14, 26, 0.75);
-    backdrop-filter: blur(20px);
-    -webkit-backdrop-filter: blur(20px);
+    background: rgba(8, 14, 26, 0.2);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
     box-shadow: 0 8px 32px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.08);
     border-radius: 16px;
     margin-bottom: 16px;
@@ -283,12 +283,8 @@ body {
    ========================================================================== */
 
 .hud-main {
-    /* Column widths for the docked side panels (overridden below per breakpoint/state) */
-    --w-optics: 340px;
-    --w-chat: 420px;
-    --w-collapsed: 240px;
     display: grid;
-    grid-template-columns: 1fr var(--w-optics) var(--w-chat);
+    grid-template-columns: 1fr 340px 420px;
     gap: 20px;
     flex: 1;
     height: calc(100vh - 110px);
@@ -298,41 +294,35 @@ body {
 
 @media (min-width: 2400px) {
     .hud-main {
-        --w-optics: 380px;
-        --w-chat: 460px;
-        --w-collapsed: 260px;
+        grid-template-columns: 1fr 380px 460px;
         gap: 24px;
     }
 }
 
 @media (max-width: 1550px) {
     .hud-main {
-        --w-optics: 300px;
-        --w-chat: 360px;
+        grid-template-columns: 1fr 300px 360px;
         gap: 14px;
     }
 }
 
 /* Individual Panel Collapsed States in Grid */
 .hud-main.optics-collapsed {
-    --w-optics: var(--w-collapsed);
+    grid-template-columns: 1fr 240px 420px;
+}
+@media (min-width: 2400px) {
+    .hud-main.optics-collapsed {
+        grid-template-columns: 1fr 260px 460px;
+    }
 }
 
 .hud-main.chat-collapsed {
-    --w-chat: var(--w-collapsed);
+    grid-template-columns: 1fr 340px 240px;
 }
-
-/* Floating (freely placed) panels leave the grid; the orb takes the freed space */
-.hud-main.optics-floating {
-    grid-template-columns: 1fr var(--w-chat);
-}
-
-.hud-main.chat-floating {
-    grid-template-columns: 1fr var(--w-optics);
-}
-
-.hud-main.optics-floating.chat-floating {
-    grid-template-columns: 1fr;
+@media (min-width: 2400px) {
+    .hud-main.chat-collapsed {
+        grid-template-columns: 1fr 380px 260px;
+    }
 }
 
 /* BOTH PANELS COLLAPSED: PERFECTLY CENTER THE LIVING ORB ACROSS ENTIRE VIEWPORT */
@@ -359,7 +349,7 @@ body {
     right: 286px !important;
     width: 270px !important;
     z-index: 50 !important;
-    background: rgba(8, 14, 26, 0.95) !important;
+    background: rgba(8, 14, 26, 0.2) !important;
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.8), 0 0 16px rgba(0, 240, 255, 0.15) !important;
 }
 
@@ -369,7 +359,7 @@ body {
     right: 0 !important;
     width: 270px !important;
     z-index: 50 !important;
-    background: rgba(8, 14, 26, 0.95) !important;
+    background: rgba(8, 14, 26, 0.2) !important;
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.8), 0 0 16px rgba(0, 240, 255, 0.15) !important;
 }
 
@@ -394,8 +384,8 @@ body {
 .optics-panel .webcam-container {
     width: 100%;
     max-width: 250px;
-    height: 125px;
-    aspect-ratio: 16 / 9;
+    height: auto;
+    aspect-ratio: 4 / 3;              /* matches the webcam's native 640x480, no cropping */
     margin: 0 auto;
     border-radius: 12px;
     border: 1px solid rgba(0, 240, 255, 0.25);
@@ -431,8 +421,8 @@ body {
     background: var(--color-panel-bg);
     border: 1px solid var(--color-panel-border);
     border-radius: 20px;
-    backdrop-filter: blur(24px) saturate(150%);
-    -webkit-backdrop-filter: blur(24px) saturate(150%);
+    backdrop-filter: blur(8px) saturate(140%);
+    -webkit-backdrop-filter: blur(8px) saturate(140%);
     box-shadow: var(--shadow-card);
     display: flex;
     flex-direction: column;
@@ -521,7 +511,7 @@ body {
     border-bottom: none;
     border-radius: 20px;
     cursor: pointer;
-    background: linear-gradient(180deg, rgba(0, 240, 255, 0.08) 0%, rgba(8, 14, 26, 0.95) 100%);
+    background: linear-gradient(180deg, rgba(0, 240, 255, 0.08) 0%, rgba(8, 14, 26, 0.2) 100%);
 }
 
 .hud-panel.is-collapsed .panel-header:hover {
@@ -535,60 +525,6 @@ body {
 .hud-panel.is-collapsed .second-header,
 .hud-panel.is-collapsed .terminal-container {
     display: none !important;
-}
-
-/* Free placement: panels dragged by their header float above the HUD */
-.hud-panel .panel-header {
-    cursor: grab;
-    touch-action: none;
-}
-
-.hud-panel.is-dragging .panel-header {
-    cursor: grabbing;
-}
-
-.hud-main .hud-panel.is-floating {
-    position: fixed !important;
-    right: auto !important;
-    bottom: auto !important;
-    margin: 0 !important;
-    min-width: 220px;
-    max-width: calc(100vw - 16px);
-    height: min(640px, calc(100vh - 140px));
-    max-height: calc(100vh - 16px);
-    z-index: 60;
-    background: rgba(8, 14, 26, 0.95);
-    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.8), 0 0 18px rgba(0, 240, 255, 0.18);
-    resize: both;
-}
-
-.hud-main .hud-panel.is-floating.is-collapsed {
-    resize: none;
-}
-
-.hud-main .hud-panel.is-dragging {
-    transition: none !important;
-    opacity: 0.92;
-    user-select: none;
-    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.85), 0 0 26px rgba(0, 240, 255, 0.3) !important;
-}
-
-.btn-panel-dock {
-    display: none !important;
-}
-
-.hud-panel.is-floating .btn-panel-dock {
-    display: inline-flex !important;
-}
-
-.panel-header-btn.btn-panel-dock:hover {
-    color: var(--color-primary);
-    background: rgba(0, 240, 255, 0.12);
-    border-color: rgba(0, 240, 255, 0.25);
-}
-
-body.light-mode .hud-main .hud-panel.is-floating {
-    background: var(--color-panel-bg);
 }
 
 .icon-accent {
@@ -696,7 +632,7 @@ body.light-mode .hud-main .hud-panel.is-floating {
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
     background: #000000;
     position: relative;
-    aspect-ratio: 16/9;
+    aspect-ratio: 4 / 3;              /* matches the webcam's native 640x480, no cropping */
 }
 
 .visual-scanner video {
@@ -1058,10 +994,10 @@ body.light-mode .hud-main .hud-panel.is-floating {
     gap: 10px;
     z-index: 12;
     padding: 5px 6px 5px 16px;
-    background: rgba(10, 16, 28, 0.75);
+    background: rgba(10, 16, 28, 0.2);
     border: 1px solid rgba(0, 240, 255, 0.25);
     border-radius: 999px;
-    backdrop-filter: blur(18px);
+    backdrop-filter: blur(8px);
     box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.08);
     transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
 }
@@ -1330,11 +1266,11 @@ body.light-mode .hud-main .hud-panel.is-floating {
 }
 
 .glass-morphic {
-    background: rgba(8, 14, 26, 0.88);
+    background: rgba(8, 14, 26, 0.2);
     border: 1px solid rgba(0, 240, 255, 0.25);
     border-radius: 20px;
-    backdrop-filter: blur(28px) saturate(160%);
-    -webkit-backdrop-filter: blur(28px) saturate(160%);
+    backdrop-filter: blur(8px) saturate(140%);
+    -webkit-backdrop-filter: blur(8px) saturate(140%);
     box-shadow: 0 25px 70px rgba(0, 0, 0, 0.85), 0 0 30px rgba(0, 240, 255, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.1);
 }
 
@@ -1849,12 +1785,8 @@ body.light-mode .hud-main .hud-panel.is-floating {
    RESPONSIVE OVERRIDES
    ========================================================================== */
 @media (max-width: 1100px) {
-    .hud-main,
-    .hud-main:not(.chat-floating) {
+    .hud-main {
         grid-template-columns: 1fr 380px;
-    }
-    .hud-main.chat-floating {
-        grid-template-columns: 1fr;
     }
     .optics-panel {
         display: none;
@@ -1862,8 +1794,7 @@ body.light-mode .hud-main .hud-panel.is-floating {
 }
 
 @media (max-width: 768px) {
-    .hud-main,
-    .hud-main:not(.chat-floating) {
+    .hud-main {
         grid-template-columns: 1fr;
     }
     .right-panel, .optics-panel {
@@ -1930,7 +1861,7 @@ body.light-mode {
     --font-display: 'Outfit', sans-serif;
     
     --color-bg: #f3f6fa; 
-    --color-panel-bg: rgba(255, 255, 255, 0.72); /* Semi-transparent polished glass */
+    --color-panel-bg: rgba(255, 255, 255, 0.2); /* Semi-transparent polished glass */
     --color-border: rgba(226, 232, 240, 0.8); /* Modern light border */
     --color-border-glow: hsla(var(--hue), 80%, 40%, 0.12);
     
@@ -1966,7 +1897,7 @@ body.light-mode .ambient-glow {
 
 /* Headers and Logo */
 body.light-mode .hud-header {
-    background: rgba(255, 255, 255, 0.75);
+    background: rgba(255, 255, 255, 0.2);
     box-shadow: 0 4px 20px rgba(0, 0, 0, 0.03);
     border-bottom: 1px solid rgba(226, 232, 240, 0.8);
     backdrop-filter: blur(12px);
@@ -2045,7 +1976,7 @@ body.light-mode .hud-modal {
 }
 
 body.light-mode .glass-morphic {
-    background: rgba(255, 255, 255, 0.9);
+    background: rgba(255, 255, 255, 0.2);
     border: 1px solid rgba(255, 255, 255, 0.6);
     border-radius: 16px;
     box-shadow: 0 20px 40px rgba(15, 23, 42, 0.06), 0 0 1px rgba(0, 0, 0, 0.1);
@@ -2472,3 +2403,85 @@ body.light-mode .knowledge-list div[style*="#ff3b30"],
 
 
 
+
+/* Draggable HUD windows (client/js/window-drag.js) */
+.drag-handle {
+    cursor: grab;
+    touch-action: none;
+}
+.drag-handle button,
+.drag-handle input,
+.drag-handle select {
+    cursor: pointer;
+}
+.is-dragging,
+.is-dragging * {
+    user-select: none !important;
+    transition: none !important;
+}
+.is-dragging .drag-handle {
+    cursor: grabbing;
+}
+
+/* Hand gesture pointer (client/js/hand-control.js) */
+.hand-control-status-row {
+    margin-top: 6px;
+    font-size: 10px;
+    letter-spacing: 1px;
+    color: var(--color-text-muted);
+}
+.hand-cursor {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 56px;
+    height: 56px;
+    margin: -28px 0 0 -28px;
+    border-radius: 50%;
+    border: 3px solid var(--color-primary);
+    box-shadow: 0 0 22px rgba(0, 240, 255, 0.7), inset 0 0 12px rgba(0, 240, 255, 0.4);
+    pointer-events: none;
+    z-index: 100000;
+    opacity: 0;
+    transition: opacity 0.2s ease, width 0.12s ease, height 0.12s ease, margin 0.12s ease, background 0.12s ease;
+    will-change: transform;
+}
+.hand-cursor::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 8px;
+    height: 8px;
+    margin: -4px 0 0 -4px;
+    border-radius: 50%;
+    background: var(--color-primary);
+}
+.hand-cursor.visible {
+    opacity: 1;
+}
+.hand-cursor.lifted {
+    opacity: 0.35;
+}
+.hand-cursor.pinched {
+    width: 34px;
+    height: 34px;
+    margin: -17px 0 0 -17px;
+    background: rgba(0, 240, 255, 0.45);
+}
+.hand-cursor.clicked {
+    animation: handClickPulse 0.35s ease-out;
+}
+@keyframes handClickPulse {
+    0% { box-shadow: 0 0 0 0 rgba(0, 240, 255, 0.9); }
+    100% { box-shadow: 0 0 0 28px rgba(0, 240, 255, 0); }
+}
+.hand-control-on .hand-hover {
+    outline: 2px solid var(--color-primary) !important;
+    outline-offset: 2px;
+    box-shadow: 0 0 14px rgba(0, 240, 255, 0.6) !important;
+}
+.hand-control-on dust-orb.hand-hover {
+    outline: none !important;
+    box-shadow: none !important;
+}
