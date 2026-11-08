@@ -13,6 +13,14 @@ Status: `todo · in-progress · review · blocked · done` · Priority: `P1 · P
 
 ## Active
 
+### [T-116] Faster Turn-Taking: Early End-of-Speech Submit
+- Owner: claude
+- Status: done
+- Priority: P2
+- Created-by: anders
+- Files: `client/speech.js`, `client/index.html`, `requirements.txt`
+- Spec: The Web Speech recognizer often waits 1-2 s before marking a result final. `speech.js` now arms a 700 ms silence timer on interim results; when it fires the interim text is submitted immediately and the session is aborted (discarding the late final, so nothing is sent twice) and auto-restarts. A browser final that arrives first cancels the timer and is used instead. The timer is only armed while Freja is silent and is cleared when she starts speaking or listening stops, so her own voice can't be submitted; barge-in (>=2 words / keyword) behaves as before. Language stays Swedish (sv-SE recognition, eleven_turbo_v2_5 Swedish TTS). Also added the missing `pillow` dependency (used by `backend/routes/optics.py`; its test failed on a fresh venv). Browser-verified with simulated recognition events: early submit at 701 ms, browser-final path without duplicate, single word while speaking not submitted. Note: this machine's local repo had been rolled back to 26b698c (Oct 18) with newer files left untracked; it was re-synced to github/main 1b53884 (differing local files backed up to Claude's scratchpad first).
+
 ### [T-115] OmniRoute Gateway Deployment on 192.168.107.15 + Antigravity / Codex / Freja Coding Integration
 - Owner: antigravity
 - Status: done

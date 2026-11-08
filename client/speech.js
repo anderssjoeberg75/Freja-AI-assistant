@@ -78,6 +78,45 @@ class FrejaSpeechEngine {
         this.recognition.interimResults = true;
         this.recognition.lang = this.lang;
 
+        // Faster turn-taking: the browser's own end-of-speech detection often waits 1-2 s
+        // before marking a result final. After EARLY_SUBMIT_MS without new words we send the
+        // interim text ourselves and restart the session (abort() discards the late final
+        // result for that utterance, so it is never delivered twice). Only armed while Freja
+        // is silent, so her own voice picked up by the mic can never be submitted.
+        const EARLY_SUBMIT_MS = 700;
+        this.pendingTranscript = '';
+        this.silenceTimer = null;
+
+        const handleFinalTranscript = (transcript, confidence) => {
+            const conf = confidence > 0 ? confidence.toFixed(2) : 'early';
+            console.log(`[SPEECH] Heard: "${transcript}" (Confidence: ${conf})`);
+            // If the user only said a single stop keyword to silence Freja, don't send it as a new LLM query
+            const onlyStopWord = /^(stopp|tyst|sluta|avbryt|stop|quiet)[.!?\s]*$/i.test(transcript);
+            if (onlyStopWord) {
+                this.stopSpeaking("stop-command");
+                return;
+            }
+            if (this.transcriptCallback) {
+                this.transcriptCallback(transcript);
+            }
+        };
+
+        this.submitEarly = () => {
+            this.silenceTimer = null;
+            const text = this.pendingTranscript;
+            this.pendingTranscript = '';
+            if (!text || text.length < 2 || this.isSpeaking) return;
+            console.log("[SPEECH] Silence detected - submitting without waiting for the final result");
+            try { this.recognition.abort(); } catch (e) { /* not running */ }
+            handleFinalTranscript(text, 0);
+        };
+
+        this.cancelEarlySubmit = () => {
+            clearTimeout(this.silenceTimer);
+            this.silenceTimer = null;
+            this.pendingTranscript = '';
+        };
+
         this.recognition.onstart = () => {
             this.isListening = true;
             console.log("[SPEECH] Recognition started:", this.lang);
@@ -108,16 +147,13 @@ class FrejaSpeechEngine {
                 }
 
                 if (res.isFinal) {
-                    console.log(`[SPEECH] Heard: "${transcript}" (Confidence: ${confidence.toFixed(2)})`);
-                    // If the user only said a single stop keyword to silence Freja, don't send it as a new LLM query
-                    const onlyStopWord = /^(stopp|tyst|sluta|avbryt|stop|quiet)[.!?\s]*$/i.test(transcript);
-                    if (onlyStopWord) {
-                        this.stopSpeaking("stop-command");
-                        continue;
-                    }
-                    if (this.transcriptCallback) {
-                        this.transcriptCallback(transcript);
-                    }
+                    // The browser finalised first - use its (slightly more accurate) text.
+                    this.cancelEarlySubmit();
+                    handleFinalTranscript(transcript, confidence);
+                } else if (!this.isSpeaking) {
+                    this.pendingTranscript = transcript;
+                    clearTimeout(this.silenceTimer);
+                    this.silenceTimer = setTimeout(this.submitEarly, EARLY_SUBMIT_MS);
                 }
             }
         };
@@ -196,6 +232,7 @@ class FrejaSpeechEngine {
      */
     stopListening() {
         this.isListening = false;
+        if (this.cancelEarlySubmit) this.cancelEarlySubmit();
         if (this.recognition) {
             try {
                 this.recognition.stop();
@@ -307,6 +344,7 @@ class FrejaSpeechEngine {
         }
 
         this.isSpeaking = true;
+        if (this.cancelEarlySubmit) this.cancelEarlySubmit();   // never submit text heard before Freja spoke
         const elevenEnabled = Boolean(this.elevenApiKey) && this.elevenVoice !== 'off';
         if (elevenEnabled) {
             return this.speakElevenLabs(cleanText, wasListening);
