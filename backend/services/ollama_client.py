@@ -341,3 +341,48 @@ async def chat_with_tools(messages: list, tools: list = None, *, temperature: fl
         resp_json = resp.json()
 
     return _extract_message(resp_json)
+
+
+async def stream_text(prompt: str, system_instruction: str = "",
+                      temperature: float = 0.2, timeout: float = 60.0,
+                      max_tokens: int = DEFAULT_TEXT_MAX_TOKENS):
+    """Streams token deltas from the Llama server (`/v1/chat/completions` with `stream=True`)."""
+    messages = []
+    if system_instruction:
+        messages.append({"role": "system", "content": system_instruction})
+    messages.append({"role": "user", "content": prompt})
+
+    payload = {
+        "model": get_ollama_model(),
+        "messages": messages,
+        "stream": True,
+        "temperature": temperature,
+        "max_tokens": max_tokens,
+        "keep_alive": get_ollama_keep_alive(),
+        "options": {
+            "temperature": temperature,
+            "num_ctx": get_ollama_num_ctx(),
+            "num_predict": max_tokens,
+        },
+    }
+    url = f"{get_ollama_base_url()}/v1/chat/completions"
+    async with shared_client() as client:
+        async with client.stream("POST", url, json=payload, timeout=timeout) as resp:
+            resp.raise_for_status()
+            async for line in resp.aiter_lines():
+                line = line.strip()
+                if not line or not line.startswith("data:"):
+                    continue
+                data_str = line[5:].strip()
+                if data_str == "[DONE]":
+                    break
+                try:
+                    chunk = json.loads(data_str)
+                    choices = chunk.get("choices") or []
+                    if choices:
+                        delta = choices[0].get("delta") or {}
+                        text_piece = delta.get("content")
+                        if text_piece:
+                            yield text_piece
+                except Exception:
+                    continue

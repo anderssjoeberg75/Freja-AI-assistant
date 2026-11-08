@@ -32,7 +32,8 @@
 
     const MATCH_THRESHOLD = 0.92;     // cosine similarity threshold on centered/scaled descriptor
     const ABSENCE_LOCK_MS = 12000;    // lock after 12s without seeing verified operator when lock mode is ON
-    const CHECK_INTERVAL_MS = 350;    // run face verification ~3 times per second to save GPU/CPU
+    const CHECK_INTERVAL_MS = 400;    // active scan rate when locked or unverified
+    const VERIFIED_IDLE_INTERVAL_MS = 1500; // relaxed scan rate when operator is already verified & HUD is unlocked
 
     const state = {
         landmarker: null,
@@ -275,6 +276,11 @@
 
     const verifyTick = async () => {
         if (!state.reference) return;
+        const now = Date.now();
+        // Adaptive throttling: when operator is verified and HUD is unlocked, check every 1.5s instead of 400ms
+        if (state.verified && !state.isLocked && (now - state.lastVerifiedAt < VERIFIED_IDLE_INTERVAL_MS)) {
+            return;
+        }
         const video = document.getElementById('webcam-video');
         if (!video || !video.srcObject || video.readyState < 2 || (window.FrejaCamera && window.FrejaCamera.isScreenShare)) {
             return;

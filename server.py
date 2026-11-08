@@ -18,10 +18,11 @@ the user in Swedish, which is enforced by the system prompts (see `client/gemini
 
 import os
 import uvicorn
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 
 from backend.config import PORT, PROJECT_ROOT
 from backend.database import init_db
@@ -112,6 +113,17 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# Enable GZip compression for API JSON payloads and static JS/CSS assets >= 1 KB
+app.add_middleware(GZipMiddleware, minimum_size=1000)
+
+# Cache immutable static model weights (/models/*.task) in the browser to avoid re-fetching 11.5 MB on reload
+@app.middleware("http")
+async def add_static_cache_headers(request: Request, call_next):
+    response = await call_next(request)
+    if request.url.path.startswith("/models/"):
+        response.headers.setdefault("Cache-Control", "public, max-age=86400")
+    return response
 
 # Register Authentication Middleware. Added last, so it is the OUTERMOST middleware and runs
 # before CORS on every request - see the note in the module docstring.

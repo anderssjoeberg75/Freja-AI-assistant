@@ -5,6 +5,7 @@ import re
 import httpx
 from backend.services.http_client import shared_client
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.responses import StreamingResponse
 from backend.models import User
 from backend.routes.auth import require_admin
 from backend.services import gemini_client
@@ -293,3 +294,55 @@ async def proxy_gemini_generate(
         raise HTTPException(status_code=e.response.status_code, detail=f"LLM API error: {e.response.text}")
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to communicate with LLM provider: {str(e)}")
+
+
+@router.post("/api/gemini/stream")
+async def proxy_gemini_stream(
+    request: Request,
+    _admin: User = Depends(require_admin),
+):
+    """Server-Sent Events (SSE) token streaming endpoint for low-latency conversational replies."""
+    try:
+        payload = await request.json()
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid JSON payload")
+
+    contents = payload.get("contents") or []
+    if not contents:
+        raise HTTPException(status_code=400, detail="Missing contents in request payload.")
+
+    sys_instruction = ""
+    if "systemInstruction" in payload and "parts" in payload["systemInstruction"]:
+        parts = payload["systemInstruction"]["parts"]
+        if parts and isinstance(parts, list) and "text" in parts[0]:
+            sys_instruction = parts[0]["text"]
+
+    prompt_lines = []
+    for turn in contents:
+        role = turn.get("role", "user")
+        text = "".join([p.get("text", "") for p in (turn.get("parts") or []) if isinstance(p, dict)])
+        if text:
+            prefix = "User" if role == "user" else "Assistant"
+            prompt_lines.append(f"{prefix}: {text}")
+    prompt = "\n".join(prompt_lines)
+
+    gen_config = payload.get("generationConfig") or {}
+    temperature = gen_config.get("temperature", 0.65)
+    max_tokens = gen_config.get("maxOutputTokens", 1024)
+
+    from backend.services import ollama_client
+
+    async def _event_generator():
+        try:
+            async for piece in ollama_client.stream_text(
+                prompt=prompt,
+                system_instruction=sys_instruction,
+                temperature=temperature,
+                max_tokens=max_tokens,
+            ):
+                yield f"data: {json.dumps({'text': piece})}\n\n"
+            yield f"data: {json.dumps({'done': True, 'finishReason': 'STOP'})}\n\n"
+        except Exception as err:
+            yield f"data: {json.dumps({'error': str(err), 'done': True})}\n\n"
+
+    return StreamingResponse(_event_generator(), media_type="text/event-stream")

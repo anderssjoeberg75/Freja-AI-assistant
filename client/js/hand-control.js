@@ -112,7 +112,18 @@
         fps: 0,
         frameCount: 0,
         lastFpsTime: performance.now(),
+        lastDetectTime: 0,
+        snapCache: [],
+        snapCacheAt: 0,
     };
+
+    const SNAP_CACHE_TTL_MS = 250;
+    const IDLE_DETECT_INTERVAL_MS = 95; // ~10.5 Hz when no hand has been seen for >60 frames
+
+    const invalidateSnapCache = () => {
+        state.snapCacheAt = 0;
+    };
+    window.addEventListener('resize', invalidateSnapCache, { passive: true });
 
     const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
     const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -365,38 +376,60 @@
         }
 
         // 2. Otherwise search for the closest interactive target within SNAP_THRESHOLD (50px)
-        const candidates = document.querySelectorAll(SNAP_SELECTOR);
+        // Use a short-lived rect cache (250ms TTL) to avoid querying the entire DOM & forcing
+        // layout reflows on every 60fps animation frame.
+        const now = performance.now();
+        if (!state.snapCacheAt || (now - state.snapCacheAt > SNAP_CACHE_TTL_MS)) {
+            const nodes = document.querySelectorAll(SNAP_SELECTOR);
+            const items = [];
+            for (let i = 0; i < nodes.length; i++) {
+                const el = nodes[i];
+                if (!el || !el.isConnected || el.disabled) continue;
+                if (el.tagName === 'INPUT' && el.type === 'range') continue;
+                const modal = el.closest('.hud-modal');
+                if (modal && !modal.classList.contains('active')) continue;
+                const calib = el.closest('.hand-calibration');
+                if (calib && !calib.classList.contains('active')) continue;
+                const rect = el.getBoundingClientRect();
+                if (rect.width <= 0 || rect.height <= 0) continue;
+                if (rect.bottom < 0 || rect.top > window.innerHeight || rect.right < 0 || rect.left > window.innerWidth) {
+                    continue;
+                }
+                items.push({
+                    el,
+                    centerX: rect.left + rect.width / 2,
+                    centerY: rect.top + rect.height / 2,
+                });
+            }
+            state.snapCache = items;
+            state.snapCacheAt = now;
+        }
+
         let closest = null;
         let minDist = SNAP_THRESHOLD;
         let snapX = rawX;
         let snapY = rawY;
 
-        for (let i = 0; i < candidates.length; i++) {
-            const el = candidates[i];
-            if (!isElementSnapCandidate(el)) continue;
-            // Don't snap to range sliders so the user can slide them freely
-            if (el.tagName === 'INPUT' && el.type === 'range') continue;
-
-            const rect = el.getBoundingClientRect();
-            const centerX = rect.left + rect.width / 2;
-            const centerY = rect.top + rect.height / 2;
-            const d = Math.hypot(rawX - centerX, rawY - centerY);
+        for (let i = 0; i < state.snapCache.length; i++) {
+            const item = state.snapCache[i];
+            if (!item.el.isConnected) continue;
+            const d = Math.hypot(rawX - item.centerX, rawY - item.centerY);
             if (d < minDist) {
-                // Verify the element (or a child/label) is actually reachable at its center
-                const hit = document.elementFromPoint(centerX, centerY);
-                if (hit && (el === hit || el.contains(hit) || hit.contains(el))) {
-                    minDist = d;
-                    closest = el;
-                    snapX = centerX;
-                    snapY = centerY;
-                }
+                minDist = d;
+                closest = item.el;
+                snapX = item.centerX;
+                snapY = item.centerY;
             }
         }
 
+        // Only run document.elementFromPoint once on the single winning candidate
         if (closest) {
-            state.snappedElement = closest;
-            closest.classList.add('hand-snapped');
-            return { x: snapX, y: snapY };
+            const hit = document.elementFromPoint(snapX, snapY);
+            if (hit && (closest === hit || closest.contains(hit) || hit.contains(closest))) {
+                state.snappedElement = closest;
+                closest.classList.add('hand-snapped');
+                return { x: snapX, y: snapY };
+            }
         }
 
         return { x: rawX, y: rawY };
@@ -737,11 +770,19 @@
             return;
         }
         if (video.currentTime === state.lastVideoTime) return;
+        const nowMs = performance.now();
+        // Adaptive idle frame-pacing: when no hand has been visible for >60 frames,
+        // throttle MediaPipe inference to ~10.5 Hz to save GPU/CPU for the Dust Orb,
+        // and immediately resume full 60fps tracking the instant a hand appears.
+        if (state.lostFrames > 60 && (nowMs - state.lastDetectTime < IDLE_DETECT_INTERVAL_MS)) {
+            return;
+        }
         state.lastVideoTime = video.currentTime;
+        state.lastDetectTime = nowMs;
 
         let result;
         try {
-            result = state.landmarker.detectForVideo(video, performance.now());
+            result = state.landmarker.detectForVideo(video, nowMs);
         } catch (e) {
             console.warn('[HAND] Detection failed:', e);
             return;

@@ -126,13 +126,6 @@ def get_current_user_from_token(request: Request, token: str | None = Depends(oa
     )
 
 
-def require_admin(user: User = Depends(get_current_user_from_token)) -> User:
-    """Dependency for routes only the administrator (user id 1) may call."""
-    if not user.is_active or user.id != 1:
-        raise HTTPException(status_code=403, detail="Administrator access required.")
-    return user
-
-
 def get_current_user(token: str | None = Depends(oauth2_scheme)) -> User:
     """Dependency that returns the authenticated User from JWT token, or falls back to user_id=1 for single-tenant mode.
 
@@ -157,6 +150,13 @@ def get_current_user(token: str | None = Depends(oauth2_scheme)) -> User:
         if not user:
             user = User(id=1, email="admin@freja.local", password_hash="", name="Admin", is_active=1)
         return user
+
+
+def require_admin(user: User = Depends(get_current_user)) -> User:
+    """Dependency for routes only the administrator (user id 1) may call."""
+    if not user.is_active or user.id != 1:
+        raise HTTPException(status_code=403, detail="Administrator access required.")
+    return user
 
 
 def _registration_allowed(request: Request) -> bool:

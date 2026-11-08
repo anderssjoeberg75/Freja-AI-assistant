@@ -13,12 +13,22 @@ debugging anything here:
 import datetime
 import secrets
 import sqlite3
+import time
 from contextlib import contextmanager
 
 from backend.config import DB_FILE, DATABASE_URL
 from backend.crypto_utils import encrypt_value, decrypt_value
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
+
+# In-memory TTL cache for decrypted API keys: (db_file_str, key_name, user_id) -> (expires_at, value)
+_API_KEY_CACHE: dict[tuple[str, str, int], tuple[float, str | None]] = {}
+_API_KEY_CACHE_TTL = 30.0
+
+
+def clear_api_key_cache():
+    """Clears the in-memory decrypted API key cache."""
+    _API_KEY_CACHE.clear()
 
 active_db_url = DATABASE_URL
 if active_db_url.startswith("postgresql://") or active_db_url.startswith("postgres://"):
@@ -50,12 +60,17 @@ def get_db_session():
 
 @contextmanager
 def get_db_connection():
-    """Context manager for SQLite database connections with WAL mode enabled."""
+    """Context manager for SQLite database connections with WAL and performance pragmas enabled."""
     conn = sqlite3.connect(DB_FILE, timeout=30)
     conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA synchronous=NORMAL")
+    conn.execute("PRAGMA temp_store=MEMORY")
+    conn.execute("PRAGMA cache_size=-16000")
     try:
         yield conn
     finally:
+        if conn.total_changes > 0:
+            _API_KEY_CACHE.clear()
         conn.close()
 
 
@@ -95,7 +110,15 @@ KEY_ALIASES = {
 REVERSE_KEY_ALIASES = {v: k for k, v in KEY_ALIASES.items()}
 
 def get_api_key(key_name: str, user_id: int = 1):
-    """Fetches and decrypts a single value from the api_keys table for user_id. Checks aliases if absent."""
+    """Fetches and decrypts a single value from the api_keys table for user_id.
+    Uses an in-memory TTL cache to avoid repeated SQLite opens and Fernet decryptions on hot paths.
+    """
+    cache_key = (str(DB_FILE), key_name, user_id)
+    now = time.monotonic()
+    cached = _API_KEY_CACHE.get(cache_key)
+    if cached is not None and now < cached[0]:
+        return cached[1]
+
     with get_db_connection() as conn:
         cursor = conn.cursor()
         cursor.execute(
@@ -112,12 +135,16 @@ def get_api_key(key_name: str, user_id: int = 1):
                 )
                 row = cursor.fetchone()
     if not row or row[0] is None:
+        _API_KEY_CACHE[cache_key] = (now + _API_KEY_CACHE_TTL, None)
         return None
-    return decrypt_value(row[0]).strip()
+    val = decrypt_value(row[0]).strip()
+    _API_KEY_CACHE[cache_key] = (now + _API_KEY_CACHE_TTL, val)
+    return val
 
 
 def set_api_key(key_name: str, value: str, user_id: int = 1):
     """Encrypts and upserts a value into api_keys table. Also saves alias key for backward compatibility."""
+    _API_KEY_CACHE.clear()
     encrypted = encrypt_value(value)
     keys_to_set = [key_name]
     alt_key = KEY_ALIASES.get(key_name) or REVERSE_KEY_ALIASES.get(key_name)

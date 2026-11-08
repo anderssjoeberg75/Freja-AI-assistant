@@ -16,7 +16,84 @@ class GeminiClient {
         this.systemPrompt = "You are FREJA (F.R.E.J.A.), an extremely intelligent, polite and witty personal AI assistant created specifically for Anders. You are FREJA — never state or claim that you are an AI developed by Google. Answer concisely and with impact, ideally suited for speech. Always answer in Swedish, unless the user explicitly writes to you in another language.";
         this.lastFrameBuffer = null;
         this.lastWebcamCaptureTime = 0;
+        this._diffCanvas = null;
+        this._diffCtx = null;
+        this._captureCanvas = null;
+        this._captureCtx = null;
+        this.cachedToolDeclarations = null;
+        this.cachedToolDeclarationsAt = 0;
         this.loadApiKey();
+    }
+
+    /**
+     * Fetches and caches backend tool declarations in memory (5-minute TTL) to avoid
+     * an extra network round-trip before every single user message.
+     */
+    async getToolDeclarationsCached() {
+        const now = Date.now();
+        if (this.cachedToolDeclarations && (now - this.cachedToolDeclarationsAt < 300000)) {
+            return this.cachedToolDeclarations;
+        }
+        try {
+            const toolsResponse = await fetch("/api/tools/declarations");
+            if (toolsResponse.ok) {
+                const declarations = await toolsResponse.json();
+                if (Array.isArray(declarations) && declarations.length > 0) {
+                    this.cachedToolDeclarations = declarations;
+                    this.cachedToolDeclarationsAt = now;
+                    return declarations;
+                }
+            }
+        } catch (toolErr) {
+            console.warn("[GEMINI] Failed to fetch backend tool declarations:", toolErr);
+        }
+        return this.cachedToolDeclarations || [];
+    }
+
+    /**
+     * Dynamically filters tool declarations based on user intent and recent conversation
+     * context so the local Llama model does not need to prefill ~4,000 tokens of unused
+     * domain tool schemas on simple conversational turns.
+     */
+    filterToolsForMessage(userMessage, allDeclarations) {
+        if (!Array.isArray(allDeclarations) || allDeclarations.length === 0) return [];
+        const text = `${userMessage || ""}`.toLowerCase();
+
+        // Check if recent history already has active function calls — if so, keep those tools too
+        const recentToolNames = new Set();
+        for (const turn of this.history.slice(-4)) {
+            for (const p of (turn.parts || [])) {
+                if (p.functionCall?.name) recentToolNames.add(p.functionCall.name);
+                if (p.functionResponse?.name) recentToolNames.add(p.functionResponse.name);
+            }
+        }
+
+        // Core lightweight tools always available
+        const coreTools = new Set([
+            "google_search",
+            "capture_screen",
+            "manage_projects",
+            "run_web_agent"
+        ]);
+
+        const matchFitness = /\b(strava|träna|träning|löpning|cykl|pass|puls|kondition|hälsa|workout|coach|pt|kcal|kalorier|vikt|återhämtning|kilometer|km|tempo)\b/i.test(text);
+        const matchCalendar = /\b(kalender|möte|schema|boka|event|händelse|idag|imorgon|vecka|måndag|tisdag|onsdag|torsdag|fredag|lördag|söndag|påminn|tid)\b/i.test(text);
+        const matchInstagram = /\b(instagram|insta|inlägg|publicera|flöde|sociala medier|hashtag)\b/i.test(text);
+        const matchSystem = /\b(öppna|starta|kör|program|app|mapp|utforskaren|windows|kommando|terminal|uppdatera|github|git|omstart|system)\b/i.test(text);
+        const matchCoding = /\b(kod|koda|funktion|fil|läs|granska|audit|analysera|bugg|fel|python|javascript|projekt|arkitektur|omniroute|antigravity|codex| förbättr|prestanda)\b/i.test(text);
+        const matchLearning = /\b(lär dig|studera|kunskap|ämne|forsk|djupdyk|kurs)\b/i.test(text);
+
+        return allDeclarations.filter(decl => {
+            const name = decl.name || "";
+            if (coreTools.has(name) || recentToolNames.has(name)) return true;
+            if (matchFitness && /strava|workout|fitness|health|training|activity|athlete/i.test(name)) return true;
+            if (matchCalendar && /calendar|event|schedule/i.test(name)) return true;
+            if (matchInstagram && /instagram/i.test(name)) return true;
+            if (matchSystem && /windows|system_update|command/i.test(name)) return true;
+            if (matchCoding && /codex|audit|project_file|antigravity|git/i.test(name)) return true;
+            if (matchLearning && /learn|knowledge|topic/i.test(name)) return true;
+            return false;
+        });
     }
 
     /**
@@ -33,13 +110,15 @@ class GeminiClient {
         }
 
         try {
-            // Check pixel difference using a downscaled 40x30 canvas
-            const downscaledCanvas = document.createElement('canvas');
-            downscaledCanvas.width = 40;
-            downscaledCanvas.height = 30;
-            const dsCtx = downscaledCanvas.getContext('2d');
-            dsCtx.drawImage(video, 0, 0, 40, 30);
-            const imgData = dsCtx.getImageData(0, 0, 40, 30);
+            // Reuse a single 40x30 diff canvas instead of allocating a new DOM element every frame
+            if (!this._diffCanvas) {
+                this._diffCanvas = document.createElement('canvas');
+                this._diffCanvas.width = 40;
+                this._diffCanvas.height = 30;
+                this._diffCtx = this._diffCanvas.getContext('2d', { willReadFrequently: true });
+            }
+            this._diffCtx.drawImage(video, 0, 0, 40, 30);
+            const imgData = this._diffCtx.getImageData(0, 0, 40, 30);
             const data = imgData.data;
 
             let isStatic = false;
@@ -69,16 +148,20 @@ class GeminiClient {
                 return null;
             }
 
-            // Draw visual frame to hidden canvas (use higher resolution for live screen shares)
+            // Reuse a single capture canvas (use higher resolution for live screen shares)
             const isScreen = Boolean(window.FrejaCamera && window.FrejaCamera.isScreenShare);
-            const canvas = document.createElement('canvas');
-            canvas.width = isScreen ? 1024 : 400;
-            canvas.height = isScreen ? 576 : 300;
-            const ctx = canvas.getContext('2d');
-            ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+            const targetW = isScreen ? 1024 : 400;
+            const targetH = isScreen ? 576 : 300;
+            if (!this._captureCanvas) {
+                this._captureCanvas = document.createElement('canvas');
+                this._captureCtx = this._captureCanvas.getContext('2d');
+            }
+            if (this._captureCanvas.width !== targetW) this._captureCanvas.width = targetW;
+            if (this._captureCanvas.height !== targetH) this._captureCanvas.height = targetH;
+            this._captureCtx.drawImage(video, 0, 0, targetW, targetH);
 
             // Encode as compressed JPEG
-            const dataUrl = canvas.toDataURL('image/jpeg', isScreen ? 0.82 : 0.7);
+            const dataUrl = this._captureCanvas.toDataURL('image/jpeg', isScreen ? 0.82 : 0.7);
 
             // Update last capture time since we succeeded
             this.lastWebcamCaptureTime = now;
@@ -257,17 +340,11 @@ class GeminiClient {
             }
         };
 
-        // Attach registered tools to the payload from the backend
-        try {
-            const toolsResponse = await fetch("/api/tools/declarations");
-            if (toolsResponse.ok) {
-                const declarations = await toolsResponse.json();
-                if (declarations && declarations.length > 0) {
-                    payload.tools = [{ functionDeclarations: declarations }];
-                }
-            }
-        } catch (toolErr) {
-            console.warn("[GEMINI] Failed to fetch backend tool declarations:", toolErr);
+        // Attach cached & intent-filtered tools to the payload
+        const allDeclarations = await this.getToolDeclarationsCached();
+        const filteredDeclarations = this.filterToolsForMessage(userMessage, allDeclarations);
+        if (filteredDeclarations.length > 0) {
+            payload.tools = [{ functionDeclarations: filteredDeclarations }];
         }
 
         try {

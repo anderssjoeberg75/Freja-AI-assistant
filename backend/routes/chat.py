@@ -20,7 +20,7 @@ class ConverseRequest(BaseModel):
     image_base64: str | None = Field(default=None, max_length=12_000_000)
 
 @router.get("/api/chat/history")
-async def get_chat_history(
+def get_chat_history(
     limit: int = Query(50, ge=1, le=500, description="Number of messages to fetch"),
     current_user: User = Depends(get_current_user)
 ):
@@ -50,7 +50,7 @@ async def get_chat_history(
         raise HTTPException(status_code=500, detail=f"Database error: {str(e)}")
 
 @router.post("/api/chat/message")
-async def save_chat_message(
+def save_chat_message(
     message: ChatMessage,
     current_user: User = Depends(get_current_user)
 ):
@@ -93,7 +93,7 @@ async def converse(
         raise HTTPException(status_code=500, detail=f"Converse failed: {msg}")
 
 @router.post("/api/chat/clear")
-async def clear_chat_history(current_user: User = Depends(get_current_user)):
+def clear_chat_history(current_user: User = Depends(get_current_user)):
     try:
         with get_db_session() as db:
             db.query(ChatHistory).filter(ChatHistory.user_id == current_user.id).delete()
