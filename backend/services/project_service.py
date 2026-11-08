@@ -71,14 +71,25 @@ class ProjectManager:
             meta_path.write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
         return project_path
 
+    def _contained(self, path: Path) -> Path:
+        """Defence in depth on top of _sanitize_name: the resolved path must stay inside
+        projects/ (guards against odd names, symlinks or future sanitizer changes)."""
+        root = self.projects_dir.resolve()
+        resolved = path.resolve()
+        if resolved != root and root not in resolved.parents:
+            raise ValueError(f"Path escapes the projects directory: {path}")
+        return resolved
+
     def get_active_project(self) -> str:
         self.current_project = self._load_active_project()
         return self.current_project
 
-    def get_project_path(self, name: Optional[str] = None) -> Path:
+    def get_project_path(self, name: Optional[str] = None, create: bool = True) -> Path:
         target = _sanitize_name(name or self.get_active_project())
-        path = self.projects_dir / target
+        path = self._contained(self.projects_dir / target)
         if not path.exists():
+            if not create:
+                raise FileNotFoundError(f"Project '{target}' does not exist.")
             path = self._ensure_project_dirs(target)
         return path
 
@@ -154,7 +165,11 @@ class ProjectManager:
         return items
 
     def list_project_files(self, project_name: Optional[str] = None) -> List[Dict[str, Any]]:
-        project_path = self.get_project_path(project_name)
+        try:
+            # Read-only: listing an unknown project must not create a folder for it.
+            project_path = self.get_project_path(project_name, create=False)
+        except FileNotFoundError:
+            return []
         results: List[Dict[str, Any]] = []
         for root, _, filenames in os.walk(project_path):
             for fname in sorted(filenames):
@@ -186,9 +201,9 @@ class ProjectManager:
         safe_fname = _sanitize_name(filename, fallback=f"note-{int(time.time())}.md")
         if "." not in safe_fname:
             safe_fname += ".md"
-        target_dir = project_path / safe_sub
+        target_dir = self._contained(project_path / safe_sub)
         target_dir.mkdir(parents=True, exist_ok=True)
-        file_path = target_dir / safe_fname
+        file_path = self._contained(target_dir / safe_fname)
         file_path.write_text(content or "", encoding="utf-8")
         return {
             "ok": True,
@@ -208,7 +223,10 @@ class ProjectManager:
             print(f"[PROJECT-MANAGER] Chat log write warning: {e}")
 
     def get_project_context(self, project_name: Optional[str] = None, max_file_size: int = 8000) -> str:
-        project_path = self.get_project_path(project_name)
+        try:
+            project_path = self.get_project_path(project_name, create=False)
+        except FileNotFoundError:
+            return ""
         context_lines = [f"=== Active Project Workspace: '{project_path.name}' ==="]
         text_exts = {".md", ".txt", ".json", ".py", ".js", ".html", ".css", ".csv", ".jsonl"}
         for root, _, files in os.walk(project_path):

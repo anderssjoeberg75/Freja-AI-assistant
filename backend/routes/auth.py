@@ -105,7 +105,8 @@ def get_current_user_from_token(request: Request, token: str | None = Depends(oa
                     user = User(id=1, email="admin@freja.local", password_hash="", name="Admin", is_active=1)
                 return user
 
-        freja_token = request.headers.get("X-Freja-Token") or request.query_params.get("token")
+        # Header only: a token in the URL leaks into server/proxy logs, browser history and Referer.
+        freja_token = request.headers.get("X-Freja-Token")
         if freja_token:
             try:
                 from backend.database import get_api_key

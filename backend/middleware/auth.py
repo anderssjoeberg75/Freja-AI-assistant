@@ -219,7 +219,8 @@ class FrejaAuthMiddleware(BaseHTTPMiddleware):
                     content={"detail": "Unauthorized: Invalid or expired Bearer token."}
                 )
 
-        token = request.headers.get("X-Freja-Token") or request.query_params.get("token")
+        # Header only: a token in the URL leaks into server/proxy logs, browser history and Referer.
+        token = request.headers.get("X-Freja-Token")
 
         try:
             expected_token = get_api_key('freja_access_token')

@@ -13,6 +13,14 @@ Status: `todo · in-progress · review · blocked · done` · Priority: `P1 · P
 
 ## Active
 
+### [T-117] Security Hardening: Workspace / Web Agent / Optics Routes
+- Owner: claude
+- Status: done
+- Priority: P1
+- Created-by: anders
+- Files: `backend/routes/optics.py`, `backend/routes/projects.py`, `backend/routes/web_agent.py`, `backend/services/project_service.py`, `backend/services/web_agent_service.py`, `backend/middleware/auth.py`, `backend/routes/auth.py`, `client/js/workspace-web-panels.js`, `client/diagnostics.js`, `client/markdown.js`, `client/index.html`, `tests/test_security_hardening_t117.py` (new), `tests/test_remote_system_tools.py`
+- Spec: Fixes from an automated security review of the 7-8 Nov features (finding 1, the hard-coded `DEFAULT_FREJA_ACCESS_TOKEN` in `client/app.js`, deliberately left for Anders to decide). (2-3) XSS: project names/descriptions/file paths and web-agent log entries are HTML-escaped in `workspace-web-panels.js`; `diagnostics.writeLog` now escapes every message (transcripts, server errors). (4) Web agent: router-level `require_admin`; SSRF guard - every Playwright request (navigation, redirect, sub-resource) is routed through `assert_public_url`, which only allows http(s) to hosts resolving exclusively to globally routable IPs (blocks localhost, RFC1918, link-local/metadata, .lan/.local, IPv6 loopback, hex IPs, file:). (5) Optics (screen snapshot, face reference) and (6) projects: router-level `require_admin`; project paths are resolved and must stay inside `projects/`; listing/context of an unknown project no longer creates a folder. (7) Master token only via `X-Freja-Token` header (query `?token=` removed from middleware and `get_current_user_optional`); chat report links (`/api/docs/...`) now open via fetch + blob instead of carrying the token in the URL. Note `get_current_user` maps any non-JWT authenticated caller to user 1, so local/master-token use is unaffected; non-admin JWT users get 403. 363 tests pass; browser-verified (no XSS from a log payload, report link without query string fetches 200).
+
 ### [T-116] Faster Turn-Taking: Early End-of-Speech Submit
 - Owner: claude
 - Status: done

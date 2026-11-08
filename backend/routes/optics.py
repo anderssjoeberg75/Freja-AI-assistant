@@ -8,12 +8,16 @@ import io
 import json
 import time
 from typing import List, Optional
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
+
+from backend.routes.auth import require_admin
 from pydantic import BaseModel
 
 from backend.database import get_api_key, set_api_key
 
-router = APIRouter(prefix="/api/optics", tags=["Optics"])
+# Admin-only: screen capture, biometric data, workspace files and a remote-controlled
+# browser are all sensitive. require_admin also rejects non-admin JWT users.
+router = APIRouter(prefix="/api/optics", tags=["Optics"], dependencies=[Depends(require_admin)])
 
 FACE_REF_DB_KEY = "freja_face_auth_reference"
 

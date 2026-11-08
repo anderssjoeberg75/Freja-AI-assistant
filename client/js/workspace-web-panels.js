@@ -7,6 +7,12 @@
 (function () {
     'use strict';
 
+    // Everything interpolated into innerHTML below comes from the server or from web pages the
+    // agent visited (project names, file paths, page text in the action log), so it is escaped.
+    const esc = (value) => String(value ?? '')
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+
     const log = (msg, type = 'sys') => {
         console.log(`[HUD-PANELS] ${msg}`);
         try { window.uiController?.writeLog?.(msg, type); } catch (e) {}
@@ -40,9 +46,9 @@
 
                     const info = document.createElement('div');
                     info.innerHTML = `
-                        <strong style="font-family:var(--font-display);font-size:12px;color:var(--color-primary);">${proj.name}</strong>
+                        <strong style="font-family:var(--font-display);font-size:12px;color:var(--color-primary);">${esc(proj.name)}</strong>
                         ${proj.is_active ? '<span style="font-size:9px;margin-left:6px;padding:2px 6px;border-radius:4px;background:var(--color-primary);color:#000;font-weight:700;">ACTIVE</span>' : ''}
-                        <div style="font-size:10px;color:var(--color-text-muted);">${proj.description || ''} · ${proj.file_count || 0} files</div>
+                        <div style="font-size:10px;color:var(--color-text-muted);">${esc(proj.description || '')} · ${Number(proj.file_count) || 0} files</div>
                     `;
 
                     const actions = document.createElement('div');
@@ -90,8 +96,8 @@
                 } else {
                     filesEl.innerHTML = files.map((f) =>
                         `<div style="display:flex;justify-content:space-between;padding:4px 8px;border-bottom:1px solid rgba(255,255,255,0.06);font-family:var(--font-mono);font-size:11px;">
-                            <span><i class="fa-regular fa-file-lines" style="color:var(--color-primary);margin-right:6px;"></i>${f.path}</span>
-                            <span style="color:var(--color-text-muted);">${f.size} B</span>
+                            <span><i class="fa-regular fa-file-lines" style="color:var(--color-primary);margin-right:6px;"></i>${esc(f.path)}</span>
+                            <span style="color:var(--color-text-muted);">${Number(f.size) || 0} B</span>
                         </div>`
                     ).join('');
                 }
@@ -187,7 +193,7 @@
         const logEl = document.getElementById('web-agent-log');
         if (logEl && Array.isArray(state.logs)) {
             logEl.innerHTML = state.logs.map((l) =>
-                `<div><span style="color:var(--color-text-muted);">[${l.timestamp}]</span> <strong style="color:var(--color-primary);">${l.action}:</strong> ${l.detail}</div>`
+                `<div><span style="color:var(--color-text-muted);">[${esc(l.timestamp)}]</span> <strong style="color:var(--color-primary);">${esc(l.action)}:</strong> ${esc(l.detail)}</div>`
             ).join('');
             logEl.scrollTop = logEl.scrollHeight;
         }

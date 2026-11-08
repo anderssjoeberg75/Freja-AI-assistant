@@ -1,12 +1,16 @@
 """REST API routes for F.R.E.J.A. Visual Playwright Web Agent."""
 
 from typing import Optional
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
+
+from backend.routes.auth import require_admin
 from pydantic import BaseModel
 
 from backend.services.web_agent_service import web_agent_service
 
-router = APIRouter(prefix="/api/web-agent", tags=["Web Agent"])
+# Admin-only: screen capture, biometric data, workspace files and a remote-controlled
+# browser are all sensitive. require_admin also rejects non-admin JWT users.
+router = APIRouter(prefix="/api/web-agent", tags=["Web Agent"], dependencies=[Depends(require_admin)])
 
 
 class WebAgentActionRequest(BaseModel):

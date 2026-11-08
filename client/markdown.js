@@ -42,14 +42,13 @@ window.FrejaMarkdown = {
         
         // 6. Parse links: [label](url) - supports both http(s) and relative URLs (e.g. /api/docs/...)
         html = html.replace(/\[([^\]]+)\]\(((?:https?:\/\/|\/)[^\s)]+)\)/g, (match, text, url) => {
-            let finalUrl = url;
+            const safeUrl = url.replace(/"/g, '%22').replace(/</g, '%3C').replace(/>/g, '%3E');
             if (url.startsWith('/api/docs/')) {
-                const token = localStorage.getItem('freja_jwt_token') || localStorage.getItem('freja_access_token') || '';
-                if (token && !finalUrl.includes('token=')) {
-                    finalUrl += (finalUrl.includes('?') ? '&' : '?') + 'token=' + encodeURIComponent(token);
-                }
+                // Report links are protected: they are fetched with the auth header (added by the
+                // global fetch wrapper) and opened as a blob, so no token ever goes in the URL.
+                return `<a href="${safeUrl}" data-doc-url="${safeUrl}" class="hud-link freja-doc-link">${text} <i class="fa-solid fa-arrow-up-right-from-square" style="font-size: 8px;"></i></a>`;
             }
-            return `<a href="${finalUrl}" target="_blank" class="hud-link">${text} <i class="fa-solid fa-arrow-up-right-from-square" style="font-size: 8px;"></i></a>`;
+            return `<a href="${safeUrl}" target="_blank" rel="noopener noreferrer" class="hud-link">${text} <i class="fa-solid fa-arrow-up-right-from-square" style="font-size: 8px;"></i></a>`;
         });
         
         // 7. Parse list items (lines starting with * or - or •)
@@ -92,3 +91,26 @@ window.FrejaMarkdown = {
         });
     }
 };
+
+// Opens protected /api/docs/ report links: fetch with the auth header, then show as a blob.
+// The tab is opened synchronously inside the click so popup blockers allow it.
+document.addEventListener('click', async (e) => {
+    const link = e.target.closest && e.target.closest('a.freja-doc-link');
+    if (!link) return;
+    e.preventDefault();
+    const docUrl = link.getAttribute('data-doc-url');
+    if (!docUrl || !docUrl.startsWith('/api/docs/')) return;
+    const win = window.open('', '_blank');
+    try {
+        const res = await fetch(docUrl);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const blob = new Blob([await res.text()], { type: 'text/plain;charset=utf-8' });
+        const blobUrl = URL.createObjectURL(blob);
+        if (win) win.location.href = blobUrl; else window.location.href = blobUrl;
+        setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
+    } catch (err) {
+        console.error('[DOCS] Could not open report:', err);
+        if (win) win.close();
+        window.uiController?.writeLog?.(`REPORT COULD NOT BE OPENED: ${err.message}`, 'err');
+    }
+});

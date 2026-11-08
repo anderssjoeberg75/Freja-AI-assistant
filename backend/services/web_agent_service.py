@@ -8,15 +8,51 @@ Maintains a live Chromium/Edge browser session that can be controlled both:
 
 import asyncio
 import base64
+import ipaddress
+import socket
 import time
 from typing import Any, Dict, List, Optional
-from urllib.parse import quote_plus
+from urllib.parse import quote_plus, urlparse
 
 from backend.services.project_service import project_manager
 
 
 SCREEN_WIDTH = 1280
 SCREEN_HEIGHT = 800
+
+# --- SSRF guard -------------------------------------------------------------------------
+# The agent browses on the backend host, inside the home network. Without a guard any page
+# (or a prompt-injected autonomous task) could make it load the router, the LLM server,
+# 169.254.169.254 or localhost:8888 itself. Every request the browser makes - navigations,
+# redirects, sub-resources - goes through _guard_route; only public internet hosts pass.
+_host_verdicts: Dict[str, bool] = {}
+
+
+async def _host_is_public(host: str) -> bool:
+    host = (host or "").strip("[]").lower()
+    if not host or host == "localhost" or host.endswith((".localhost", ".local", ".lan", ".internal", ".home")):
+        return False
+    if host in _host_verdicts:
+        return _host_verdicts[host]
+    try:
+        infos = await asyncio.to_thread(socket.getaddrinfo, host, None)
+        addrs = {info[4][0].split("%")[0] for info in infos}
+        verdict = bool(addrs) and all(ipaddress.ip_address(a).is_global for a in addrs)
+    except (socket.gaierror, ValueError, OSError):
+        verdict = False
+    if len(_host_verdicts) > 2000:
+        _host_verdicts.clear()
+    _host_verdicts[host] = verdict
+    return verdict
+
+
+async def assert_public_url(url: str) -> None:
+    """Raises ValueError unless url is http(s) to a host resolving only to public IPs."""
+    parsed = urlparse(url)
+    if parsed.scheme not in ("http", "https"):
+        raise ValueError(f"Only http(s) URLs are allowed, got '{parsed.scheme or url}'.")
+    if not await _host_is_public(parsed.hostname or ""):
+        raise ValueError(f"Blocked: '{parsed.hostname}' is a local/private address and is off-limits to the web agent.")
 
 
 class WebAgentService:
@@ -81,8 +117,19 @@ class WebAgentService:
                 "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36"
             ),
         )
+        await self._context.route("**/*", self._guard_route)
         self._page = await self._context.new_page()
         return self._page
+
+    async def _guard_route(self, route) -> None:
+        url = route.request.url
+        try:
+            await assert_public_url(url)
+        except ValueError as err:
+            self._log_action("BLOCKED", str(err))
+            await route.abort("blockedbyclient")
+            return
+        await route.continue_()
 
     async def _capture_state(self, save_to_project: bool = False) -> Dict[str, Any]:
         if not self._page or self._page.is_closed():
@@ -197,6 +244,7 @@ class WebAgentService:
                             target_url = "https://" + target_url
                         else:
                             target_url = f"https://duckduckgo.com/?q={quote_plus(target_url)}"
+                    await assert_public_url(target_url)
                     self._log_action("NAVIGATE", target_url)
                     await page.goto(target_url, wait_until="domcontentloaded", timeout=20000)
                     await asyncio.sleep(0.5)

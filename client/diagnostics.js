@@ -20,7 +20,7 @@ window.FrejaDiagnostics = {
         line.innerHTML = `
             <span class="log-time">${timeStr}</span>
             <span class="log-tag tag-${type}">${tag}</span>
-            ${msg.toUpperCase()}
+            ${String(msg).toUpperCase().replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}
         `;
         
         logContainer.appendChild(line);

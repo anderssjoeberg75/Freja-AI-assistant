@@ -1,12 +1,16 @@
 """REST API routes for F.R.E.J.A. Project Workspaces."""
 
 from typing import Optional
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Depends
+
+from backend.routes.auth import require_admin
 from pydantic import BaseModel
 
 from backend.services.project_service import project_manager
 
-router = APIRouter(prefix="/api/projects", tags=["Projects"])
+# Admin-only: screen capture, biometric data, workspace files and a remote-controlled
+# browser are all sensitive. require_admin also rejects non-admin JWT users.
+router = APIRouter(prefix="/api/projects", tags=["Projects"], dependencies=[Depends(require_admin)])
 
 
 class CreateProjectRequest(BaseModel):
