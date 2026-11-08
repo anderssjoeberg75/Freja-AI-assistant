@@ -46,7 +46,7 @@ def test_ip_whitelist_loopback_always_allowed(clean_whitelists):
     token = get_api_key('freja_access_token') or "freja1234"
     
     # Loopback client (localhost) must authenticate by default
-    client = TestClient(app, client=("127.0.0.1", 50000))
+    client = TestClient(app, base_url="http://localhost", client=("127.0.0.1", 50000))
     response = client.get("/api/keys")
     assert response.status_code == 401
     
