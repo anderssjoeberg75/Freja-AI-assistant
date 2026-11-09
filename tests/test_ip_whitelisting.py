@@ -1,7 +1,7 @@
 import pytest
 from fastapi.testclient import TestClient
 from server import app
-from backend.database import set_api_key, get_api_key
+from backend.database import set_api_key, get_api_key, clear_api_key_cache
 import sqlite3
 from backend.config import DB_FILE
 
@@ -21,6 +21,9 @@ def clean_whitelists():
                 conn.commit()
         except Exception:
             pass
+        # get_api_key is TTL-cached; without this the deleted whitelist keeps being served
+        # and every later test is rejected with 403 "IP not in the allowed list".
+        clear_api_key_cache()
 
 def test_ip_whitelist_allowed(clean_whitelists):
     set_api_key('freja_allowed_ips', '192.168.1.100, 10.0.0.5')
@@ -46,7 +49,7 @@ def test_ip_whitelist_loopback_always_allowed(clean_whitelists):
     token = get_api_key('freja_access_token') or "freja1234"
     
     # Loopback client (localhost) must authenticate by default
-    client = TestClient(app, client=("127.0.0.1", 50000))
+    client = TestClient(app, base_url="http://localhost", client=("127.0.0.1", 50000))
     response = client.get("/api/keys")
     assert response.status_code == 401
     
