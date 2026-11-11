@@ -236,6 +236,18 @@ async def exec_run_windows_command(args):
         # git through this free-form channel.
         if base_cmd_name == "git" and any(a.startswith("-") for a in cmd_args[1:]):
             return {"error": "Security error: git arguments starting with '-' are not allowed here."}
+        # Flags alone are not enough: `git config core.fsmonitor <cmd>` / `git config
+        # alias.x "!<cmd>"` persist a command in Freja's own .git/config that every later
+        # git call runs, and `git push origin :main` would skip the push confirmation that
+        # codex_git_ops enforces. Only read-only subcommands are allowed here; everything
+        # else goes through codex_git_ops.
+        GIT_READONLY_SUBCOMMANDS = {"status", "log", "diff", "show"}
+        if base_cmd_name == "git":
+            sub = cmd_args[1].lower() if len(cmd_args) > 1 else ""
+            if sub == "branch" and len(cmd_args) == 2:
+                pass  # bare `git branch` only lists branches
+            elif sub not in GIT_READONLY_SUBCOMMANDS:
+                return {"error": "Security error: only read-only git commands (status, log, diff, show, branch) are allowed here. Use codex_git_ops for anything else."}
 
         if not is_windows:
             return windows_only_error

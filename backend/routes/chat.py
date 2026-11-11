@@ -4,7 +4,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import text
 from backend.database import get_db_session
 from backend.models import User, ChatHistory
-from backend.routes.auth import get_current_user
+from backend.routes.auth import get_current_user, require_admin
 from backend.services import converse_service
 
 router = APIRouter()
@@ -73,7 +73,9 @@ def save_chat_message(
 @router.post("/api/chat/converse")
 async def converse(
     req: ConverseRequest,
-    current_user: User = Depends(get_current_user)
+    # Admin only: the turn runs the full tool loop (screen capture, web agent, projects,
+    # coding helpers) and reads the shared chat history, exactly like /api/tools/execute.
+    current_user: User = Depends(require_admin)
 ):
     try:
         reply = await converse_service.generate_freja_reply(
