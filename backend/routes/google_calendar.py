@@ -464,9 +464,9 @@ async def post_google_calendar_data(
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
+# DELETE only: the old GET alias let a plain link (e.g. a prompt-injected markdown link in a
+# chat reply) delete an event with one click (#27).
 @router.delete("/api/google_calendar/delete")
-@router.get("/api/google_calendar/delete")  # kept for older clients; DELETE is preferred so
-# the access token can't end up in a query string (server logs, browser history, Referer)
 async def delete_google_calendar_event(
     id: int = Query(..., description="ID of the event to delete"),
     current_user: User = Depends(get_current_user)

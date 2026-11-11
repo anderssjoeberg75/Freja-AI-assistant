@@ -40,10 +40,13 @@ window.FrejaMarkdown = {
         // 5. Parse italics
         html = html.replace(/\*([^*]+)\*/g, '<em>$1</em>');
         
-        // 6. Parse links: [label](url) - supports both http(s) and relative URLs (e.g. /api/docs/...)
+        // 6. Parse links: [label](url). Absolute http(s) links open in a new tab. The only
+        //    relative links allowed are report links that pass isSafeDocUrl(); any other
+        //    relative URL (e.g. /api/keys?unmask=true, /api/docs/../x) stays plain text (#27).
         html = html.replace(/\[([^\]]+)\]\(((?:https?:\/\/|\/)[^\s)]+)\)/g, (match, text, url) => {
             const safeUrl = url.replace(/"/g, '%22').replace(/</g, '%3C').replace(/>/g, '%3E');
-            if (url.startsWith('/api/docs/')) {
+            if (url.startsWith('/')) {
+                if (!this.isSafeDocUrl(url)) return text;
                 // Report links are protected: they are fetched with the auth header (added by the
                 // global fetch wrapper) and opened as a blob, so no token ever goes in the URL.
                 return `<a href="${safeUrl}" data-doc-url="${safeUrl}" class="hud-link freja-doc-link">${text} <i class="fa-solid fa-arrow-up-right-from-square" style="font-size: 8px;"></i></a>`;
@@ -68,6 +71,22 @@ window.FrejaMarkdown = {
         });
         
         return html;
+    },
+
+    /**
+     * True only for a same-origin report link of the exact form /api/docs/<file>. The raw
+     * string is checked BEFORE fetch() would normalise dot segments, so `..`, encoded dots or
+     * slashes, and backslashes can't walk the token-carrying fetch to another API route (#27).
+     */
+    isSafeDocUrl(url) {
+        if (typeof url !== 'string' || !url.startsWith('/api/docs/')) return false;
+        if (/\.\.|%2e|%2f|%5c|\\|[?#]/i.test(url)) return false;
+        try {
+            const resolved = new URL(url, window.location.origin);
+            return resolved.origin === window.location.origin && /^\/api\/docs\/[^/]+$/.test(resolved.pathname);
+        } catch (e) {
+            return false;
+        }
     },
 
     copyCode(button) {
@@ -99,7 +118,10 @@ document.addEventListener('click', async (e) => {
     if (!link) return;
     e.preventDefault();
     const docUrl = link.getAttribute('data-doc-url');
-    if (!docUrl || !docUrl.startsWith('/api/docs/')) return;
+    if (!window.FrejaMarkdown?.isSafeDocUrl?.(docUrl)) {
+        console.warn('[DOCS] Refused to open an unsafe report link:', docUrl);
+        return;
+    }
     const win = window.open('', '_blank');
     try {
         const res = await fetch(docUrl);

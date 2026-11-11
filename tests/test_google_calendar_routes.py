@@ -48,7 +48,9 @@ def test_post_and_delete_google_calendar_event(auth_headers):
     assert event_id is not None
 
     # Delete created event
-    del_response = client.get(f"/api/google_calendar/delete?id={event_id}", headers=auth_headers)
+    # GET is no longer accepted for a state-changing delete (#27).
+    assert client.get(f"/api/google_calendar/delete?id={event_id}", headers=auth_headers).status_code == 405
+    del_response = client.delete(f"/api/google_calendar/delete?id={event_id}", headers=auth_headers)
     assert del_response.status_code == 200
     assert del_response.json().get("status") == "success"
 
