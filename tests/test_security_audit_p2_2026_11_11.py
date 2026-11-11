@@ -571,3 +571,95 @@ def test_mem0_server_key_survives_reload_and_empty_save():
     save_block = events[events.index("btn-save-memory-api"):]
     save_block = save_block[:save_block.index("NEURAL MEMORY CONFIGURATION SECURED")]
     assert "if (mem0Key)" in save_block
+
+
+# --- #34: capture_screen hands the model the image -------------------------------------------
+
+def test_capture_screen_returns_attachable_image(monkeypatch):
+    import asyncio
+    from backend.routes import optics
+    from backend.services.tool_registry import split_attached_image
+    from backend.services.tool_registry.workspace_web_tools import exec_capture_screen
+
+    monkeypatch.setattr(optics, "capture_desktop_jpeg_b64",
+                        lambda: {"ok": True, "width": 10, "height": 5, "image_b64": "QUJD"})
+    result = asyncio.run(exec_capture_screen({}))
+    clean, image = split_attached_image(result)
+    assert image == {"mimeType": "image/jpeg", "data": "QUJD"}
+    assert "attach_image" not in clean and "QUJD" not in str(clean)
+
+
+def test_gemini_tool_loop_sends_image_part(monkeypatch):
+    import asyncio
+    from backend.routes import tools as tools_route
+    from backend.services import telegram_service as ts
+
+    sent = []
+
+    class FakeResp:
+        status_code = 200
+
+        def __init__(self, body):
+            self._body = body
+
+        def json(self):
+            return self._body
+
+    replies = [
+        {"candidates": [{"content": {"role": "model", "parts": [{"functionCall": {"name": "capture_screen", "args": {}}}]}}]},
+        {"candidates": [{"content": {"role": "model", "parts": [{"text": "Jag ser en skärm."}]}}]},
+    ]
+
+    class FakeClient:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        async def post(self, url, json=None, headers=None, timeout=None):
+            import copy
+            sent.append(copy.deepcopy(json))
+            return FakeResp(replies[len(sent) - 1])
+
+    async def fake_execute(name, args):
+        return {"ok": True, "attach_image": {"mimeType": "image/jpeg", "data": "SU1H"}}
+
+    monkeypatch.setattr(ts, "shared_client", lambda: FakeClient())
+    monkeypatch.setattr(ts, "execute_tool", fake_execute)
+    monkeypatch.setattr(tools_route, "is_tool_execution_authorized", lambda *a, **k: True)
+    reply = asyncio.run(ts.query_gemini_with_tools([{"role": "user", "parts": [{"text": "vad är på skärmen?"}]}], "key", "sys"))
+    assert reply == "Jag ser en skärm."
+    function_turn = sent[1]["contents"][-1]
+    assert function_turn["role"] == "function"
+    assert {"inlineData": {"mimeType": "image/jpeg", "data": "SU1H"}} in function_turn["parts"]
+    assert "SU1H" not in str(function_turn["parts"][0])
+
+
+def test_ollama_tool_loop_sends_image_as_user_message(monkeypatch):
+    import asyncio
+    from backend.routes import tools as tools_route
+    from backend.services import ollama_client
+    from backend.services import telegram_service as ts
+
+    seen = []
+    replies = [
+        {"role": "assistant", "content": "", "tool_calls": [{"function": {"name": "capture_screen", "arguments": {}}}]},
+        {"role": "assistant", "content": "Klart."},
+    ]
+
+    async def fake_chat(messages, tools):
+        import copy
+        seen.append(copy.deepcopy(messages))
+        return replies[len(seen) - 1]
+
+    async def fake_execute(name, args):
+        return {"ok": True, "attach_image": {"mimeType": "image/jpeg", "data": "SU1H"}}
+
+    monkeypatch.setattr(ollama_client, "chat_with_tools", fake_chat)
+    monkeypatch.setattr(ts, "execute_tool", fake_execute)
+    monkeypatch.setattr(tools_route, "is_tool_execution_authorized", lambda *a, **k: True)
+    assert asyncio.run(ts._telegram_tool_loop_ollama([{"role": "user", "parts": [{"text": "skärm?"}]}], "sys")) == "Klart."
+    last = seen[1][-1]
+    assert last["role"] == "user"
+    assert last["content"][1]["image_url"]["url"] == "data:image/jpeg;base64,SU1H"

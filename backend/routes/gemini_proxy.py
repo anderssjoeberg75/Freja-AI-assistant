@@ -157,6 +157,18 @@ async def proxy_gemini_generate(
                     "role": "tool",
                     "content": json.dumps(func_response.get("response", {})),
                 })
+                # An image a tool returned (capture_screen) rides next to the function response;
+                # OpenAI-style tool messages are text-only, so hand it over as a user image (#34).
+                tool_images = [
+                    p["inlineData"] for p in parts
+                    if isinstance(p, dict) and isinstance(p.get("inlineData"), dict) and p["inlineData"].get("data")
+                ]
+                if tool_images:
+                    ollama_messages.append({"role": "user", "content": [
+                        {"type": "text", "text": f"Image returned by the {func_response.get('name', 'tool')} tool:"},
+                        *[{"type": "image_url", "image_url": {"url": f"data:{img.get('mimeType', 'image/jpeg')};base64,{img['data']}"}}
+                          for img in tool_images],
+                    ]})
                 continue
 
             # Handle function call parts (model's previous tool call, echoed back)

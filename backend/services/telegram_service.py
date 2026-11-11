@@ -10,7 +10,7 @@ import httpx
 from backend.services.http_client import shared_client
 from backend.database import append_chat_message, get_api_key
 from backend.config import PROJECT_ROOT
-from backend.services.tool_registry import TOOL_DECLARATIONS, execute_tool
+from backend.services.tool_registry import TOOL_DECLARATIONS, execute_tool, split_attached_image
 if os.name == 'nt':
     import msvcrt
 else:
@@ -180,16 +180,18 @@ async def query_gemini_with_tools(contents, api_key, system_prompt):
             else:
                 result = await execute_tool(func_name, func_args)
                 
-            # Append function response to payload contents
-            payload["contents"].append({
-                "role": "function",
-                "parts": [{
-                    "functionResponse": {
-                        "name": func_name,
-                        "response": {"result": result}
-                    }
-                }]
-            })
+            # Append function response to payload contents. An image a tool returns (e.g.
+            # capture_screen) goes in as an inlineData part next to it, so the model sees it.
+            result, image = split_attached_image(result)
+            response_parts = [{
+                "functionResponse": {
+                    "name": func_name,
+                    "response": {"result": result}
+                }
+            }]
+            if image:
+                response_parts.append({"inlineData": image})
+            payload["contents"].append({"role": "function", "parts": response_parts})
             
     # Swedish: delivered straight to the user's Telegram chat (matches Freja's persona).
     return "F.R.E.J.A. avbröt konversationen: för många funktionsanrop (loop limit nådd)."
@@ -253,11 +255,17 @@ async def _telegram_tool_loop_ollama(contents, system_prompt):
             else:
                 result = await execute_tool(func_name, func_args)
 
+            result, image = split_attached_image(result)
             messages.append({
                 "role": "tool",
                 "tool_name": func_name,
                 "content": json.dumps(result),
             })
+            if image:
+                messages.append({"role": "user", "content": [
+                    {"type": "text", "text": f"Image returned by the {func_name} tool:"},
+                    {"type": "image_url", "image_url": {"url": f"data:{image['mimeType']};base64,{image['data']}"}},
+                ]})
 
     # Swedish: delivered straight to the user's Telegram chat (matches the Gemini arm).
     return "F.R.E.J.A. avbröt konversationen: för många funktionsanrop (loop limit nådd)."

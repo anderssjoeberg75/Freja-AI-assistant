@@ -394,15 +394,25 @@ class GeminiClient {
                     // 2. Execute local tool function (checks permission or prompts user)
                     const result = await window.uiController.handleToolCall(call);
 
-                    // 3. Append functionResponse message to history
+                    // 3. Append functionResponse message to history. An image the tool returned
+                    //    (capture_screen) is sent as an inlineData part next to it, so the model
+                    //    actually sees it instead of a base64 blob in JSON (#34).
+                    let toolResult = result;
+                    const responseParts = [];
+                    if (result && result.attach_image && result.attach_image.data) {
+                        const { attach_image, ...rest } = result;
+                        toolResult = { ...rest, image: "attached to this message" };
+                        responseParts.push({ inlineData: { mimeType: attach_image.mimeType || "image/jpeg", data: attach_image.data } });
+                    }
+                    responseParts.unshift({
+                        functionResponse: {
+                            name: call.name,
+                            response: toolResult
+                        }
+                    });
                     this.history.push({
                         role: "function",
-                        parts: [{
-                            functionResponse: {
-                                name: call.name,
-                                response: result
-                            }
-                        }]
+                        parts: responseParts
                     });
 
                     // Update content in payload for next iteration
@@ -435,6 +445,14 @@ class GeminiClient {
 
                     // Append final text model response to history
                     this.history.push(candidate.content);
+
+                    // Screenshots were only needed for this answer; drop them from the
+                    // history so later turns don't resend megabytes of base64.
+                    for (const turn of this.history) {
+                        if (turn.role === "function" && Array.isArray(turn.parts)) {
+                            turn.parts = turn.parts.filter(p => !p.inlineData);
+                        }
+                    }
                 }
             }
 
