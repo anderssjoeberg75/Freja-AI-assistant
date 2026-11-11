@@ -104,6 +104,10 @@ async def get_keys(unmask: bool = Query(False, description="Unmask sensitive key
 # generic "save my settings" call was never meant to touch or corrupt.
 _PROTECTED_KEY_NAMES = {"freja_access_token"}
 _PROTECTED_KEY_PREFIXES = ("last_sync_", "freja_client_")
+# Global, process-wide settings read at startup by backend/config.py. Only the administrator
+# may write them; the JWT signing secret is managed by the app itself and never written here.
+_ADMIN_ONLY_KEY_NAMES = {"freja_database_url"}
+_NEVER_WRITABLE_KEY_NAMES = {"freja_jwt_secret"}
 
 
 def _is_protected_key(key_name: str) -> bool:
@@ -114,7 +118,12 @@ def _is_protected_key(key_name: str) -> bool:
 async def post_keys(request: Request, current_user: User = Depends(get_current_user)):
     try:
         data = await request.json()
-        blocked = [k for k in data if _is_protected_key(k)]
+        blocked = [
+            k for k in data
+            if _is_protected_key(k)
+            or k in _NEVER_WRITABLE_KEY_NAMES
+            or (k in _ADMIN_ONLY_KEY_NAMES and current_user.id != 1)
+        ]
         if blocked:
             raise HTTPException(status_code=400, detail=f"These settings cannot be changed here: {', '.join(sorted(blocked))}.")
         for key_name, key_value in data.items():

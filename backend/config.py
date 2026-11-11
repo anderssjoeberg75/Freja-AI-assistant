@@ -16,7 +16,7 @@ def _get_database_url():
             from backend.crypto_utils import decrypt_value
             conn = sqlite3.connect(DB_FILE)
             cur = conn.cursor()
-            cur.execute("SELECT key_value FROM api_keys WHERE key_name = 'freja_database_url'")
+            cur.execute("SELECT key_value FROM api_keys WHERE key_name = 'freja_database_url' AND user_id = 1")
             row = cur.fetchone()
             conn.close()
             if row and row[0]:
@@ -36,7 +36,7 @@ def _get_jwt_secret() -> str:
         from backend.crypto_utils import decrypt_value, encrypt_value
         conn = sqlite3.connect(DB_FILE)
         cur = conn.cursor()
-        cur.execute("SELECT key_value FROM api_keys WHERE key_name = 'freja_jwt_secret'")
+        cur.execute("SELECT key_value FROM api_keys WHERE key_name = 'freja_jwt_secret' AND user_id = 1")
         row = cur.fetchone()
         if row and row[0]:
             val = decrypt_value(row[0]).strip()
