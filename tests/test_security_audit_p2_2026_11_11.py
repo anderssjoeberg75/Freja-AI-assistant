@@ -484,3 +484,33 @@ def test_calendar_sync_only_touches_the_syncing_users_rows(monkeypatch):
         conn.execute("DELETE FROM google_calendar_events WHERE google_event_id = 'u2-evt'")
         conn.commit()
     assert ids == {"u2-evt"}  # the admin's stale event is gone, user 2's event survives
+
+
+# --- #30: converse history is per user; clear removes legacy NULL rows ----------------------
+
+def test_converse_history_is_scoped_per_user():
+    from backend.services import converse_service as cs
+    with get_db_connection() as conn:
+        conn.execute("DELETE FROM chat_history WHERE content LIKE 'scope-test-%'")
+        conn.execute("INSERT INTO chat_history (user_id, sender, content, timestamp, channel) "
+                     "VALUES (2, 'user', 'scope-test-user2', '2026-11-11T10:00:00', 'android')")
+        conn.commit()
+    cs._persist("user", "scope-test-admin", "android", 1)
+    admin_texts = [c["parts"][0]["text"] for c in cs._load_recent_contents(limit=50, user_id=1)]
+    user2_texts = [c["parts"][0]["text"] for c in cs._load_recent_contents(limit=50, user_id=2)]
+    assert "scope-test-admin" in admin_texts and "scope-test-user2" not in admin_texts
+    assert user2_texts == ["scope-test-user2"]
+    with get_db_connection() as conn:
+        assert conn.execute("SELECT user_id FROM chat_history WHERE content = 'scope-test-admin'").fetchone()[0] == 1
+        conn.execute("DELETE FROM chat_history WHERE content LIKE 'scope-test-%'")
+        conn.commit()
+
+
+def test_admin_clear_removes_legacy_null_rows(admin_headers):
+    with get_db_connection() as conn:
+        conn.execute("INSERT INTO chat_history (user_id, sender, content, timestamp, channel) "
+                     "VALUES (NULL, 'user', 'legacy-null-row', '2026-01-01T00:00:00', 'android')")
+        conn.commit()
+    assert TestClient(app).post("/api/chat/clear", headers=admin_headers).status_code == 200
+    with get_db_connection() as conn:
+        assert conn.execute("SELECT 1 FROM chat_history WHERE content = 'legacy-null-row'").fetchone() is None

@@ -87,7 +87,7 @@ def test_converse_rejects_non_admin(non_admin_headers, monkeypatch):
 
 
 def test_converse_allows_admin(admin_headers, monkeypatch):
-    async def fake_reply(text, *, channel="android", image_base64=None):
+    async def fake_reply(text, *, channel="android", image_base64=None, user_id=1):
         return "ok"
 
     monkeypatch.setattr(converse_service, "generate_freja_reply", fake_reply)

@@ -57,13 +57,16 @@ class ProviderUnavailable(Exception):
     """Raised when neither Gemini nor Ollama can serve the turn."""
 
 
-def _load_recent_contents(limit: int = HISTORY_LIMIT) -> list:
-    """Reads the most recent chat_history rows and returns them as Gemini-shaped contents
+def _load_recent_contents(limit: int = HISTORY_LIMIT, user_id: int = 1) -> list:
+    """Reads user_id's most recent chat_history rows and returns them as Gemini-shaped contents
     ([{role, parts:[{text}]}]), oldest first. 'user' maps to role 'user', anything else to
-    'model'. Cross-channel, so Freja remembers context from any surface."""
+    'model'. Cross-channel, so Freja remembers context from any surface - but only that user's
+    own rows (#30). The admin (user 1) also owns legacy rows stored without a user_id."""
     with get_db_connection() as conn:
         rows = conn.cursor().execute(
-            "SELECT sender, content FROM chat_history ORDER BY id DESC LIMIT ?", (limit,)
+            "SELECT sender, content FROM chat_history "
+            "WHERE user_id = ? OR (user_id IS NULL AND ? = 1) ORDER BY id DESC LIMIT ?",
+            (user_id, user_id, limit),
         ).fetchall()
     rows.reverse()
     contents = []
@@ -73,14 +76,14 @@ def _load_recent_contents(limit: int = HISTORY_LIMIT) -> list:
     return contents
 
 
-def _persist(sender: str, content: str, channel: str) -> None:
-    """Appends one message to chat_history. Never raises into the turn - a history write
-    failure must not lose the user's reply."""
+def _persist(sender: str, content: str, channel: str, user_id: int = 1) -> None:
+    """Appends one message to user_id's chat_history. Never raises into the turn - a history
+    write failure must not lose the user's reply."""
     try:
         with get_db_connection() as conn:
             conn.cursor().execute(
-                "INSERT INTO chat_history (sender, content, timestamp, channel) VALUES (?, ?, ?, ?)",
-                (sender, content, datetime.datetime.now().isoformat(), channel),
+                "INSERT INTO chat_history (user_id, sender, content, timestamp, channel) VALUES (?, ?, ?, ?, ?)",
+                (user_id, sender, content, datetime.datetime.now().isoformat(), channel),
             )
             conn.commit()
     except Exception as db_err:
@@ -103,7 +106,7 @@ VISION_SYSTEM_INSTRUCTION = (
 
 
 async def generate_freja_reply(
-    user_text: str, *, channel: str = "android", image_base64: str | None = None
+    user_text: str, *, channel: str = "android", image_base64: str | None = None, user_id: int = 1
 ) -> str:
     """Runs one full Freja turn and returns her Swedish reply. Persists both the user's
     message and the reply to chat_history under `channel`. Raises ProviderUnavailable when no
@@ -128,7 +131,7 @@ async def generate_freja_reply(
     if image_base64:
         user_parts.append({"inlineData": {"mimeType": "image/jpeg", "data": image_base64}})
 
-    contents = _load_recent_contents()
+    contents = _load_recent_contents(user_id=user_id)
     contents.append({"role": "user", "parts": user_parts})
     system_prompt = _build_system_prompt(VOICE_PERSONA_INTRO)
 
@@ -154,6 +157,6 @@ async def generate_freja_reply(
     else:
         reply = await llm_client._dispatch("android converse", _ollama_arm, _gemini_arm)
 
-    _persist("user", user_text, channel)
-    _persist("assistant", reply, channel)
+    _persist("user", user_text, channel, user_id)
+    _persist("assistant", reply, channel, user_id)
     return reply
