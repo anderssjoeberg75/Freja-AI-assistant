@@ -228,6 +228,23 @@ def _ensure_columns():
         print(f"[FREJA DB WARNING] Column check skipped/failed: {err}")
 
 
+# SHA-256 of the OmniRoute API key that used to be hard-coded and seeded into every install
+# (#22). The key itself is public via git history; only its hash is kept, to warn operators
+# who still have it stored.
+_LEAKED_OMNIROUTE_KEY_SHA256 = "95505b601c1c3d020e3d7a6f38234a5fb73e104ee114957b65fd949bf8c3e508"
+
+
+def _warn_if_leaked_omniroute_key():
+    import hashlib
+    import logging
+    stored = get_api_key("freja_omniroute_api_key") or ""
+    if stored and hashlib.sha256(stored.encode()).hexdigest() == _LEAKED_OMNIROUTE_KEY_SHA256:
+        logging.getLogger("freja").critical(
+            "[FREJA] freja_omniroute_api_key is the key that was committed to git and is public. "
+            "Rotate it on the OmniRoute server and save the new key in Settings."
+        )
+
+
 def _persist_bootstrap_jwt_secret():
     """Stores the JWT secret that backend.config generated before the schema existed (#35).
 
@@ -310,5 +327,4 @@ def init_db():
             set_api_key(default_tool_key, "true")
     if get_api_key("freja_omniroute_base_url") is None:
         set_api_key("freja_omniroute_base_url", "http://192.168.107.15:20128/v1")
-    if get_api_key("freja_omniroute_api_key") is None:
-        set_api_key("freja_omniroute_api_key", "sk-bca9004dfeeb3356-f0ffd3-99e0c553")
+    _warn_if_leaked_omniroute_key()

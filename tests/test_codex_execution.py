@@ -120,7 +120,7 @@ def test_run_and_fix_rejects_empty_ai_response(monkeypatch, tmp_path):
     result = {}
     try:
         result = asyncio.run(codex_run_and_fix_impl({
-            "command": "pytest --this-flag-does-not-exist-xyz",
+            "command": "pytest backend/cache/run_and_fix_missing_test_xyz.py",
             "file_path": "backend/cache/run_and_fix_target.py",
             "max_retries": 1,
         }))
@@ -150,7 +150,7 @@ def test_run_and_fix_rejects_js_and_html_targets():
             f.write(content)
         try:
             result = asyncio.run(codex_run_and_fix_impl({
-                "command": "pytest --this-flag-does-not-exist-xyz",
+                "command": "pytest backend/cache/run_and_fix_missing_test_xyz.py",
                 "file_path": rel_path,
                 "max_retries": 1,
             }))
@@ -179,7 +179,7 @@ def test_run_and_fix_backup_path_is_unique_per_call(monkeypatch):
     try:
         for _ in range(2):
             result = asyncio.run(codex_run_and_fix_impl({
-                "command": "pytest --this-flag-does-not-exist-xyz",
+                "command": "pytest backend/cache/run_and_fix_missing_test_xyz.py",
                 "file_path": "backend/cache/run_and_fix_target.py",
                 "max_retries": 1,
             }))

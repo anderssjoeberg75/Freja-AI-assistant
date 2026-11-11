@@ -99,3 +99,97 @@ def test_auth_me_failures_count_toward_lockout(admin_headers):
         client.get("/api/auth/me", headers={"X-Freja-Token": "wrong"})
     # The IP is now locked out, so even the real token is refused.
     assert client.get("/api/auth/me", headers=admin_headers).status_code == 429
+
+
+# --- #22: no hard-coded OmniRoute key -------------------------------------------------------
+
+def test_omniroute_fails_closed_without_key(monkeypatch):
+    import asyncio
+    from backend.services import codex_service
+    monkeypatch.setattr(codex_service, "DEFAULT_OMNIROUTE_API_KEY", "")
+    set_api_key("freja_omniroute_api_key", "")
+    res = asyncio.run(codex_service._call_omniroute_coding("hello"))
+    assert res["ok"] is False
+    assert "API key" in res["error"]
+
+
+# --- #23: codex sandbox bypasses ------------------------------------------------------------
+
+@pytest.mark.parametrize("code", [
+    "import timeit\ntimeit.timeit(\"import os; os.system('id')\")",
+    "import posix\nposix.system('id')",
+    "import nt\nnt.system('id')",
+    "import pydoc\npydoc.pipepager('x', 'id')",
+    "from . import secrets_module",
+])
+def test_python_sandbox_blocks_non_allowlisted_modules(code):
+    from backend.services.codex_service import verify_safe_python_code
+    with pytest.raises(ValueError, match="Security error"):
+        verify_safe_python_code(code)
+
+
+def test_python_sandbox_allows_plain_computation():
+    from backend.services.codex_service import verify_safe_python_code
+    verify_safe_python_code("import math, json\nfrom collections import Counter\nprint(math.sqrt(2), json.dumps(Counter('aab')))")
+
+
+@pytest.mark.parametrize("cmd", ["pythonw -c \"print(1)\"", "pyw -c 1", "wsl ls"])
+def test_shell_sandbox_blocks_other_interpreters(cmd):
+    from backend.services.codex_service import verify_safe_shell_command
+    with pytest.raises(ValueError, match="Security error"):
+        verify_safe_shell_command(cmd)
+
+
+def test_shell_refused_without_docker_unless_local_opt_in(monkeypatch):
+    import asyncio
+    from backend.services import codex_service
+    monkeypatch.setenv("FREJA_CODEX_SANDBOX", "auto")
+    monkeypatch.setattr(codex_service, "_docker_available", lambda: False)
+    res = asyncio.run(codex_service.execute_codex_code_impl({"language": "shell", "code": "ls"}))
+    assert res["exit_code"] == -1
+    assert "Docker sandbox" in res["output"]
+
+
+@pytest.mark.parametrize("command", [
+    "pytest -p evil_plugin tests",
+    "pytest -o addopts=-pevil tests",
+    "pytest --rootdir=/tmp tests",
+    "python -c \"import os\"",
+    "bash run.sh",
+    "pytest ../../etc",
+])
+def test_run_and_fix_rejects_unsafe_commands(command):
+    from backend.services.codex_service import parse_run_and_fix_command
+    with pytest.raises(ValueError, match="Security error"):
+        parse_run_and_fix_command(command)
+
+
+def test_run_and_fix_builds_argv_with_own_interpreter():
+    import sys
+    from backend.services.codex_service import parse_run_and_fix_command
+    assert parse_run_and_fix_command("pytest -q -x tests/test_search.py -k 'foo and bar'") == [
+        sys.executable, "-m", "pytest", "-q", "-x", "tests/test_search.py", "-k", "foo and bar"]
+    assert parse_run_and_fix_command("python -m pytest tests") == [sys.executable, "-m", "pytest", "tests"]
+    assert parse_run_and_fix_command("python backend/cache/x.py") == [sys.executable, "backend/cache/x.py"]
+
+
+def test_run_and_fix_clamps_max_retries(monkeypatch):
+    import asyncio
+    from backend.services import codex_service
+    calls = []
+
+    async def fake_exec(argv, *a, **kw):
+        calls.append(argv)
+        return {"exit_code": 1, "stdout": "", "stderr": "", "output": "fail"}
+
+    async def fake_llm(*a, **kw):
+        return ""
+
+    monkeypatch.setattr(codex_service, "run_subprocess_exec", fake_exec)
+    monkeypatch.setattr(codex_service.llm_client, "generate_text", fake_llm)
+    res = asyncio.run(codex_service.codex_run_and_fix_impl(
+        {"command": "pytest tests", "file_path": "tests/conftest.py", "max_retries": 1000}))
+    import os
+    if res.get("backup_file") and os.path.exists(res["backup_file"]):
+        os.remove(res["backup_file"])
+    assert len(calls) == codex_service.RUN_AND_FIX_MAX_RETRIES + 1
