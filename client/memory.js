@@ -10,6 +10,9 @@
 class FrejaMemoryEngine {
     constructor(geminiClientReference = null) {
         this.apiKey = "";
+        // True when the backend holds a Mem0 key. The key itself never reaches the browser
+        // (app.js purges it from localStorage); /api/mem0/* uses the server copy (#32).
+        this.serverConfigured = false;
         this.userId = "freja_user";
         this.enabled = true;
         this.gemini = geminiClientReference;
@@ -67,7 +70,15 @@ class FrejaMemoryEngine {
      * Checks if the engine is running in sandbox mode (i.e. no API key configured).
      */
     isSandboxMode() {
-        return !this.apiKey;
+        return !(this.apiKey || this.serverConfigured);
+    }
+
+    /**
+     * Records whether the backend has a Mem0 key, so a page reload doesn't drop to sandbox.
+     */
+    setServerConfigured(configured) {
+        this.serverConfigured = Boolean(configured);
+        this.updateCapBadge();
     }
 
     /**
@@ -124,7 +135,7 @@ class FrejaMemoryEngine {
         if (this.gemini && this.gemini.apiKey) {
             try {
                 console.log("[SANDBOX] Extracting facts using Gemini model...");
-                const endpoint = `/api/gemini/generate?model=${encodeURIComponent(this.gemini.model)}`;
+                const endpoint = `/api/gemini/generate`;
                 // The extracted facts are re-injected into Freja's system prompt and shown in
                 // the memory vault, so the model is told to write them in Swedish.
                 const prompt = `Extract new personal facts about the user (such as name, age, occupation, preferences, interests) from the conversation below. Return them in the JSON schema under the key 'facts', written in Swedish. Leave the list empty if no new facts are found.

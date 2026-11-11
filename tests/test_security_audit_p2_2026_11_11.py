@@ -549,3 +549,25 @@ def test_api_keys_and_chat_use_the_engine_not_the_sqlite_file(tmp_path, monkeypa
     assert file_conn.execute("SELECT 1 FROM chat_history WHERE content = 'engine-probe-turn'").fetchone() is None
     file_conn.close()
     database.clear_api_key_cache()
+
+
+# --- #32 / #33: client wiring ---------------------------------------------------------------
+
+def _client_js(name):
+    from backend.config import PROJECT_ROOT
+    return (PROJECT_ROOT / "client" / name).read_text(encoding="utf-8")
+
+
+def test_hud_does_not_force_a_gemini_model():
+    for name in ("gemini.js", "memory.js"):
+        assert "generate?model=" not in _client_js(name), name
+
+
+def test_mem0_server_key_survives_reload_and_empty_save():
+    memory = _client_js("memory.js")
+    assert "this.serverConfigured" in memory and "setServerConfigured" in memory
+    assert "setServerConfigured" in _client_js("app.js")
+    events = _client_js("js/ui-events.js")
+    save_block = events[events.index("btn-save-memory-api"):]
+    save_block = save_block[:save_block.index("NEURAL MEMORY CONFIGURATION SECURED")]
+    assert "if (mem0Key)" in save_block

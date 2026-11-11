@@ -496,10 +496,13 @@ FrejaUIController.prototype.bindEvents = function () {
 
             self.memory.saveSettings(mem0Key, mem0Enabled);
 
-            // Save keys to secure SQLite database
-            await self.saveKeysToServer({
-                freja_mem0_apikey: mem0Key
-            });
+            // Only send the key when one was typed. After a reload the field is empty (the key
+            // stays on the server), and posting "" here used to wipe the stored key (#32).
+            // Clearing keys on purpose goes through the explicit reset button instead.
+            if (mem0Key) {
+                await self.saveKeysToServer({ freja_mem0_apikey: mem0Key });
+                self.memory.setServerConfigured(true);
+            }
 
             self.writeLog("NEURAL MEMORY CONFIGURATION SECURED", "sys");
             soundSynth.playNotify();
@@ -895,6 +898,7 @@ FrejaUIController.prototype.bindEvents = function () {
                         freja_mem0_apikey: ""
                     })
                 });
+                self.memory?.setServerConfigured?.(false);
             } catch (e) {
                 console.error("Failed to reset keys on server:", e);
             }

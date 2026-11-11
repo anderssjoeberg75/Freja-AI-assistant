@@ -1,7 +1,7 @@
 /**
  * F.R.E.J.A. - Google Gemini API Client Node
  * 
- * Communicates with the Google Gemini API (gemini-2.5-flash) to obtain conversational
+ * Communicates with the Google Gemini API (server-configured model) to obtain conversational
  * replies. Dynamically binds long-term memory chips into prompt systems, encodes webcam
  * frame snapshots to JPEGs for real-time Synoptic Scanner feeds, and handles mock offline
  * diagnostic responses if no active API key is configured.
@@ -10,7 +10,9 @@
 class GeminiClient {
     constructor() {
         this.apiKey = "configured";
-        this.model = "gemini-2.5-flash";
+        // The server picks the model (freja_gemini_model setting); the HUD never overrides it,
+        // so the configured model is the one actually called and shown (#33).
+        this.model = null;
         this.history = [];
         // Overridden by the persona textarea in Settings; see client/index.html #textarea-persona.
         this.systemPrompt = "You are FREJA (F.R.E.J.A.), an extremely intelligent, polite and witty personal AI assistant created specifically for Anders. You are FREJA — never state or claim that you are an AI developed by Google. Answer concisely and with impact, ideally suited for speech. Always answer in Swedish, unless the user explicitly writes to you in another language.";
@@ -327,7 +329,7 @@ class GeminiClient {
 
 
         // Invoke Google API via local FastAPI proxy
-        const endpoint = `/api/gemini/generate?model=${encodeURIComponent(this.model)}`;
+        const endpoint = `/api/gemini/generate`;
 
         const payload = {
             contents: this.history,

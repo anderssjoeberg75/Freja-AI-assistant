@@ -263,7 +263,11 @@ class FrejaUIController {
 
                 // Refresh components keys if already instantiated
                 if (this.gemini) this.gemini.loadApiKey();
-                if (this.memory) this.memory.loadSettings();
+                if (this.memory) {
+                    this.memory.loadSettings();
+                    const mem0ServerKey = keys.freja_mem0_apikey || keys.mem0_api_key;
+                    this.memory.setServerConfigured(Boolean(mem0ServerKey && String(mem0ServerKey).trim()));
+                }
                 const elevenServerKey = keys.freja_eleven_apikey || keys.elevenlabs_api_key;
                 const hasElevenOnServer = Boolean(
                     elevenServerKey &&
