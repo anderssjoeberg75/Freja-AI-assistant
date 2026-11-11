@@ -193,3 +193,48 @@ def test_run_and_fix_clamps_max_retries(monkeypatch):
     if res.get("backup_file") and os.path.exists(res["backup_file"]):
         os.remove(res["backup_file"])
     assert len(calls) == codex_service.RUN_AND_FIX_MAX_RETRIES + 1
+
+
+# --- #24: UNC paths and protocol handlers in run_windows_command ----------------------------
+
+@pytest.mark.parametrize("action,target", [
+    ("open_folder", "\\\\attacker.tld\\share"),
+    ("open_folder", "\\\\attacker@SSL\\x"),
+    ("open_folder", "//attacker.tld/share"),
+    ("open_app", "//host/share/app.exe"),
+    ("open_app", "\\\\?\\UNC\\host\\share\\app.exe"),
+])
+def test_run_windows_command_rejects_network_paths(action, target):
+    import asyncio
+    from backend.services.tool_registry.system import exec_run_windows_command
+    res = asyncio.run(exec_run_windows_command({"action_type": action, "target": target}))
+    assert "UNC" in res["error"]
+
+
+@pytest.mark.parametrize("action,target", [
+    ("open_app", "search-ms:query=x&crumb=location:\\\\attacker\\s"),
+    ("open_app", "ms-msdt:/id PCWDiagnostic"),
+    ("open_app", "ms-settings:privacy"),
+    ("open_app", "ms-officecmd:{}"),
+    ("open_folder", "file:C:/Windows"),
+])
+def test_run_windows_command_rejects_protocol_handlers(action, target):
+    import asyncio
+    from backend.services.tool_registry.system import exec_run_windows_command
+    res = asyncio.run(exec_run_windows_command({"action_type": action, "target": target}))
+    assert "Protocol handlers are not allowed" in res["error"]
+
+
+def test_run_windows_command_drive_paths_pass_validation():
+    import asyncio, os
+    from backend.services.tool_registry.system import exec_run_windows_command
+    res = asyncio.run(exec_run_windows_command({"action_type": "open_folder", "target": "C:\\Users"}))
+    if os.name != "nt":
+        assert res["error"] == "This tool is currently only available on Windows systems."
+
+
+def test_run_cmd_echo_no_longer_allowlisted():
+    import asyncio
+    from backend.services.tool_registry.system import exec_run_windows_command
+    res = asyncio.run(exec_run_windows_command({"action_type": "run_cmd", "target": "echo hi"}))
+    assert "not in the list of approved commands" in res["error"]
