@@ -18,12 +18,25 @@ router = APIRouter(prefix="/api/auth", tags=["auth"])
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login", auto_error=False)
 
 _auth_failures = collections.defaultdict(list)  # key -> list of failure timestamps
+_AUTH_FAILURE_WINDOW_SECS = 300
+_AUTH_FAILURE_MAX_KEYS = 5000
 
 
-def _check_auth_rate_limit(key: str, max_attempts: int = 10, window_secs: int = 300):
+def _prune_auth_failures(now: float) -> None:
+    """Drops keys whose failures are all outside the window, so the map can't grow with every
+    distinct IP over the server's uptime (#14). Hard cap as a backstop."""
+    for key in [k for k, ts in _auth_failures.items() if not ts or now - ts[-1] >= _AUTH_FAILURE_WINDOW_SECS]:
+        del _auth_failures[key]
+    if len(_auth_failures) > _AUTH_FAILURE_MAX_KEYS:
+        _auth_failures.clear()
+
+
+def _check_auth_rate_limit(key: str, max_attempts: int = 10, window_secs: int = _AUTH_FAILURE_WINDOW_SECS):
     now = time.time()
-    attempts = [t for t in _auth_failures[key] if now - t < window_secs]
-    _auth_failures[key] = attempts
+    _prune_auth_failures(now)
+    attempts = [t for t in _auth_failures.get(key, []) if now - t < window_secs]
+    if attempts:
+        _auth_failures[key] = attempts
     if len(attempts) >= max_attempts:
         raise HTTPException(
             status_code=429,
@@ -59,10 +72,22 @@ def hash_password(password: str) -> str:
     return bcrypt.hashpw(pwd_bytes, salt).decode("utf-8")
 
 
-def verify_password(plain_password: str, hashed_password: str) -> bool:
+# A real bcrypt hash used to spend the same time on unknown emails and unusable hashes, so
+# the response time doesn't reveal whether an account exists (#14).
+_DUMMY_PASSWORD_HASH = bcrypt.hashpw(b"freja-timing-equaliser", bcrypt.gensalt()).decode("utf-8")
+
+
+def verify_password(plain_password: str, hashed_password: str | None) -> bool:
+    """True only for a matching bcrypt hash. An empty or malformed hash (e.g. the placeholder
+    admin row created with password_hash="") is a failed login, never a 500 (#14)."""
     pwd_bytes = plain_password.encode("utf-8")
-    hash_bytes = hashed_password.encode("utf-8")
-    return bcrypt.checkpw(pwd_bytes, hash_bytes)
+    try:
+        if hashed_password:
+            return bcrypt.checkpw(pwd_bytes, hashed_password.encode("utf-8"))
+    except ValueError:
+        pass
+    bcrypt.checkpw(pwd_bytes, _DUMMY_PASSWORD_HASH.encode("utf-8"))
+    return False
 
 
 def create_access_token(user_id: int, email: str) -> str:
@@ -233,7 +258,9 @@ def login(req: LoginRequest, request: Request):
     email_clean = req.email.strip().lower()
     with get_db_session() as db:
         user = db.query(User).filter(User.email == email_clean).first()
-        if not user or not verify_password(req.password, user.password_hash):
+        # Always run one bcrypt check, also for an unknown email (#14).
+        password_ok = verify_password(req.password, user.password_hash if user else None)
+        if not user or not password_ok:
             _record_auth_failure(f"login:{ip}")
             raise HTTPException(status_code=401, detail="Incorrect email or password.")
         if not user.is_active:

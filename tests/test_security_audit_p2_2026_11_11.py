@@ -663,3 +663,34 @@ def test_ollama_tool_loop_sends_image_as_user_message(monkeypatch):
     last = seen[1][-1]
     assert last["role"] == "user"
     assert last["content"][1]["image_url"]["url"] == "data:image/jpeg;base64,SU1H"
+
+
+# --- #14: login hardening -------------------------------------------------------------------
+
+def test_login_with_empty_password_hash_is_401_not_500():
+    with get_db_session() as db:
+        if not db.query(User).filter(User.email == "nohash@example.com").first():
+            db.add(User(email="nohash@example.com", password_hash="", name="No hash", is_active=1))
+            db.commit()
+    resp = TestClient(app).post("/api/auth/login", json={"email": "nohash@example.com", "password": "whatever1"})
+    assert resp.status_code == 401
+
+
+def test_login_unknown_email_still_runs_bcrypt(monkeypatch):
+    from backend.routes import auth
+    calls = []
+    real = auth.bcrypt.checkpw
+    monkeypatch.setattr(auth.bcrypt, "checkpw", lambda pw, h: calls.append(1) or real(pw, h))
+    resp = TestClient(app).post("/api/auth/login", json={"email": "nobody@example.com", "password": "whatever1"})
+    assert resp.status_code == 401
+    assert calls, "no bcrypt work for an unknown email leaks account existence via timing"
+
+
+def test_auth_failure_map_is_pruned():
+    import time
+    from backend.routes import auth
+    auth._auth_failures.clear()
+    auth._auth_failures["login:198.51.100.1"] = [time.time() - 10_000]
+    auth._check_auth_rate_limit("login:203.0.113.9")
+    assert "login:198.51.100.1" not in auth._auth_failures
+    assert "login:203.0.113.9" not in auth._auth_failures  # no empty entries created
