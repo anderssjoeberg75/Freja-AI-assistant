@@ -228,6 +228,38 @@ def _ensure_columns():
         print(f"[FREJA DB WARNING] Column check skipped/failed: {err}")
 
 
+def _persist_bootstrap_jwt_secret():
+    """Stores the JWT secret that backend.config generated before the schema existed (#35).
+
+    On a fresh install config.py runs before init_db(), finds no api_keys table and falls back
+    to a random secret. Persisting exactly that value keeps every JWT issued in this process
+    valid after a restart. If an admin row already exists it wins and nothing is written.
+    """
+    from backend import config
+    if not config.JWT_SECRET_NEEDS_PERSIST:
+        return
+    import logging
+    log = logging.getLogger("freja")
+    with get_db_connection() as conn:
+        row = conn.execute(
+            "SELECT key_value FROM api_keys WHERE key_name = 'freja_jwt_secret' AND user_id = 1"
+        ).fetchone()
+        if row and row[0]:
+            stored = decrypt_value(row[0]).strip()
+            if stored and stored != config.JWT_SECRET:
+                log.critical("[FREJA] A JWT secret appeared in the database after startup; "
+                             "restart Freja so it is used for signing.")
+            config.JWT_SECRET_NEEDS_PERSIST = False
+            return
+        conn.execute(
+            "INSERT INTO api_keys (user_id, key_name, key_value) VALUES (1, 'freja_jwt_secret', ?)",
+            (encrypt_value(config.JWT_SECRET),),
+        )
+        conn.commit()
+    config.JWT_SECRET_NEEDS_PERSIST = False
+    log.info("[FREJA] Persisted the bootstrap JWT secret generated on first start.")
+
+
 def init_db():
     """Initializes the database schema and creates tables if they don't exist."""
     from backend.models import Base
@@ -264,6 +296,8 @@ def init_db():
                 )
                 db.commit()
                 print("[FREJA] Rotated a weak default token to a new random access token.")
+
+    _persist_bootstrap_jwt_secret()
 
     # Default Antigravity + OmniRoute coding assistance and workspace/browser/optics tools to enabled if unset.
     for default_tool_key in (
