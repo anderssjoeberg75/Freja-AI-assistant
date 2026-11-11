@@ -14,7 +14,7 @@ import time
 from typing import Any, Dict, List, Optional
 from urllib.parse import quote_plus, urlparse
 
-from backend.services.project_service import project_manager
+from backend.services.project_service import MAX_BROWSER_NOTES, MAX_BROWSER_SCREENSHOTS, project_manager
 
 
 SCREEN_WIDTH = 1280
@@ -25,15 +25,19 @@ SCREEN_HEIGHT = 800
 # (or a prompt-injected autonomous task) could make it load the router, the LLM server,
 # 169.254.169.254 or localhost:8888 itself. Every request the browser makes - navigations,
 # redirects, sub-resources - goes through _guard_route; only public internet hosts pass.
-_host_verdicts: Dict[str, bool] = {}
+# host -> (expires_at, verdict). Short TTL so a host that first resolves to a public IP and
+# later rebinds to a private one (DNS rebinding) is re-checked instead of trusted forever (#37).
+_host_verdicts: Dict[str, tuple] = {}
+_HOST_VERDICT_TTL_SECONDS = 30.0
 
 
 async def _host_is_public(host: str) -> bool:
     host = (host or "").strip("[]").lower()
     if not host or host == "localhost" or host.endswith((".localhost", ".local", ".lan", ".internal", ".home")):
         return False
-    if host in _host_verdicts:
-        return _host_verdicts[host]
+    cached = _host_verdicts.get(host)
+    if cached and cached[0] > time.monotonic():
+        return cached[1]
     try:
         infos = await asyncio.to_thread(socket.getaddrinfo, host, None)
         addrs = {info[4][0].split("%")[0] for info in infos}
@@ -42,8 +46,32 @@ async def _host_is_public(host: str) -> bool:
         verdict = False
     if len(_host_verdicts) > 2000:
         _host_verdicts.clear()
-    _host_verdicts[host] = verdict
+    _host_verdicts[host] = (time.monotonic() + _HOST_VERDICT_TTL_SECONDS, verdict)
     return verdict
+
+
+def chromium_launch_args() -> List[str]:
+    """Chromium flags for browsing untrusted pages.
+
+    The renderer sandbox stays ON (#37): --no-sandbox is only added where Chromium refuses to
+    start without it (running as root on Linux), never on Windows."""
+    import os
+    args = ["--disable-blink-features=AutomationControlled"]
+    if os.name != "nt" and hasattr(os, "geteuid") and os.geteuid() == 0:
+        args.append("--no-sandbox")
+    return args
+
+
+async def guard_route(route, *, on_block=None) -> None:
+    """Playwright route handler that aborts every request to a non-public host."""
+    try:
+        await assert_public_url(route.request.url)
+    except ValueError as err:
+        if on_block:
+            on_block(str(err))
+        await route.abort("blockedbyclient")
+        return
+    await route.continue_()
 
 
 async def assert_public_url(url: str) -> None:
@@ -101,7 +129,7 @@ class WebAgentService:
             try:
                 self._browser = await self._playwright.chromium.launch(
                     **opts,
-                    args=["--disable-blink-features=AutomationControlled", "--no-sandbox"],
+                    args=chromium_launch_args(),
                 )
                 break
             except Exception as err:
@@ -122,14 +150,7 @@ class WebAgentService:
         return self._page
 
     async def _guard_route(self, route) -> None:
-        url = route.request.url
-        try:
-            await assert_public_url(url)
-        except ValueError as err:
-            self._log_action("BLOCKED", str(err))
-            await route.abort("blockedbyclient")
-            return
-        await route.continue_()
+        await guard_route(route, on_block=lambda msg: self._log_action("BLOCKED", msg))
 
     async def _capture_state(self, save_to_project: bool = False) -> Dict[str, Any]:
         if not self._page or self._page.is_closed():
@@ -147,6 +168,7 @@ class WebAgentService:
                     proj_dir.mkdir(parents=True, exist_ok=True)
                     snap_file = proj_dir / f"browser_{int(time.time())}.jpg"
                     snap_file.write_bytes(raw_bytes)
+                    project_manager.prune_artifacts(proj_dir, "browser_*.jpg", MAX_BROWSER_SCREENSHOTS)
                 except Exception:
                     pass
         except Exception as e:
@@ -406,6 +428,8 @@ class WebAgentService:
                 content=f"# Web Agent Task: {prompt}\n- **URL:** {self.current_url}\n- **Title:** {self.current_title}\n\n## Summary\n{summary_answer}\n",
                 subfolder="browser",
             )
+            project_manager.prune_artifacts(
+                project_manager.get_project_path() / "browser", "web_agent_*.md", MAX_BROWSER_NOTES)
         except Exception:
             pass
 

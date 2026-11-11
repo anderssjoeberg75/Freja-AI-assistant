@@ -238,3 +238,142 @@ def test_run_cmd_echo_no_longer_allowlisted():
     from backend.services.tool_registry.system import exec_run_windows_command
     res = asyncio.run(exec_run_windows_command({"action_type": "run_cmd", "target": "echo hi"}))
     assert "not in the list of approved commands" in res["error"]
+
+
+# --- #25 / #37: SSRF guard for the learning scraper, verdict TTL, renderer sandbox -----------
+
+def test_host_verdict_cache_expires(monkeypatch):
+    import asyncio
+    from backend.services import web_agent_service as was
+    calls = []
+
+    def fake_getaddrinfo(host, port):
+        calls.append(host)
+        return [(None, None, None, None, ("93.184.216.34", 0))]
+
+    monkeypatch.setattr(was.socket, "getaddrinfo", fake_getaddrinfo)
+    was._host_verdicts.clear()
+    assert asyncio.run(was._host_is_public("rebind.example"))
+    assert asyncio.run(was._host_is_public("rebind.example"))
+    assert len(calls) == 1  # cached
+    host, (expires, verdict) = next(iter(was._host_verdicts.items()))
+    was._host_verdicts[host] = (0.0, verdict)  # force expiry
+    asyncio.run(was._host_is_public("rebind.example"))
+    assert len(calls) == 2  # re-resolved after the TTL
+    was._host_verdicts.clear()
+
+
+def test_chromium_args_keep_sandbox_unless_root(monkeypatch):
+    import os
+    from backend.services.web_agent_service import chromium_launch_args
+    if os.name == "nt":
+        assert "--no-sandbox" not in chromium_launch_args()
+    else:
+        monkeypatch.setattr(os, "geteuid", lambda: 1000)
+        assert "--no-sandbox" not in chromium_launch_args()
+
+
+def _local_http_server():
+    import http.server
+    import threading
+    hits = []
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            hits.append(self.path)
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b"<html><body>internal secret</body></html>")
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server, hits
+
+
+def _chromium_available():
+    import asyncio
+    from playwright.async_api import async_playwright
+
+    async def probe():
+        async with async_playwright() as p:
+            b = await p.chromium.launch(headless=True)
+            await b.close()
+    try:
+        asyncio.run(probe())
+        return True
+    except Exception:
+        return False
+
+
+@pytest.mark.skipif(not _chromium_available(), reason="Playwright Chromium is not installed")
+def test_learn_topic_never_fetches_private_hosts(monkeypatch):
+    import asyncio
+    from backend.services import learning_service
+
+    server, hits = _local_http_server()
+    url = f"http://127.0.0.1:{server.server_port}/internal"
+
+    async def fake_search(topic):
+        return [{"title": "Internal", "link": url}]
+
+    monkeypatch.setattr(learning_service, "perform_search", fake_search)
+    try:
+        with pytest.raises(Exception, match="Could not read"):
+            asyncio.run(learning_service._learn_topic("ssrf test", learning_service.LearningRun()))
+    finally:
+        server.shutdown()
+    assert hits == []
+
+
+@pytest.mark.skipif(not _chromium_available(), reason="Playwright Chromium is not installed")
+def test_guard_route_blocks_private_navigation():
+    import asyncio
+    from playwright.async_api import async_playwright
+    from backend.services.web_agent_service import guard_route
+
+    server, hits = _local_http_server()
+
+    async def run():
+        async with async_playwright() as p:
+            browser = await p.chromium.launch(headless=True)
+            context = await browser.new_context()
+            await context.route("**/*", guard_route)
+            page = await context.new_page()
+            with pytest.raises(Exception):
+                await page.goto(f"http://127.0.0.1:{server.server_port}/", timeout=5000)
+            await browser.close()
+    try:
+        asyncio.run(run())
+    finally:
+        server.shutdown()
+    assert hits == []
+
+
+# --- #36.5: project context and web-agent artifacts are bounded -----------------------------
+
+def test_project_context_is_capped(tmp_path):
+    from backend.services.project_service import ProjectManager
+    pm = ProjectManager(workspace_root=tmp_path)
+    pm.create_project("big")
+    folder = pm.get_project_path("big") / "browser"
+    folder.mkdir(parents=True, exist_ok=True)
+    for i in range(200):
+        (folder / f"web_agent_{i}.md").write_text("x" * 5000, encoding="utf-8")
+    ctx = pm.get_project_context("big", max_files=10, max_total_chars=20_000)
+    assert len(ctx) < 22_000
+    assert "older files not shown" in ctx
+
+
+def test_prune_artifacts_keeps_newest(tmp_path):
+    import os
+    from backend.services.project_service import ProjectManager
+    pm = ProjectManager(workspace_root=tmp_path)
+    for i in range(10):
+        f = tmp_path / f"browser_{i}.jpg"
+        f.write_bytes(b"x")
+        os.utime(f, (i, i))
+    assert pm.prune_artifacts(tmp_path, "browser_*.jpg", keep=3) == 7
+    assert sorted(p.name for p in tmp_path.glob("browser_*.jpg")) == ["browser_7.jpg", "browser_8.jpg", "browser_9.jpg"]
