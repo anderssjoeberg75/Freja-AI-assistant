@@ -31,23 +31,38 @@ def db_token():
     """Gets or defaults the API access token for protected routes."""
     return get_api_key('freja_access_token') or "freja1234"
 
-def test_instagram_auth_missing_client_id():
+def test_instagram_auth_requires_token():
+    """/auth is no longer auth-exempt (#18): an anonymous caller must not be able to overwrite
+    the pending OAuth state of a login the owner has in progress."""
     client = TestClient(app)
-    # Auth path should return 400 bad request if Client ID is not configured (exempt from token auth)
     response = client.get("/api/instagram/auth", follow_redirects=False)
+    assert response.status_code == 401
+
+
+def test_instagram_auth_missing_client_id(db_token):
+    client = TestClient(app)
+    response = client.get("/api/instagram/auth", headers={"X-Freja-Token": db_token}, follow_redirects=False)
     assert response.status_code == 400
     assert "Instagram/Facebook Client ID is missing" in response.text
 
-def test_instagram_auth_with_client_id():
+
+def test_instagram_auth_with_client_id(db_token):
     set_api_key("freja_instagram_client_id", "test_client_id")
     client = TestClient(app)
-    # Should redirect to Facebook dialog (exempt from token auth)
-    response = client.get("/api/instagram/auth", follow_redirects=False)
+    response = client.get("/api/instagram/auth", headers={"X-Freja-Token": db_token}, follow_redirects=False)
     assert response.status_code == 307
     location = response.headers.get("location")
     assert "facebook.com/v19.0/dialog/oauth" in location
     assert "client_id=test_client_id" in location
     assert "state=" in location
+
+
+def test_instagram_auth_json_format_for_hud(db_token):
+    set_api_key("freja_instagram_client_id", "test_client_id")
+    client = TestClient(app)
+    response = client.get("/api/instagram/auth?format=json", headers={"X-Freja-Token": db_token})
+    assert response.status_code == 200
+    assert "facebook.com/v19.0/dialog/oauth" in response.json()["url"]
 
 
 def test_instagram_callback_rejects_missing_state():
@@ -60,11 +75,11 @@ def test_instagram_callback_rejects_missing_state():
     assert "error=" in (response.headers.get("location") or "")
 
 
-def test_instagram_callback_rejects_mismatched_state():
+def test_instagram_callback_rejects_mismatched_state(db_token):
     set_api_key("freja_instagram_client_id", "test_client_id")
     client = TestClient(app)
     # Mint a real pending state via /auth...
-    client.get("/api/instagram/auth", follow_redirects=False)
+    client.get("/api/instagram/auth", headers={"X-Freja-Token": db_token}, follow_redirects=False)
     # ...then present a different one to /callback.
     response = client.get("/api/instagram/callback?code=some_code&state=not-the-real-state", follow_redirects=False)
     assert response.status_code in (307, 302)

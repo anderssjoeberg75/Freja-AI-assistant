@@ -23,7 +23,6 @@ logger = logging.getLogger("freja.auth")
 # it server-side; they don't expose or mutate secrets by themselves.
 AUTH_EXEMPT_PATHS = {
     "/api/google_calendar/callback",
-    "/api/instagram/auth",
     "/api/instagram/callback",
     "/api/auth/register",
     "/api/auth/login"
@@ -186,7 +185,9 @@ class FrejaAuthMiddleware(BaseHTTPMiddleware):
         normalized_path = path.rstrip("/")
 
         # 1. Bypass auth for CORS preflight (OPTIONS), non-API endpoints, /api/auth/ routes, and OAuth redirects.
-        if request.method == "OPTIONS" or not path.startswith("/api/") or path.startswith("/api/auth/") or normalized_path in AUTH_EXEMPT_PATHS:
+        # Only the explicit AUTH_EXEMPT_PATHS skip auth - not the whole /api/auth/ prefix, which
+        # would leave /api/auth/me as an un-rate-limited token oracle (#37).
+        if request.method == "OPTIONS" or not path.startswith("/api/") or normalized_path in AUTH_EXEMPT_PATHS:
             return await call_next(request)
 
         ip = _client_ip(request)

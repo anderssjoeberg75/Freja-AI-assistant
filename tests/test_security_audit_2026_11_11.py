@@ -66,9 +66,10 @@ def test_config_ignores_non_admin_jwt_secret(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("key", ["freja_database_url", "freja_jwt_secret"])
 def test_non_admin_cannot_write_global_config_keys(key, non_admin_headers):
+    # Since #13, /api/keys is admin-only, so a non-admin is refused before any key is looked at.
     resp = TestClient(app).post("/api/keys", json={key: "attacker"}, headers=non_admin_headers)
-    assert resp.status_code == 400
-    assert key in resp.json()["detail"]
+    assert resp.status_code == 403
+    assert get_api_key(key, user_id=2) is None
 
 
 def test_jwt_secret_is_never_writable_via_api(admin_headers):

@@ -6,12 +6,12 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from backend.database import get_db_connection, get_api_key, set_api_key
 from backend.crypto_utils import decrypt_value
 from backend.models import User
-from backend.routes.auth import get_current_user_from_token
+from backend.routes.auth import get_current_user_from_token, require_admin
 
 router = APIRouter()
 
 @router.get("/api/learning/list")
-async def get_learned_list():
+async def get_learned_list(_admin: User = Depends(require_admin)):
     """Returns a list of all learned knowledge entries."""
     try:
         with get_db_connection() as conn:
@@ -37,17 +37,18 @@ async def get_learned_list():
                 "summary": row[2],
                 "detailed_notes": row[3],
                 "sources": sources_list,
-                "timestamp": row[4]
+                "timestamp": row[5]
             })
         return results
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.delete("/api/learning/delete/{knowledge_id}")
-async def delete_learned_entry(knowledge_id: int, current_user: User = Depends(get_current_user_from_token)):
-    """Deletes a learned knowledge entry by ID."""
-    if not current_user.is_active:
-        raise HTTPException(status_code=403, detail="Åtkomst nekad.")
+async def delete_learned_entry(knowledge_id: int, _admin: User = Depends(require_admin)):
+    """Deletes a learned knowledge entry by ID.
+
+    learned_knowledge is shared (no user_id column) and is injected into every prompt, so only
+    the administrator may delete from it (#28)."""
     try:
         with get_db_connection() as conn:
             cursor = conn.cursor()

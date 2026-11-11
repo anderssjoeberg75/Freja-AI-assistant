@@ -477,7 +477,16 @@ FrejaUIController.prototype.refreshBackendControlStatus = async function(forceRe
                                 freja_instagram_client_id: cid,
                                 freja_instagram_client_secret: csec
                             });
-                            window.location.href = '/api/instagram/auth';
+                            // /auth needs the admin token now (#18): fetch the dialog URL, then navigate.
+                            try {
+                                const res = await fetch('/api/instagram/auth?format=json');
+                                const body = await res.json();
+                                if (!res.ok || !body.url) throw new Error(body.detail || `HTTP ${res.status}`);
+                                window.location.href = body.url;
+                            } catch (err) {
+                                console.error('[INSTAGRAM] Could not start the OAuth flow:', err);
+                                self.writeLog(`INSTAGRAM LINK FAILED: ${err.message}`, 'warn');
+                            }
                         });
                     }
                 }

@@ -91,7 +91,9 @@ logging.getLogger("freja").addHandler(log_handler)
 logging.getLogger("uvicorn.access").addHandler(log_handler)
 
 @router.get("/api/keys")
-async def get_keys(unmask: bool = Query(False, description="Unmask sensitive keys"), current_user: User = Depends(get_current_user)):
+async def get_keys(unmask: bool = Query(False, description="Unmask sensitive keys"), current_user: User = Depends(require_admin)):
+    # Admin only (#13): the store holds shared/global secrets (user_id IS NULL rows) and
+    # security-relevant settings, and the lookup falls back to those shared rows.
     try:
         return get_all_api_keys(unmask=unmask, user_id=current_user.id)
     except Exception as e:
@@ -115,9 +117,16 @@ def _is_protected_key(key_name: str) -> bool:
 
 
 @router.post("/api/keys")
-async def post_keys(request: Request, current_user: User = Depends(get_current_user)):
+async def post_keys(request: Request, current_user: User = Depends(require_admin)):
     try:
         data = await request.json()
+        if not isinstance(data, dict):
+            raise HTTPException(status_code=400, detail="Expected a JSON object of setting names to values.")
+        # Validate the whole payload before writing anything, so a bad value can't leave the
+        # store half-updated (#17).
+        bad_types = sorted(k for k, v in data.items() if not isinstance(k, str) or not (v is None or isinstance(v, str)))
+        if bad_types:
+            raise HTTPException(status_code=400, detail=f"Setting values must be strings: {', '.join(bad_types)}.")
         blocked = [
             k for k in data
             if _is_protected_key(k)
@@ -128,7 +137,7 @@ async def post_keys(request: Request, current_user: User = Depends(get_current_u
             raise HTTPException(status_code=400, detail=f"These settings cannot be changed here: {', '.join(sorted(blocked))}.")
         for key_name, key_value in data.items():
             # Skip saving if client sends back masked placeholder
-            if key_value in ("[MASKED]", "configured") or (key_value and key_value.startswith("••••")):
+            if key_value is None or key_value in ("[MASKED]", "configured") or key_value.startswith("••••"):
                 continue
             set_api_key(key_name, key_value, user_id=current_user.id)
         add_system_log("INFO", f"Settings saved to database for user {current_user.id}.")
