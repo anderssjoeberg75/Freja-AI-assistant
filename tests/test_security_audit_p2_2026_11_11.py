@@ -733,3 +733,19 @@ def test_instagram_media_limit_is_clamped(monkeypatch):
     monkeypatch.setattr(ig, "shared_client", lambda: FakeClient())
     asyncio.run(ig.get_recent_media(limit=100000))
     assert seen["limit"] == ig.MAX_MEDIA_LIMIT
+
+
+# --- #37.5: client-side storage -------------------------------------------------------------
+
+def test_google_secrets_never_written_to_localstorage():
+    for name in ("js/ui-init.js", "js/ui-events.js"):
+        js = _client_js(name)
+        for secret in ("freja_google_calendar_client_secret", "freja_google_calendar_refresh_token"):
+            assert f'localStorage.setItem("{secret}"' not in js and f"localStorage.setItem('{secret}'" not in js, (name, secret)
+    assert "setKey('input-google-calendar-client-secret', 'freja_google_calendar_client_secret', false)" in _client_js("js/ui-init.js")
+
+
+def test_domain_credentials_rendered_as_text():
+    js = _client_js("js/ui-dashboards.js")
+    assert "${cred.domain}" not in js and "${cred.username}" not in js
+    assert ".cred-domain').textContent" in js

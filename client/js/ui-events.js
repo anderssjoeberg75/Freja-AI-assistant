@@ -524,8 +524,9 @@ FrejaUIController.prototype.bindEvents = function () {
             const googleRefreshToken = document.getElementById('input-google-calendar-refresh-token').value;
 
             localStorage.setItem("freja_google_calendar_client_id", googleClientId);
-            localStorage.setItem("freja_google_calendar_client_secret", googleClientSecret);
-            localStorage.setItem("freja_google_calendar_refresh_token", googleRefreshToken);
+            // Secrets are saved on the server only, never in localStorage (#37).
+            localStorage.removeItem("freja_google_calendar_client_secret");
+            localStorage.removeItem("freja_google_calendar_refresh_token");
 
             const chkGoogleCalendar = document.getElementById('chk-tool-manage_google_calendar');
             if (chkGoogleCalendar) {

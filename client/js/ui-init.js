@@ -107,16 +107,21 @@ FrejaUIController.prototype.initializeUI = function() {
             const res = await fetch('/api/keys?unmask=true', { headers });
             if (res.ok) {
                 const keys = await res.json();
-                const setKey = (id, keyName) => {
+                // Secrets only go into the (admin-only) settings inputs, never into
+                // localStorage, where any script on the origin could read them (#37). app.js
+                // purges them from localStorage on load for the same reason.
+                const setKey = (id, keyName, persist) => {
                     if (keys[keyName]) {
-                        localStorage.setItem(keyName, keys[keyName]);
+                        if (persist) localStorage.setItem(keyName, keys[keyName]);
                         const input = document.getElementById(id);
                         if (input) input.value = keys[keyName];
                     }
                 };
-                setKey('input-google-calendar-client-id', 'freja_google_calendar_client_id');
-                setKey('input-google-calendar-client-secret', 'freja_google_calendar_client_secret');
-                setKey('input-google-calendar-refresh-token', 'freja_google_calendar_refresh_token');
+                setKey('input-google-calendar-client-id', 'freja_google_calendar_client_id', true);
+                setKey('input-google-calendar-client-secret', 'freja_google_calendar_client_secret', false);
+                setKey('input-google-calendar-refresh-token', 'freja_google_calendar_refresh_token', false);
+                localStorage.removeItem('freja_google_calendar_client_secret');
+                localStorage.removeItem('freja_google_calendar_refresh_token');
             }
         } catch(e) {
             console.warn("Could not sync keys from server:", e);
