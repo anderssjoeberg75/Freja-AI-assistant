@@ -30,8 +30,22 @@ def clear_api_key_cache():
     """Clears the in-memory decrypted API key cache."""
     _API_KEY_CACHE.clear()
 
-active_db_url = DATABASE_URL
-if active_db_url.startswith("postgresql://") or active_db_url.startswith("postgres://"):
+def _with_pg_driver(url: str) -> str:
+    """Pins the psycopg2 driver that requirements.txt installs. SQLAlchemy 2.1 maps a bare
+    postgresql:// URL to psycopg (v3), which isn't installed, so Postgres mode always fell
+    back to SQLite."""
+    for prefix in ("postgresql://", "postgres://"):
+        if url.startswith(prefix):
+            return "postgresql+psycopg2://" + url[len(prefix):]
+    return url
+
+
+def _is_postgres_url(url: str) -> bool:
+    return url.startswith(("postgresql://", "postgres://", "postgresql+"))
+
+
+active_db_url = _with_pg_driver(DATABASE_URL)
+if _is_postgres_url(active_db_url):
     try:
         temp_engine = create_engine(active_db_url, pool_pre_ping=True)
         with temp_engine.connect() as conn:
@@ -77,7 +91,7 @@ def get_db_connection():
 
 def get_db_info():
     """Returns database engine type and status label."""
-    if DATABASE_URL.startswith("postgresql://") or DATABASE_URL.startswith("postgres://"):
+    if _is_postgres_url(DATABASE_URL):
         return {
             "type": "postgresql",
             "label": "PostgreSQL",
@@ -119,21 +133,19 @@ def get_api_key(key_name: str, user_id: int = 1):
     if cached is not None and now < cached[0]:
         return cached[1]
 
-    with get_db_connection() as conn:
-        cursor = conn.cursor()
-        cursor.execute(
-            "SELECT key_value FROM api_keys WHERE key_name = ? AND (user_id = ? OR user_id IS NULL) ORDER BY (user_id = ?) DESC LIMIT 1",
-            (key_name, user_id, user_id)
-        )
-        row = cursor.fetchone()
+    # Through the SQLAlchemy engine, so Postgres mode reads the same store init_db() seeds
+    # (#31). The user's own row wins over a shared NULL row (CASE, not `ORDER BY (a = b)`,
+    # because Postgres sorts the NULL comparison first).
+    query = text(
+        "SELECT key_value FROM api_keys WHERE key_name = :k AND (user_id = :u OR user_id IS NULL) "
+        "ORDER BY CASE WHEN user_id = :u THEN 0 ELSE 1 END LIMIT 1"
+    )
+    with engine.connect() as conn:
+        row = conn.execute(query, {"k": key_name, "u": user_id}).fetchone()
         if not row or row[0] is None:
             alt_key = KEY_ALIASES.get(key_name) or REVERSE_KEY_ALIASES.get(key_name)
             if alt_key:
-                cursor.execute(
-                    "SELECT key_value FROM api_keys WHERE key_name = ? AND (user_id = ? OR user_id IS NULL) ORDER BY (user_id = ?) DESC LIMIT 1",
-                    (alt_key, user_id, user_id)
-                )
-                row = cursor.fetchone()
+                row = conn.execute(query, {"k": alt_key, "u": user_id}).fetchone()
     if not row or row[0] is None:
         _API_KEY_CACHE[cache_key] = (now + _API_KEY_CACHE_TTL, None)
         return None
@@ -151,24 +163,63 @@ def set_api_key(key_name: str, value: str, user_id: int = 1):
     if alt_key:
         keys_to_set.append(alt_key)
 
-    with get_db_connection() as conn:
-        cursor = conn.cursor()
+    with engine.begin() as conn:
         for k in keys_to_set:
-            cursor.execute(
-                "SELECT 1 FROM api_keys WHERE key_name = ? AND (user_id = ? OR user_id IS NULL)",
-                (k, user_id),
-            )
-            if cursor.fetchone():
-                cursor.execute(
-                    "UPDATE api_keys SET key_value = ?, user_id = ? WHERE key_name = ? AND (user_id = ? OR user_id IS NULL)",
-                    (encrypted, user_id, k, user_id),
+            params = {"k": k, "u": user_id, "v": encrypted}
+            exists = conn.execute(
+                text("SELECT 1 FROM api_keys WHERE key_name = :k AND (user_id = :u OR user_id IS NULL)"), params
+            ).fetchone()
+            if exists:
+                conn.execute(
+                    text("UPDATE api_keys SET key_value = :v, user_id = :u WHERE key_name = :k AND (user_id = :u OR user_id IS NULL)"),
+                    params,
                 )
             else:
-                cursor.execute(
-                    "INSERT INTO api_keys (user_id, key_name, key_value) VALUES (?, ?, ?)",
-                    (user_id, k, encrypted),
-                )
-        conn.commit()
+                conn.execute(text("INSERT INTO api_keys (user_id, key_name, key_value) VALUES (:u, :k, :v)"), params)
+    _API_KEY_CACHE.clear()
+
+
+def find_api_keys_by_prefix(prefix: str) -> list:
+    """(key_name, decrypted value) for every stored key whose name starts with prefix."""
+    with engine.connect() as conn:
+        rows = conn.execute(
+            text("SELECT key_name, key_value FROM api_keys WHERE key_name LIKE :p"), {"p": prefix + "%"}
+        ).fetchall()
+    return [(name, decrypt_value(value).strip() if value else "") for name, value in rows]
+
+
+def delete_api_keys(key_names: list) -> int:
+    """Deletes the named keys (all owners); returns how many rows were removed."""
+    if not key_names:
+        return 0
+    with engine.begin() as conn:
+        deleted = 0
+        for name in key_names:
+            deleted += conn.execute(text("DELETE FROM api_keys WHERE key_name = :k"), {"k": name}).rowcount
+    _API_KEY_CACHE.clear()
+    return deleted
+
+
+def append_chat_message(user_id: int, sender: str, content: str, channel: str) -> None:
+    """Appends one chat_history row through the engine, so the Telegram and converse paths
+    write to the same database the ORM chat routes read (#31)."""
+    import datetime as _dt
+    with engine.begin() as conn:
+        conn.execute(
+            text("INSERT INTO chat_history (user_id, sender, content, timestamp, channel) VALUES (:u, :s, :c, :t, :ch)"),
+            {"u": user_id, "s": sender, "c": content, "t": _dt.datetime.now().isoformat(), "ch": channel},
+        )
+
+
+def recent_chat_messages(user_id: int, limit: int) -> list:
+    """user_id's newest chat_history rows as (sender, content), newest first. The admin
+    (user 1) also owns legacy rows stored without a user_id."""
+    with engine.connect() as conn:
+        return conn.execute(
+            text("SELECT sender, content FROM chat_history WHERE user_id = :u OR (user_id IS NULL AND :u = 1) "
+                 "ORDER BY id DESC LIMIT :n"),
+            {"u": user_id, "n": limit},
+        ).fetchall()
 
 
 def get_all_api_keys(unmask: bool = False, user_id: int = 1) -> dict:
@@ -183,13 +234,12 @@ def get_all_api_keys(unmask: bool = False, user_id: int = 1) -> dict:
         "last_sync_google_calendar"
     }
 
-    with get_db_connection() as conn:
-        cursor = conn.cursor()
-        cursor.execute(
-            "SELECT key_name, key_value FROM api_keys WHERE user_id = ? OR user_id IS NULL ORDER BY (user_id = ?) DESC",
-            (user_id, user_id)
-        )
-        rows = cursor.fetchall()
+    with engine.connect() as conn:
+        rows = conn.execute(
+            text("SELECT key_name, key_value FROM api_keys WHERE user_id = :u OR user_id IS NULL "
+                 "ORDER BY CASE WHEN user_id = :u THEN 0 ELSE 1 END"),
+            {"u": user_id},
+        ).fetchall()
     
     result = {}
     for name, value in rows:
@@ -257,7 +307,13 @@ def _persist_bootstrap_jwt_secret():
         return
     import logging
     log = logging.getLogger("freja")
+    # backend/config.py reads the secret from the SQLite file before any engine exists, so the
+    # secret always lives there - also in Postgres mode, where the file is only a bootstrap store.
     with get_db_connection() as conn:
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS api_keys (user_id BIGINT NOT NULL, key_name VARCHAR NOT NULL, "
+            "key_value VARCHAR, PRIMARY KEY (user_id, key_name))"
+        )
         row = conn.execute(
             "SELECT key_value FROM api_keys WHERE key_name = 'freja_jwt_secret' AND user_id = 1"
         ).fetchone()

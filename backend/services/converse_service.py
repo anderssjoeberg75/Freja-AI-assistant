@@ -15,7 +15,7 @@ untouched - this module only adds a new server-side surface.
 import datetime
 import logging
 
-from backend.database import get_db_connection
+from backend.database import append_chat_message, recent_chat_messages
 from backend.services import gemini_client, llm_client, ollama_client
 from backend.services.telegram_service import (
     query_gemini_with_tools,
@@ -62,12 +62,7 @@ def _load_recent_contents(limit: int = HISTORY_LIMIT, user_id: int = 1) -> list:
     ([{role, parts:[{text}]}]), oldest first. 'user' maps to role 'user', anything else to
     'model'. Cross-channel, so Freja remembers context from any surface - but only that user's
     own rows (#30). The admin (user 1) also owns legacy rows stored without a user_id."""
-    with get_db_connection() as conn:
-        rows = conn.cursor().execute(
-            "SELECT sender, content FROM chat_history "
-            "WHERE user_id = ? OR (user_id IS NULL AND ? = 1) ORDER BY id DESC LIMIT ?",
-            (user_id, user_id, limit),
-        ).fetchall()
+    rows = list(recent_chat_messages(user_id, limit))
     rows.reverse()
     contents = []
     for sender, content in rows:
@@ -80,12 +75,7 @@ def _persist(sender: str, content: str, channel: str, user_id: int = 1) -> None:
     """Appends one message to user_id's chat_history. Never raises into the turn - a history
     write failure must not lose the user's reply."""
     try:
-        with get_db_connection() as conn:
-            conn.cursor().execute(
-                "INSERT INTO chat_history (user_id, sender, content, timestamp, channel) VALUES (?, ?, ?, ?, ?)",
-                (user_id, sender, content, datetime.datetime.now().isoformat(), channel),
-            )
-            conn.commit()
+        append_chat_message(user_id, sender, content, channel)
     except Exception as db_err:
         logger.warning("converse: failed to persist %s message: %s", sender, db_err)
 

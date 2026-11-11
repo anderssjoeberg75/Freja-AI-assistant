@@ -3,7 +3,9 @@
 import re
 import json
 from fastapi import APIRouter, Depends, HTTPException, Request
-from backend.database import get_db_connection, get_api_key, set_api_key
+from backend.database import (
+    delete_api_keys, find_api_keys_by_prefix, get_api_key, get_db_connection, set_api_key,
+)
 from backend.crypto_utils import decrypt_value
 from backend.models import User
 from backend.routes.auth import get_current_user_from_token, require_admin
@@ -69,17 +71,9 @@ async def get_learning_credentials(current_user: User = Depends(get_current_user
     if not current_user.is_active or current_user.id != 1:
         raise HTTPException(status_code=403, detail="Åtkomst nekad: Endast administratören kan läsa domäninloggningar.")
     try:
-        # This is a prefix search across many key_names, so it can't go through the
-        # single-key get_api_key() helper; decrypt each returned value directly.
-        with get_db_connection() as conn:
-            cursor = conn.cursor()
-            cursor.execute("SELECT key_name, key_value FROM api_keys WHERE key_name LIKE 'login_domain_%'")
-            rows = cursor.fetchall()
-
+        # Prefix search across many key_names, through the same engine as get_api_key (#31).
         credentials = []
-        for row in rows:
-            domain_key = row[0]
-            domain_name = decrypt_value(row[1]).strip() if row[1] else row[1]
+        for domain_key, domain_name in find_api_keys_by_prefix("login_domain_"):
             clean_domain = domain_key.replace("login_domain_", "")
 
             # Fetch user for this domain
@@ -134,11 +128,7 @@ async def delete_learning_credentials(clean_domain: str, current_user: User = De
         user_key = f"login_user_{clean_domain}"
         pass_key = f"login_pass_{clean_domain}"
 
-        with get_db_connection() as conn:
-            cursor = conn.cursor()
-            cursor.execute("DELETE FROM api_keys WHERE key_name IN (?, ?, ?)", (domain_key, user_key, pass_key))
-            deleted = cursor.rowcount
-            conn.commit()
+        deleted = delete_api_keys([domain_key, user_key, pass_key])
 
         if not deleted:
             raise HTTPException(status_code=404, detail=f"No credentials were found for '{clean_domain}'.")

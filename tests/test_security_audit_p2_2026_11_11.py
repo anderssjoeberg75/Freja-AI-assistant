@@ -514,3 +514,38 @@ def test_admin_clear_removes_legacy_null_rows(admin_headers):
     assert TestClient(app).post("/api/chat/clear", headers=admin_headers).status_code == 200
     with get_db_connection() as conn:
         assert conn.execute("SELECT 1 FROM chat_history WHERE content = 'legacy-null-row'").fetchone() is None
+
+
+# --- #31: keys and chat history go through the engine (Postgres mode) -----------------------
+
+def test_postgres_url_pins_installed_driver():
+    from backend.database import _with_pg_driver
+    assert _with_pg_driver("postgresql://u@h/db") == "postgresql+psycopg2://u@h/db"
+    assert _with_pg_driver("postgres://u@h/db") == "postgresql+psycopg2://u@h/db"
+    assert _with_pg_driver("sqlite:///x.db") == "sqlite:///x.db"
+
+
+def test_api_keys_and_chat_use_the_engine_not_the_sqlite_file(tmp_path, monkeypatch):
+    """Simulates Postgres mode: the engine points at a different database than DB_FILE.
+    Keys and converse turns must land in (and be read from) the engine's database."""
+    import sqlite3
+    from sqlalchemy import create_engine
+    from backend import database
+    from backend.models import Base
+    from backend.services import converse_service as cs
+
+    other = create_engine(f"sqlite:///{tmp_path / 'engine.db'}")
+    Base.metadata.create_all(bind=other)
+    monkeypatch.setattr(database, "engine", other)
+    database.clear_api_key_cache()
+
+    database.set_api_key("freja_engine_probe", "via-engine")
+    assert database.get_api_key("freja_engine_probe") == "via-engine"
+    cs._persist("user", "engine-probe-turn", "android", 1)
+    assert [c["parts"][0]["text"] for c in cs._load_recent_contents(user_id=1)] == ["engine-probe-turn"]
+
+    file_conn = sqlite3.connect(database.DB_FILE)
+    assert file_conn.execute("SELECT 1 FROM api_keys WHERE key_name = 'freja_engine_probe'").fetchone() is None
+    assert file_conn.execute("SELECT 1 FROM chat_history WHERE content = 'engine-probe-turn'").fetchone() is None
+    file_conn.close()
+    database.clear_api_key_cache()

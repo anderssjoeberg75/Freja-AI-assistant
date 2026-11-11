@@ -8,7 +8,7 @@ import re
 import datetime
 import httpx
 from backend.services.http_client import shared_client
-from backend.database import get_db_connection, get_api_key
+from backend.database import append_chat_message, get_api_key
 from backend.config import PROJECT_ROOT
 from backend.services.tool_registry import TOOL_DECLARATIONS, execute_tool
 if os.name == 'nt':
@@ -356,13 +356,7 @@ async def telegram_worker_loop():
                         
                     # Save user message to persistent DB history
                     try:
-                        with get_db_connection() as conn:
-                            cursor = conn.cursor()
-                            cursor.execute('''
-                                INSERT INTO chat_history (user_id, sender, content, timestamp, channel)
-                                VALUES (?, ?, ?, ?, ?)
-                            ''', (1, "user", text, datetime.datetime.now().isoformat(), "telegram"))
-                            conn.commit()
+                        append_chat_message(1, "user", text, "telegram")
                     except Exception as db_err:
                         print(f"[TELEGRAM] Error saving user message to database: {db_err}")
 
@@ -499,13 +493,7 @@ async def telegram_worker_loop():
                     
                     # Save assistant response to persistent DB history
                     try:
-                        with get_db_connection() as conn:
-                            cursor = conn.cursor()
-                            cursor.execute('''
-                                INSERT INTO chat_history (user_id, sender, content, timestamp, channel)
-                                VALUES (?, ?, ?, ?, ?)
-                            ''', (1, "assistant", reply_text, datetime.datetime.now().isoformat(), "telegram"))
-                            conn.commit()
+                        append_chat_message(1, "assistant", reply_text, "telegram")
                     except Exception as db_err:
                         print(f"[TELEGRAM] Error saving assistant response to database: {db_err}")
 
