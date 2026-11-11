@@ -694,3 +694,42 @@ def test_auth_failure_map_is_pruned():
     auth._check_auth_rate_limit("login:203.0.113.9")
     assert "login:198.51.100.1" not in auth._auth_failures
     assert "login:203.0.113.9" not in auth._auth_failures  # no empty entries created
+
+
+def test_memory_prompt_keeps_chrono_directive():
+    js = _client_js("gemini.js")
+    assert "${this.systemPrompt}${chronoDirective}\\n\\n[NEURAL MEMORY CHIPS RECOVERED]" in js
+    assert "toISOString().split('T')[0]" not in js
+
+
+# --- #37.4: Instagram IDs and limit are validated -------------------------------------------
+
+@pytest.mark.parametrize("bad_id", ["123/../me/accounts", "123?fields=access_token", "abc", "1 2"])
+def test_instagram_rejects_non_numeric_ids(bad_id):
+    import asyncio
+    from backend.services import instagram_service as ig
+    assert "numeric" in asyncio.run(ig.get_comments(bad_id))["error"]
+    assert "numeric" in asyncio.run(ig.post_comment_reply(bad_id, "hej"))["error"]
+
+
+def test_instagram_media_limit_is_clamped(monkeypatch):
+    import asyncio
+    from backend.services import instagram_service as ig
+    seen = {}
+
+    async def fake_graph(client, method, path, token, params=None, data=None, timeout=None):
+        seen["limit"] = params["limit"]
+        return {"data": []}, None
+
+    class FakeClient:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+    monkeypatch.setattr(ig, "_require_config", lambda need_account=True: ("tok", "1789", None))
+    monkeypatch.setattr(ig, "_graph_request", fake_graph)
+    monkeypatch.setattr(ig, "shared_client", lambda: FakeClient())
+    asyncio.run(ig.get_recent_media(limit=100000))
+    assert seen["limit"] == ig.MAX_MEDIA_LIMIT
