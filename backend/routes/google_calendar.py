@@ -85,7 +85,7 @@ async def get_google_access_token(user_id: int = 1):
         return None
 
 
-def _google_configured_but_unreachable() -> bool:
+def _google_configured_but_unreachable(user_id: int = 1) -> bool:
     """True when a Google account IS configured but `get_google_access_token()` just
     returned None anyway - i.e. the refresh itself failed (revoked grant, expired token,
     network/5xx), not "no account connected". Callers that get None here must not treat it
@@ -93,22 +93,29 @@ def _google_configured_but_unreachable() -> bool:
     push/delete to a local-only no-op that reports success (see issue history on
     core_save_calendar_event / core_delete_calendar_event)."""
     return bool(
-        get_api_key('freja_google_calendar_client_id') and
-        get_api_key('freja_google_calendar_refresh_token')
+        get_api_key('freja_google_calendar_client_id', user_id=user_id) and
+        get_api_key('freja_google_calendar_refresh_token', user_id=user_id)
     )
 
 
-async def run_google_calendar_sync_task():
-    """Background task to sync calendar events from Google API or generate mock data."""
+# Rows a user owns. The admin (user 1) also owns legacy rows written before user_id existed.
+_OWNED_BY = "(user_id = ? OR (user_id IS NULL AND ? = 1))"
+
+
+async def run_google_calendar_sync_task(user_id: int = 1):
+    """Background task that mirrors user_id's Google Calendar into google_calendar_events.
+
+    Every SELECT/UPDATE/DELETE is scoped to that user's rows (#29): the cleanup deletes local
+    events missing from the fetch, so an unscoped sync would wipe other users' events."""
     try:
         await asyncio.sleep(1.5)  # Simulate network latency
-        access_token = await get_google_access_token()
+        access_token = await get_google_access_token(user_id=user_id)
 
         # `get_google_access_token` returns None both when nothing is configured and when a
         # configured refresh token fails (revoked, expired, network). Only the first case is
         # demo mode; treating the second as demo reported "success" for a sync that never
         # happened, so the user saw a green tick while their calendar silently went stale.
-        if not access_token and _google_configured_but_unreachable():
+        if not access_token and _google_configured_but_unreachable(user_id):
             raise Exception(
                 "Could not refresh the Google Calendar access token. "
                 "The authorization may have been revoked - reconnect the account in Settings."
@@ -157,17 +164,20 @@ async def run_google_calendar_sync_task():
             window_min = time_min[:10]
             window_max = time_max[:10]
             cursor.execute(
-                """SELECT google_event_id, id FROM google_calendar_events
-                   WHERE google_event_id IS NOT NULL
+                f"""SELECT google_event_id, id FROM google_calendar_events
+                   WHERE google_event_id IS NOT NULL AND {_OWNED_BY}
                      AND SUBSTR(start_time, 1, 10) >= ?
                      AND SUBSTR(start_time, 1, 10) <= ?""",
-                (window_min, window_max)
+                (user_id, user_id, window_min, window_max)
             )
             existing_mapping = {row[0]: row[1] for row in cursor.fetchall()}
 
             # Upserts must still match on any existing row, in or out of the window, so a
             # returned event never gets inserted a second time.
-            cursor.execute("SELECT google_event_id FROM google_calendar_events WHERE google_event_id IS NOT NULL")
+            cursor.execute(
+                f"SELECT google_event_id FROM google_calendar_events WHERE google_event_id IS NOT NULL AND {_OWNED_BY}",
+                (user_id, user_id),
+            )
             all_known_ids = {row[0] for row in cursor.fetchall()}
             
             synced_ids = set()
@@ -193,22 +203,22 @@ async def run_google_calendar_sync_task():
                 
                 if g_id in all_known_ids:
                     # Update
-                    cursor.execute('''
+                    cursor.execute(f'''
                         UPDATE google_calendar_events 
                         SET summary = ?, description = ?, start_time = ?, end_time = ?, location = ?
-                        WHERE google_event_id = ?
-                    ''', (summary, description, start_time, end_time, location, g_id))
+                        WHERE google_event_id = ? AND {_OWNED_BY}
+                    ''', (summary, description, start_time, end_time, location, g_id, user_id, user_id))
                 else:
                     # Insert
                     cursor.execute('''
-                        INSERT INTO google_calendar_events (google_event_id, summary, description, start_time, end_time, location)
-                        VALUES (?, ?, ?, ?, ?, ?)
-                    ''', (g_id, summary, description, start_time, end_time, location))
+                        INSERT INTO google_calendar_events (user_id, google_event_id, summary, description, start_time, end_time, location)
+                        VALUES (?, ?, ?, ?, ?, ?, ?)
+                    ''', (user_id, g_id, summary, description, start_time, end_time, location))
                     
             # Clean up events in SQLite database that were deleted on Google Calendar
             for g_id, db_id in existing_mapping.items():
                 if g_id not in synced_ids:
-                    cursor.execute("DELETE FROM google_calendar_events WHERE id = ?", (db_id,))
+                    cursor.execute(f"DELETE FROM google_calendar_events WHERE id = ? AND {_OWNED_BY}", (db_id, user_id, user_id))
                     
             conn.commit()
         set_sync_state("google_calendar", "success")
@@ -217,10 +227,10 @@ async def run_google_calendar_sync_task():
         set_sync_state("google_calendar", "error", str(e))
 
 @router.get("/api/google_calendar/sync")
-async def get_google_calendar_sync(background_tasks: BackgroundTasks):
-    """Triggers a background sync thread for Google Calendar."""
+async def get_google_calendar_sync(background_tasks: BackgroundTasks, current_user: User = Depends(get_current_user)):
+    """Triggers a background sync of the caller's own Google Calendar."""
     set_sync_state("google_calendar", "syncing")
-    background_tasks.add_task(run_google_calendar_sync_task)
+    background_tasks.add_task(run_google_calendar_sync_task, current_user.id)
     return {
         "status": "syncing",
         "message": "Google Calendar sync started in the background."
@@ -285,8 +295,9 @@ async def core_save_calendar_event(
     if len(end_time) > 19:
         end_time = end_time[:19]
 
-    access_token = await get_google_access_token()
-    if not access_token and _google_configured_but_unreachable():
+    # The caller's own Google account, never the admin's (#29).
+    access_token = await get_google_access_token(user_id=user_id)
+    if not access_token and _google_configured_but_unreachable(user_id):
         # A configured-but-broken connection (revoked/expired grant, transient network/5xx)
         # must not silently downgrade to a local-only save that reports success - that's
         # exactly how a booked PT session could exist in the DB with nothing on the real
@@ -393,8 +404,8 @@ async def core_delete_calendar_event(db_id: int, user_id: int = 1) -> dict:
         # succeeds (e.g. trainer.py's replace-don't-stack booking) rely on that to avoid
         # deleting the row for an event that is still live on the user's calendar.
         if google_event_id:
-            access_token = await get_google_access_token()
-            if not access_token and _google_configured_but_unreachable():
+            access_token = await get_google_access_token(user_id=user_id)
+            if not access_token and _google_configured_but_unreachable(user_id):
                 # Same rule as core_save_calendar_event: a broken (not "unconnected") Google
                 # link must not be treated as "nothing to delete on Google" - that would
                 # delete the local row while the event is still live (issue #58).

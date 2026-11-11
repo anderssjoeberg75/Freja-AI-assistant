@@ -415,3 +415,72 @@ def test_proxy_error_detail_does_not_leak_key(admin_headers, monkeypatch):
         assert secret not in resp.text
     finally:
         set_api_key("freja_gemini_apikey", "")
+
+
+# --- #29: Google Calendar is scoped to the caller -------------------------------------------
+
+def test_calendar_save_uses_callers_google_account(non_admin_headers, monkeypatch):
+    from backend.routes import google_calendar as gc
+    seen = []
+
+    async def fake_token(user_id=1):
+        seen.append(user_id)
+        return None
+
+    monkeypatch.setattr(gc, "get_google_access_token", fake_token)
+    resp = TestClient(app).post("/api/google_calendar/data", headers=non_admin_headers, json={
+        "summary": "User 2 event", "start_time": "2026-11-12T10:00", "end_time": "2026-11-12T11:00"})
+    assert resp.status_code == 200, resp.text
+    assert seen == [2]
+    with get_db_connection() as conn:
+        conn.execute("DELETE FROM google_calendar_events WHERE id = ?", (resp.json()["event"]["id"],))
+        conn.commit()
+
+
+def test_calendar_sync_only_touches_the_syncing_users_rows(monkeypatch):
+    import asyncio
+    import datetime
+    from backend.routes import google_calendar as gc
+
+    start = (datetime.date.today() + datetime.timedelta(days=2)).isoformat() + "T10:00:00"
+    with get_db_connection() as conn:
+        conn.execute("DELETE FROM google_calendar_events WHERE google_event_id IN ('u2-evt', 'u1-gone')")
+        conn.execute("INSERT INTO google_calendar_events (user_id, google_event_id, summary, start_time, end_time) "
+                     "VALUES (2, 'u2-evt', 'user 2', ?, ?)", (start, start))
+        conn.execute("INSERT INTO google_calendar_events (user_id, google_event_id, summary, start_time, end_time) "
+                     "VALUES (1, 'u1-gone', 'admin deleted on google', ?, ?)", (start, start))
+        conn.commit()
+
+    async def fake_token(user_id=1):
+        return "REAL_TOKEN"
+
+    class FakeResp:
+        status_code = 200
+
+        def json(self):
+            return {"items": []}
+
+    class FakeClient:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        async def get(self, *a, **k):
+            return FakeResp()
+
+    async def no_sleep(*a, **k):
+        return None
+
+    monkeypatch.setattr(gc, "get_google_access_token", fake_token)
+    monkeypatch.setattr(gc, "shared_client", lambda: FakeClient())
+    monkeypatch.setattr(gc.asyncio, "sleep", no_sleep)
+    asyncio.run(gc.run_google_calendar_sync_task(user_id=1))
+
+    with get_db_connection() as conn:
+        ids = {r[0] for r in conn.execute(
+            "SELECT google_event_id FROM google_calendar_events WHERE google_event_id IN ('u2-evt', 'u1-gone')")}
+        conn.execute("DELETE FROM google_calendar_events WHERE google_event_id = 'u2-evt'")
+        conn.commit()
+    assert ids == {"u2-evt"}  # the admin's stale event is gone, user 2's event survives

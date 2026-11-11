@@ -88,7 +88,7 @@ async def test_sync_keeps_events_outside_the_fetched_window(monkeypatch):
         )
         conn.commit()
 
-    async def fake_token():
+    async def fake_token(user_id=1):
         return "REAL_LOOKING_TOKEN"
     monkeypatch.setattr(gcal, "get_google_access_token", fake_token)
 
@@ -157,7 +157,7 @@ async def test_save_and_delete_raise_when_google_configured_but_unreachable(monk
     set_api_key('freja_google_calendar_client_id', 'real-client-id')
     set_api_key('freja_google_calendar_refresh_token', 'real-refresh-token')
     try:
-        async def broken_token():
+        async def broken_token(user_id=1):
             return None
         monkeypatch.setattr(gcal, "get_google_access_token", broken_token)
 
@@ -207,7 +207,7 @@ async def test_sync_follows_pagination(monkeypatch):
 
     in_window = (datetime.date.today() + datetime.timedelta(days=3)).strftime('%Y-%m-%d')
 
-    async def fake_token():
+    async def fake_token(user_id=1):
         return "REAL_LOOKING_TOKEN"
     monkeypatch.setattr(gcal, "get_google_access_token", fake_token)
 
