@@ -93,3 +93,35 @@ def test_converse_allows_admin(admin_headers, monkeypatch):
     resp = TestClient(app).post("/api/chat/converse", json={"text": "Hej"}, headers=admin_headers)
     assert resp.status_code == 200
     assert resp.json() == {"reply": "ok"}
+
+
+# --- run_windows_command run_cmd: git is limited to read-only subcommands -------------------
+
+from backend.services.tool_registry import execute_tool  # noqa: E402
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("target", [
+    'git config core.fsmonitor "calc.exe"',
+    'git config alias.x "!calc.exe"',
+    "git push origin main",
+    "git push origin :main",
+    "git branch evil",
+    "git checkout main",
+    "git",
+])
+async def test_run_cmd_git_rejects_non_readonly_subcommands(target):
+    result = await execute_tool("run_windows_command", {"action_type": "run_cmd", "target": target})
+    assert "Security error" in result.get("error", "")
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("target", ["git status", "git log", "git diff", "git show HEAD", "git branch"])
+async def test_run_cmd_git_allows_readonly_subcommands(target):
+    import os
+    if os.name == "nt":
+        pytest.skip("would actually run git on Windows")
+    result = await execute_tool("run_windows_command", {"action_type": "run_cmd", "target": target})
+    # Validation passed; only the non-Windows guard stops it here.
+    assert "Security error" not in result.get("error", "")
+    assert "only available on Windows" in result.get("error", "")
