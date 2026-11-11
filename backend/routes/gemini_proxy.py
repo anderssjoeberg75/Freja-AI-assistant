@@ -97,7 +97,7 @@ async def proxy_gemini_generate(
         if not api_key:
             raise HTTPException(status_code=400, detail="Gemini API key is not configured on the server.")
         gemini_model = model or gemini_client.get_gemini_model()
-        google_url = gemini_client.build_generate_url(gemini_model, api_key)
+        google_url = gemini_client.build_generate_url(gemini_model)
 
         outbound = payload
         if base_system_instruction is not None:
@@ -109,7 +109,8 @@ async def proxy_gemini_generate(
             }
 
         async with shared_client() as client:
-            response = await client.post(google_url, json=outbound, timeout=30.0)
+            response = await client.post(
+                google_url, json=outbound, headers=gemini_client.gemini_headers(api_key), timeout=30.0)
             response.raise_for_status()
             return response.json()
 
@@ -291,9 +292,11 @@ async def proxy_gemini_generate(
     except HTTPException:
         raise
     except httpx.HTTPStatusError as e:
-        raise HTTPException(status_code=e.response.status_code, detail=f"LLM API error: {e.response.text}")
+        raise HTTPException(status_code=e.response.status_code,
+                            detail=f"LLM API error: {gemini_client.scrub_secrets(e.response.text)}")
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to communicate with LLM provider: {str(e)}")
+        raise HTTPException(status_code=500,
+                            detail=f"Failed to communicate with LLM provider: {gemini_client.scrub_secrets(e)}")
 
 
 @router.post("/api/gemini/stream")
@@ -343,6 +346,7 @@ async def proxy_gemini_stream(
                 yield f"data: {json.dumps({'text': piece})}\n\n"
             yield f"data: {json.dumps({'done': True, 'finishReason': 'STOP'})}\n\n"
         except Exception as err:
-            yield f"data: {json.dumps({'error': str(err), 'done': True})}\n\n"
+            from backend.services.gemini_client import scrub_secrets
+            yield f"data: {json.dumps({'error': scrub_secrets(err), 'done': True})}\n\n"
 
     return StreamingResponse(_event_generator(), media_type="text/event-stream")

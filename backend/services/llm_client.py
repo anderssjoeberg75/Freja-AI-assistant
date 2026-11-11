@@ -84,16 +84,17 @@ async def _dispatch(operation: str, call_ollama, call_gemini):
             _active_provider.set(PROVIDER_GEMINI)
             return result
         except Exception as gemini_err:
-            logger.warning(f"Gemini request failed, falling back to Ollama: {gemini_err}")
+            from backend.services.gemini_client import scrub_secrets
+            logger.warning(f"Gemini request failed, falling back to Ollama: {scrub_secrets(gemini_err)}")
             try:
                 result = await call_ollama()
                 _active_provider.set(PROVIDER_OLLAMA)
                 return result
             except Exception as ollama_err:
                 raise Exception(
-                    f"No LLM provider available: Gemini request failed ({gemini_err}) and "
+                    f"No LLM provider available: Gemini request failed ({scrub_secrets(gemini_err)}) and "
                     f"Ollama fallback request failed ({ollama_err})."
-                ) from ollama_err
+                ) from None
 
     # Default: PROVIDER_AUTO ("auto" - Ollama first) or PROVIDER_OLLAMA
     try:

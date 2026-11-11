@@ -126,7 +126,7 @@ async def query_gemini_with_tools(contents, api_key, system_prompt):
     tools = [{"functionDeclarations": TOOL_DECLARATIONS}]
     
     from backend.services import gemini_client
-    url = gemini_client.build_generate_url(gemini_client.get_gemini_model(), api_key)
+    url = gemini_client.build_generate_url(gemini_client.get_gemini_model())
     
     # Copy contents so we don't pollute the long-term cache memory with raw function payloads
     local_contents = list(contents)
@@ -145,9 +145,9 @@ async def query_gemini_with_tools(contents, api_key, system_prompt):
     
     async with shared_client() as client:
         for iteration in range(5):
-            res = await client.post(url, json=payload, timeout=30.0)
+            res = await client.post(url, json=payload, headers=gemini_client.gemini_headers(api_key), timeout=30.0)
             if res.status_code != 200:
-                raise Exception(f"Gemini API error (HTTP {res.status_code}): {res.text}")
+                raise Exception(f"Gemini API error (HTTP {res.status_code}): {gemini_client.scrub_secrets(res.text)}")
                 
             res_json = res.json()
             candidates = res_json.get("candidates", [])

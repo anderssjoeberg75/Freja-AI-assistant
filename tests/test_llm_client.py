@@ -78,7 +78,7 @@ def test_generate_json_falls_back_to_gemini_exercising_real_client(monkeypatch):
         async def __aexit__(self, *a):
             return False
 
-        async def post(self, url, json=None, timeout=None):
+        async def post(self, url, json=None, headers=None, timeout=None):
             return FakeResponse()
 
     monkeypatch.setattr(llm_client.gemini_client, "shared_client", lambda: FakeClient())

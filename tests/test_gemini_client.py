@@ -31,7 +31,7 @@ async def test_generate_text_handles_empty_candidates_without_crashing(monkeypat
         async def __aexit__(self, *a):
             return False
 
-        async def post(self, url, json=None, timeout=None):
+        async def post(self, url, json=None, headers=None, timeout=None):
             return FakeResponse()
 
     monkeypatch.setattr(gc, "shared_client", lambda: FakeClient())
@@ -56,8 +56,12 @@ async def test_check_health_keeps_the_api_key_out_of_the_failure_detail(monkeypa
         async def __aexit__(self, *a):
             return False
 
-        async def get(self, url, timeout=None):
-            raise Exception(f"401 Unauthorized for url {url}")
+        async def get(self, url, headers=None, timeout=None):
+            # The key travels in a header now (#26), never in the URL...
+            assert "SECRET_TEST_KEY" not in url
+            assert headers == {"x-goog-api-key": "SECRET_TEST_KEY"}
+            # ...and even an error that echoes it back is scrubbed before it reaches the portal.
+            raise Exception(f"401 Unauthorized for url {url}?key={headers['x-goog-api-key']}")
 
     monkeypatch.setattr(gc, "shared_client", lambda: FakeClient())
 
@@ -88,6 +92,7 @@ async def test_generate_json_success(monkeypatch):
 
     captured_url = None
     captured_payload = None
+    captured_headers = None
 
     class FakeResponse:
         def raise_for_status(self):
@@ -109,10 +114,11 @@ async def test_generate_json_success(monkeypatch):
         async def __aexit__(self, *a):
             return False
 
-        async def post(self, url, json=None, timeout=None):
-            nonlocal captured_url, captured_payload
+        async def post(self, url, json=None, headers=None, timeout=None):
+            nonlocal captured_url, captured_payload, captured_headers
             captured_url = url
             captured_payload = json
+            captured_headers = headers
             return FakeResponse()
 
     monkeypatch.setattr(gc, "shared_client", lambda: FakeClient())
@@ -121,7 +127,9 @@ async def test_generate_json_success(monkeypatch):
     result = await gc.generate_json("Generate test JSON", schema=schema, system_instruction="System prompt")
 
     assert result == {"result": "success", "count": 42}
-    assert "test_gemini_key" in captured_url
+    # The key goes in the x-goog-api-key header, never in the URL (#26).
+    assert "test_gemini_key" not in captured_url
+    assert captured_headers == {"x-goog-api-key": "test_gemini_key"}
     assert captured_payload["generationConfig"]["responseMimeType"] == "application/json"
     assert captured_payload["generationConfig"]["responseSchema"] == schema
     assert captured_payload["systemInstruction"]["parts"][0]["text"] == "System prompt"
@@ -148,7 +156,7 @@ async def test_generate_json_empty_response(monkeypatch):
         async def __aexit__(self, *a):
             return False
 
-        async def post(self, url, json=None, timeout=None):
+        async def post(self, url, json=None, headers=None, timeout=None):
             return FakeResponse()
 
     monkeypatch.setattr(gc, "shared_client", lambda: FakeClient())
@@ -195,7 +203,7 @@ async def test_generate_json_markdown_wrapped_response(monkeypatch):
         async def __aexit__(self, *a):
             return False
 
-        async def post(self, url, json=None, timeout=None):
+        async def post(self, url, json=None, headers=None, timeout=None):
             return FakeResponse()
 
     monkeypatch.setattr(gc, "shared_client", lambda: FakeClient())

@@ -377,3 +377,41 @@ def test_prune_artifacts_keeps_newest(tmp_path):
         os.utime(f, (i, i))
     assert pm.prune_artifacts(tmp_path, "browser_*.jpg", keep=3) == 7
     assert sorted(p.name for p in tmp_path.glob("browser_*.jpg")) == ["browser_7.jpg", "browser_8.jpg", "browser_9.jpg"]
+
+
+# --- #26: the Gemini key never reaches the URL, errors, or the HUD -------------------------
+
+def test_gemini_url_has_no_key():
+    from backend.services.gemini_client import build_generate_url
+    assert "key=" not in build_generate_url("gemini-2.5-flash", "AIzaSECRET")
+
+
+def test_scrub_secrets_removes_key_shapes():
+    from backend.services.gemini_client import scrub_secrets
+    set_api_key("freja_gemini_apikey", "AIzaSyD-THIS_IS_A_TEST_KEY_1234567890abc")
+    try:
+        text = ("POST https://x/models/m:generateContent?key=AIzaSyD-THIS_IS_A_TEST_KEY_1234567890abc "
+                "failed; also AIzaSyD-THIS_IS_A_TEST_KEY_1234567890abc")
+        cleaned = scrub_secrets(text)
+        assert "THIS_IS_A_TEST_KEY" not in cleaned
+        assert "key=***" in cleaned
+    finally:
+        set_api_key("freja_gemini_apikey", "")
+
+
+def test_proxy_error_detail_does_not_leak_key(admin_headers, monkeypatch):
+    from backend.services import llm_client
+    secret = "AIzaSyD-LEAK_CHECK_KEY_1234567890abcdefg"
+    set_api_key("freja_gemini_apikey", secret)
+
+    async def boom(*a, **kw):
+        raise Exception(f"500 Server Error for url https://g/models/m:generateContent?key={secret}")
+
+    monkeypatch.setattr(llm_client, "_dispatch", boom)
+    try:
+        resp = TestClient(app).post("/api/gemini/generate", json={"contents": [{"role": "user", "parts": [{"text": "hi"}]}]},
+                                    headers=admin_headers)
+        assert resp.status_code == 500
+        assert secret not in resp.text
+    finally:
+        set_api_key("freja_gemini_apikey", "")
