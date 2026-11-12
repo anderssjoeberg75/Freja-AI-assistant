@@ -12,7 +12,7 @@ import ipaddress
 import socket
 import time
 from typing import Any, Dict, List, Optional
-from urllib.parse import quote_plus, urlparse
+from urllib.parse import quote_plus, urljoin, urlparse
 
 from backend.services.project_service import project_manager
 
@@ -25,6 +25,9 @@ SCREEN_HEIGHT = 800
 # (or a prompt-injected autonomous task) could make it load the router, the LLM server,
 # 169.254.169.254 or localhost:8888 itself. Every request the browser makes - navigations,
 # redirects, sub-resources - goes through _guard_route; only public internet hosts pass.
+# Playwright only routes the first URL of a redirect chain, so _guard_route fetches with
+# max_redirects=0 and validates every Location hop itself before handing the 3xx back. WebSockets and service workers bypass page.route entirely,
+# so they are blocked outright, and the final page URL is re-checked after every action.
 _host_verdicts: Dict[str, bool] = {}
 
 
@@ -116,8 +119,13 @@ class WebAgentService:
                 "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
                 "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36"
             ),
+            # Service-worker traffic is not seen by context.route - block service workers.
+            service_workers="block",
         )
         await self._context.route("**/*", self._guard_route)
+        # WebSocket connections are not seen by context.route either; refuse all of them.
+        if hasattr(self._context, "route_web_socket"):
+            await self._context.route_web_socket("**/*", self._block_websocket)
         self._page = await self._context.new_page()
         return self._page
 
@@ -129,7 +137,56 @@ class WebAgentService:
             self._log_action("BLOCKED", str(err))
             await route.abort("blockedbyclient")
             return
-        await route.continue_()
+        try:
+            # max_redirects=0 so a 3xx comes back to us instead of being followed blindly.
+            response = await route.fetch(max_redirects=0)
+            if 300 <= response.status < 400:
+                # The browser follows a fulfilled redirect itself WITHOUT routing the next hop
+                # again, so the whole chain is validated here before the 3xx is handed over.
+                await self._assert_redirect_chain_is_public(route, url, response)
+        except ValueError as err:
+            self._log_action("BLOCKED", f"Redirect from {url} refused: {err}")
+            await route.abort("blockedbyclient")
+            return
+        except Exception as err:
+            self._log_action("FETCH_FAILED", f"{url}: {err}")
+            await route.abort("failed")
+            return
+        await route.fulfill(response=response)
+
+    async def _assert_redirect_chain_is_public(self, route, url: str, response, max_hops: int = 10) -> None:
+        """Raises ValueError if any hop of the redirect chain starting at response is non-public."""
+        current_url, current = url, response
+        for _ in range(max_hops):
+            location = current.headers.get("location")
+            if not location:
+                return
+            next_url = urljoin(current_url, location)
+            await assert_public_url(next_url)
+            current_url = next_url
+            current = await route.fetch(url=next_url, max_redirects=0)
+            if not (300 <= current.status < 400):
+                return
+        raise ValueError(f"Too many redirects starting at {url}.")
+
+    async def _block_websocket(self, ws) -> None:
+        self._log_action("BLOCKED", f"WebSocket {ws.url} is not allowed for the web agent.")
+        await ws.close(code=1008, reason="Blocked by F.R.E.J.A. web agent policy")
+
+    async def _assert_page_is_public(self, page) -> None:
+        """Defense in depth: never read content from a page that ended up on a non-public host."""
+        current = page.url or ""
+        if current in ("", "about:blank"):
+            return
+        try:
+            await assert_public_url(current)
+        except ValueError as err:
+            self._log_action("BLOCKED", f"Page landed on a blocked URL ({current}); leaving it.")
+            try:
+                await page.goto("about:blank")
+            except Exception:
+                pass
+            raise ValueError(str(err)) from err
 
     async def _capture_state(self, save_to_project: bool = False) -> Dict[str, Any]:
         if not self._page or self._page.is_closed():
@@ -296,6 +353,7 @@ class WebAgentService:
                     self._log_action("RELOAD", self.current_url)
                     await page.reload(wait_until="domcontentloaded", timeout=15000)
 
+                await self._assert_page_is_public(page)
                 self.status = "ready"
                 state = await self._capture_state(save_to_project=(action == "navigate"))
                 state["text_excerpt"] = await self.get_page_text_excerpt(1200)
