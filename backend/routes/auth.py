@@ -183,6 +183,30 @@ def _registration_allowed(request: Request) -> bool:
     return bool(expected) and secrets.compare_digest(supplied, expected)
 
 
+def _reserve_admin_user_id(db) -> None:
+    """Make sure user id 1 (the administrator, see require_admin) is never given to a sign-up.
+
+    Nothing seeds the owner's row: master-token/localhost callers are mapped to an in-memory
+    User(id=1). On a fresh install the users table is empty, so the first registered account
+    received id 1 from autoincrement and silently became administrator (full /api/keys
+    unmask, system routes, ...). When the table is empty we insert a placeholder owner row
+    first so it takes id 1; its password is a random secret nobody knows.
+    """
+    import secrets
+    if db.query(User).first() is not None:
+        return
+    owner = User(
+        email="admin@freja.local",
+        password_hash=hash_password(secrets.token_urlsafe(32)),
+        name="Admin",
+        created_at=datetime.datetime.now(datetime.timezone.utc).isoformat(),
+        is_active=1,
+    )
+    db.add(owner)
+    db.flush()
+    print(f"[AUTH] Reserved administrator account row (user id {owner.id}) before the first registration.")
+
+
 @router.post("/register", response_model=TokenResponse)
 def register(req: RegisterRequest, request: Request):
     if not _registration_allowed(request):
@@ -205,6 +229,8 @@ def register(req: RegisterRequest, request: Request):
             _record_auth_failure(f"register:{ip}")
             raise HTTPException(status_code=400, detail="This email address is already registered.")
 
+        _reserve_admin_user_id(db)
+
         user = User(
             email=email_clean,
             password_hash=hash_password(req.password),
@@ -213,6 +239,12 @@ def register(req: RegisterRequest, request: Request):
             is_active=1
         )
         db.add(user)
+        db.flush()
+        if user.id == 1:
+            # Never hand out the administrator id to a registered account.
+            db.rollback()
+            print("[AUTH] Refused registration: the new account would have received admin user id 1.")
+            raise HTTPException(status_code=500, detail="Could not create the account safely.")
         db.commit()
         db.refresh(user)
 
