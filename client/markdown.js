@@ -14,11 +14,13 @@ window.FrejaMarkdown = {
     parseMarkdown(text) {
         const codeBlocks = [];
         const inlineSpans = [];
-        let html = text || "";
+        // Placeholders are wrapped in NUL characters, which are stripped from the input first,
+        // so model/web text can never forge a placeholder or smuggle one into a link URL.
+        let html = String(text || "").replace(/\u0000/g, "");
         
         // 1. Extract and escape code blocks
         html = html.replace(/```([\s\S]*?)```/g, (match, p1) => {
-            const id = `__CODE_BLOCK_${codeBlocks.length}__`;
+            const id = `\u0000CODE_BLOCK_${codeBlocks.length}\u0000`;
             const escaped = this.escapeHTML(p1.trim());
             codeBlocks.push(`<pre><code>${escaped}</code><button class="copy-code-btn" title="Kopiera kod" onclick="window.FrejaMarkdown.copyCode(this)"><i class="fa-solid fa-copy"></i></button></pre>`);
             return id;
@@ -26,7 +28,7 @@ window.FrejaMarkdown = {
         
         // 2. Extract and escape inline code ticks
         html = html.replace(/`([^`]+)`/g, (match, p1) => {
-            const id = `__INLINE_CODE_${inlineSpans.length}__`;
+            const id = `\u0000INLINE_CODE_${inlineSpans.length}\u0000`;
             inlineSpans.push(`<code>${this.escapeHTML(p1)}</code>`);
             return id;
         });
@@ -40,8 +42,10 @@ window.FrejaMarkdown = {
         // 5. Parse italics
         html = html.replace(/\*([^*]+)\*/g, '<em>$1</em>');
         
-        // 6. Parse links: [label](url) - supports both http(s) and relative URLs (e.g. /api/docs/...)
-        html = html.replace(/\[([^\]]+)\]\(((?:https?:\/\/|\/)[^\s)]+)\)/g, (match, text, url) => {
+        // 6. Parse links: [label](url) - supports both http(s) and same-origin relative URLs
+        //    (e.g. /api/docs/...). Protocol-relative ("//host", "/\\host") URLs are not treated as
+        //    relative, and a URL may never contain a code placeholder (\u0000).
+        html = html.replace(/\[([^\]]+)\]\(((?:https?:\/\/|\/(?![\/\\]))[^\s)\u0000]+)\)/g, (match, text, url) => {
             const safeUrl = url.replace(/"/g, '%22').replace(/</g, '%3C').replace(/>/g, '%3E');
             if (url.startsWith('/api/docs/')) {
                 // Report links are protected: they are fetched with the auth header (added by the
@@ -57,14 +61,15 @@ window.FrejaMarkdown = {
         // 8. Replace newlines with <br>
         html = html.replace(/\n/g, '<br>');
 
-        // 9. Restore inline code spans
+        // 9. Restore inline code spans. split/join instead of String.replace: a replacement
+        //    string would expand `$&`, `$'` and `` $` `` patterns inside the code (XSS).
         inlineSpans.forEach((span, index) => {
-            html = html.replace(`__INLINE_CODE_${index}__`, span);
+            html = html.split(`\u0000INLINE_CODE_${index}\u0000`).join(span);
         });
         
         // 10. Restore code blocks
         codeBlocks.forEach((block, index) => {
-            html = html.replace(`__CODE_BLOCK_${index}__`, block);
+            html = html.split(`\u0000CODE_BLOCK_${index}\u0000`).join(block);
         });
         
         return html;
