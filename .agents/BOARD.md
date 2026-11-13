@@ -13,6 +13,14 @@ Status: `todo · in-progress · review · blocked · done` · Priority: `P1 · P
 
 ## Active
 
+### [T-118] Nightly Audit 2026-11-13: Markdown XSS + First-User-Admin (P1)
+- Owner: claude
+- Status: review
+- Priority: P1
+- Created-by: anders (scheduled audit)
+- Files: `client/markdown.js`, `client/index.html`, `backend/routes/auth.py`, `tests/test_markdown_xss.py` (new), `tests/test_register_admin_id.py` (new)
+- Spec: Scheduled security/bug audit. P1 fixes: (#51) `markdown.js` restored code placeholders with `String.replace`, so `` $` ``/`$&`/`$'` in code were expanded and, with a placeholder inside a link URL, turned a code block into `<a>` event-handler attributes - zero-click stored XSS from any LLM reply; placeholders are now NUL-delimited, link URLs can't contain them or be protocol-relative, restore uses split/join. (#52) No owner row is seeded, so the first registered account got user id 1 = administrator; `register` now reserves id 1 with a placeholder owner row and refuses to hand out id 1. Documented only (P2/P3): #53-#60. Draft PR from `claude/happy-carson-7ve7nu`; earlier P1 PRs #11/#16/#38/#50 still await merge.
+
 ### [T-117] Security Hardening: Workspace / Web Agent / Optics Routes
 - Owner: claude
 - Status: done
