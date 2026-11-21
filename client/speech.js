@@ -343,8 +343,12 @@ class FrejaSpeechEngine {
         this.isSpeaking = false;
         if (this.activeElevenNode) {
             try {
-                this.activeElevenNode.onended = null;
-                this.activeElevenNode.stop();
+                if (typeof this.activeElevenNode.stopSource === 'function') {
+                    this.activeElevenNode.stopSource();
+                } else {
+                    this.activeElevenNode.onended = null;
+                    this.activeElevenNode.stop();
+                }
             } catch (e) {}
             this.activeElevenNode = null;
         }
@@ -420,8 +424,11 @@ class FrejaSpeechEngine {
             soundSynth.resume();
 
             const sessionToken = this.speechToken;
-            document.getElementById('vocal-status').textContent = "SPEAKING";
-            document.getElementById('vocal-status').classList.add('active');
+            const vocalStatus = document.getElementById('vocal-status');
+            if (vocalStatus) {
+                vocalStatus.textContent = "SPEAKING";
+                vocalStatus.classList.add('active');
+            }
             if (window.visualizer) window.visualizer.state = 'SPEAKING';
             this.isSpeaking = true;
 
@@ -429,10 +436,24 @@ class FrejaSpeechEngine {
             source.buffer = audioBuffer;
             source.connect(soundSynth.analyser);
             source.connect(soundSynth.ctx.destination);
-            source.onended = () => {
+            
+            let isEnded = false;
+            const endPlayback = () => {
+                if (isEnded) return;
+                isEnded = true;
                 if (this.activeElevenNode === source) this.activeElevenNode = null;
                 resolve();
             };
+
+            source.onended = endPlayback;
+            source.stopSource = () => {
+                try {
+                    source.onended = null;
+                    source.stop();
+                } catch (e) {}
+                endPlayback();
+            };
+
             source.start(0);
             this.activeElevenNode = source;
         });

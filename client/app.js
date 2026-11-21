@@ -424,14 +424,18 @@ class FrejaUIController {
                 if (speechBuffer.includes("<|tool_call") || speechBuffer.includes("<tool_call") || speechBuffer.includes("[TOOL_CALL") || speechBuffer.includes("![Selfie")) {
                     return;
                 }
+                
+                // Strip complete action descriptions in asterisks early so action text doesn't hinder sentence boundary detection
+                speechBuffer = speechBuffer.replace(/\*[^*]+\*/g, '').trimStart();
+
                 // Early audio pipelining: As soon as a full sentence is ready (ending with punctuation + space/newline),
                 // dispatch it immediately to speech synthesis so voice playback begins without waiting for the full response!
                 let sentenceMatch;
-                while ((sentenceMatch = speechBuffer.match(/^([^.!?…\n]+[.!?…])(?:\s+|\n+)/)) !== null) {
+                while ((sentenceMatch = speechBuffer.match(/^([\s\S]+?[.!?…]+["')\]}]*)(?:\s+|\n+)/)) !== null) {
                     const sentence = sentenceMatch[1].trim();
-                    speechBuffer = speechBuffer.substring(sentenceMatch[0].length);
+                    speechBuffer = speechBuffer.substring(sentenceMatch[0].length).trimStart();
                     const cleanSentence = sentence.replace(/\*[^*]+\*/g, '').trim();
-                    if (cleanSentence.length >= 2 && this.speech && this.speech.autoSpeak) {
+                    if (cleanSentence.length >= 2 && /[a-zA-Z0-9åäöÅÄÖ]/.test(cleanSentence) && this.speech && this.speech.autoSpeak) {
                         this.speech.speak(cleanSentence);
                     }
                 }

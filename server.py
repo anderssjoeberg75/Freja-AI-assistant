@@ -119,12 +119,15 @@ app.add_middleware(
 # Enable GZip compression for API JSON payloads and static JS/CSS assets >= 1 KB
 app.add_middleware(GZipMiddleware, minimum_size=1000)
 
-# Cache immutable static model weights (/models/*.task) in the browser to avoid re-fetching 11.5 MB on reload
+# Cache immutable static model weights (/models/*.task) in the browser to avoid re-fetching 11.5 MB on reload,
+# and prevent stale caching of HTML/JS client assets
 @app.middleware("http")
 async def add_static_cache_headers(request: Request, call_next):
     response = await call_next(request)
     if request.url.path.startswith("/models/"):
         response.headers.setdefault("Cache-Control", "public, max-age=86400")
+    elif request.url.path.endswith(".js") or request.url.path.endswith(".html") or request.url.path == "/":
+        response.headers["Cache-Control"] = "no-cache, must-revalidate"
     return response
 
 # Register Authentication Middleware. Added last, so it is the OUTERMOST middleware and runs
