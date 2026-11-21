@@ -224,6 +224,29 @@ async def proxy_gemini_generate(
             # If the model wants to call a tool, format in Gemini's functionCall shape
             # so the client's existing tool loop in gemini.js handles it transparently
             tool_calls = result_msg.get("tool_calls")
+            if not tool_calls and result_msg.get("content"):
+                content_str = result_msg.get("content", "")
+                tc_match = re.search(r'<\|?tool_call\|?>call:([a-zA-Z0-9_-]+)\s*(\{.*?\})\s*(?:<\|?/?tool_call\|?>)?', content_str, re.DOTALL)
+                if not tc_match:
+                    tc_match = re.search(r'\[TOOL_CALL:([a-zA-Z0-9_-]+)\s*(\{.*?\})\]', content_str, re.DOTALL)
+                if tc_match:
+                    func_name = tc_match.group(1).strip()
+                    raw_json = tc_match.group(2).strip()
+                    normalized_json = re.sub(r'([{,]\s*)([a-zA-Z0-9_]+)\s*:', r'\1"\2":', raw_json)
+                    try:
+                        parsed_args = json.loads(normalized_json)
+                    except Exception:
+                        try:
+                            parsed_args = json.loads(raw_json)
+                        except Exception:
+                            parsed_args = {}
+                    logger.info("Extracted raw text tool call from Llama chat output: %s", func_name)
+                    tool_calls = [{
+                        "function": {
+                            "name": func_name,
+                            "arguments": parsed_args
+                        }
+                    }]
             if tool_calls and len(tool_calls) > 0:
                 tc = tool_calls[0]
                 func = tc.get("function", {})
@@ -288,6 +311,37 @@ async def proxy_gemini_generate(
             timeout=60.0,
             max_tokens=max_output_tokens,
         )
+
+        # Check if the model emitted a tool call syntax in plain text output
+        tc_match = re.search(r'<\|?tool_call\|?>call:([a-zA-Z0-9_-]+)\s*(\{.*?\})\s*(?:<\|?/?tool_call\|?>)?', ollama_text or "", re.DOTALL)
+        if not tc_match:
+            tc_match = re.search(r'\[TOOL_CALL:([a-zA-Z0-9_-]+)\s*(\{.*?\})\]', ollama_text or "", re.DOTALL)
+        if tc_match:
+            func_name = tc_match.group(1).strip()
+            raw_json = tc_match.group(2).strip()
+            normalized_json = re.sub(r'([{,]\s*)([a-zA-Z0-9_]+)\s*:', r'\1"\2":', raw_json)
+            try:
+                parsed_args = json.loads(normalized_json)
+            except Exception:
+                try:
+                    parsed_args = json.loads(raw_json)
+                except Exception:
+                    parsed_args = {}
+            logger.info("Extracted tool call from generate_text output: %s", func_name)
+            return {
+                "candidates": [{
+                    "content": {
+                        "parts": [{
+                            "functionCall": {
+                                "name": func_name,
+                                "args": parsed_args,
+                            }
+                        }],
+                        "role": "model"
+                    },
+                    "finishReason": "STOP"
+                }]
+            }
 
         return {
             "candidates": [

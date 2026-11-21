@@ -265,12 +265,14 @@ def init_db():
                 db.commit()
                 print("[FREJA] Rotated a weak default token to a new random access token.")
 
-    # Default Antigravity + OmniRoute coding assistance and workspace/browser/optics tools to enabled if unset.
+    # Default Antigravity + OmniRoute coding assistance, companion media, and workspace/browser/optics tools to enabled if unset.
     for default_tool_key in (
         "freja_tool_antigravity_coding_help_allowed",
         "freja_tool_run_web_agent_allowed",
         "freja_tool_manage_projects_allowed",
         "freja_tool_capture_screen_allowed",
+        "freja_tool_take_selfie_allowed",
+        "freja_tool_send_video_message_allowed",
     ):
         if get_api_key(default_tool_key) is None:
             set_api_key(default_tool_key, "true")

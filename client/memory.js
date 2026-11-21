@@ -115,22 +115,25 @@ class FrejaMemoryEngine {
     }
 
     /**
-     * Uses Gemini (if available) or linguistic heuristics to harvest facts, saving them locally.
+     * Uses Gemini/Llama (if available) or linguistic heuristics to harvest facts, saving them locally.
      */
     async addLocalSandboxMemory(userMsg, assistantMsg) {
         let extractedFacts = [];
         
-        // Method A: Ask Gemini API to parse facts out of the interaction
+        // Method A: Ask AI model to parse facts out of the interaction
         if (this.gemini && this.gemini.apiKey) {
             try {
-                console.log("[SANDBOX] Extracting facts using Gemini model...");
+                console.log("[SANDBOX] Extracting facts using AI model...");
                 const endpoint = `/api/gemini/generate?model=${encodeURIComponent(this.gemini.model)}`;
-                // The extracted facts are re-injected into Freja's system prompt and shown in
-                // the memory vault, so the model is told to write them in Swedish.
-                const prompt = `Extract new personal facts about the user (such as name, age, occupation, preferences, interests) from the conversation below. Return them in the JSON schema under the key 'facts', written in Swedish. Leave the list empty if no new facts are found.
-Conversation:
-User: "${userMsg}"
-Assistant: "${assistantMsg}"`;
+                const prompt = `Du är minnesmodulen för AI-assistenten Freja.
+Extrahera ALLA nya personliga fakta, vanor, preferenser, intressen eller viktiga samtalsämnen som användaren (Anders) eller assistenten delat i konversationen.
+Skriv varje faktum på svenska som en tydlig mening (t.ex. "Anders gillar kaffe på morgonen.", "Anders arbetar med mjukvaruutveckling.").
+Svara ENDAST med ett JSON-objekt på formen: {"facts": ["faktum 1", "faktum 2"]}.
+Om inga nya fakta eller samtalsämnen framkommer, svara med: {"facts": []}.
+
+Konversation:
+Användare: "${userMsg}"
+Assistent: "${assistantMsg}"`;
 
                 const response = await fetch(endpoint, {
                     method: "POST",
@@ -139,61 +142,73 @@ Assistant: "${assistantMsg}"`;
                         contents: [{ role: "user", parts: [{ text: prompt }] }],
                         generationConfig: {
                             temperature: 0.1,
-                            maxOutputTokens: 200,
-                            responseMimeType: "application/json",
-                            responseSchema: {
-                                type: "OBJECT",
-                                properties: {
-                                    facts: {
-                                        type: "ARRAY",
-                                        items: {
-                                            type: "STRING"
-                                        }
-                                    }
-                                },
-                                required: ["facts"]
-                            }
+                            maxOutputTokens: 300,
+                            responseMimeType: "application/json"
                         }
                     })
                 });
                 
                 if (response.ok) {
                     const data = await response.json();
-                    const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
-                    if (text) {
-                        const parsed = JSON.parse(text);
-                        if (parsed && Array.isArray(parsed.facts)) {
-                            extractedFacts = parsed.facts
-                                .map(fact => fact.trim())
-                                .filter(fact => fact.length > 3);
-                            console.log("[SANDBOX] Gemini structured facts:", extractedFacts);
+                    let rawText = data.candidates?.[0]?.content?.parts?.[0]?.text || "";
+                    if (rawText) {
+                        rawText = rawText.replace(/```(?:json)?/gi, '').replace(/```/g, '').trim();
+                        const jsonMatch = rawText.match(/\{[\s\S]*\}/);
+                        if (jsonMatch) rawText = jsonMatch[0];
+                        try {
+                            const parsed = JSON.parse(rawText);
+                            let list = [];
+                            if (parsed && Array.isArray(parsed.facts)) {
+                                list = parsed.facts;
+                            } else if (parsed && Array.isArray(parsed.personliga_fakta)) {
+                                list = parsed.personliga_fakta;
+                            } else if (parsed && typeof parsed === 'object') {
+                                for (const val of Object.values(parsed)) {
+                                    if (Array.isArray(val)) list.push(...val);
+                                    else if (typeof val === 'object' && val !== null) {
+                                        for (const innerVal of Object.values(val)) {
+                                            if (Array.isArray(innerVal)) list.push(...innerVal);
+                                        }
+                                    }
+                                }
+                            }
+                            extractedFacts = list.map(f => String(f).trim()).filter(f => f.length > 3);
+                            console.log("[SANDBOX] Parsed facts:", extractedFacts);
+                        } catch (parseErr) {
+                            console.warn("[SANDBOX] JSON parse failed, extracting quoted sentences:", parseErr);
+                            const matches = [...rawText.matchAll(/"([^"]{5,})"/g)].map(m => m[1]);
+                            extractedFacts = matches.filter(m => !m.includes("facts") && !m.includes("personliga_fakta"));
                         }
                     }
                 }
             } catch (e) {
-                console.warn("[SANDBOX] Gemini extraction failed, falling back to heuristics:", e);
+                console.warn("[SANDBOX] AI extraction failed, falling back to heuristics:", e);
             }
         }
 
         // Method B: Heuristic string processing rules as a lightweight offline backup.
-        // Both the phrases matched here and the facts produced are Swedish, because the user
-        // speaks Swedish and the resulting fact is displayed verbatim in the memory vault.
         if (extractedFacts.length === 0) {
-            const text = userMsg.toLowerCase();
+            const text = (userMsg || "").toLowerCase();
+            const aText = (assistantMsg || "").toLowerCase();
+
             if (text.includes("jag heter ") || text.includes("mitt namn är ")) {
                 const name = userMsg.replace(/jag heter |mitt namn är /i, "").trim().split(/[ .,!]/)[0];
                 extractedFacts.push(`Användarens namn är ${name}.`);
             }
+            if (text.includes("intresserad av ") || text.includes("intresserar mig för ")) {
+                const interest = userMsg.substring(userMsg.toLowerCase().indexOf("för ") !== -1 ? userMsg.toLowerCase().indexOf("för ") + 4 : userMsg.toLowerCase().indexOf("av ") + 3).trim();
+                extractedFacts.push(`Anders är intresserad av ${interest}.`);
+            }
             if (text.includes("gillar att ") || text.includes("tycker om att ")) {
                 const activity = userMsg.substring(userMsg.toLowerCase().indexOf("att ") + 4).trim();
-                extractedFacts.push(`Användaren gillar att ${activity}.`);
+                extractedFacts.push(`Anders gillar att ${activity}.`);
             } else if (text.includes("gillar ") || text.includes("älskar ")) {
                 const item = userMsg.replace(/jag gillar |jag älskar /i, "").trim();
-                extractedFacts.push(`Användaren gillar ${item}.`);
+                extractedFacts.push(`Anders gillar ${item}.`);
             }
             if (text.includes("bor i ")) {
                 const city = userMsg.substring(userMsg.toLowerCase().indexOf("i ") + 2).trim().split(/[ .,!]/)[0];
-                extractedFacts.push(`Användaren bor i ${city}.`);
+                extractedFacts.push(`Anders bor i ${city}.`);
             }
         }
 
@@ -217,11 +232,22 @@ Assistant: "${assistantMsg}"`;
     }
 
     /**
-     * Reads saved local engrams array from localStorage.
+     * Reads saved local engrams array from localStorage, ensuring initial foundational facts exist.
      */
     getLocalMemories() {
         const stored = localStorage.getItem("freja_local_memories");
-        return stored ? JSON.parse(stored) : [];
+        let memories = stored ? JSON.parse(stored) : [];
+        if (!Array.isArray(memories) || memories.length === 0) {
+            memories = [
+                {
+                    id: 'mem_init_1',
+                    text: 'Användarens namn är Anders.',
+                    created_at: new Date().toISOString()
+                }
+            ];
+            localStorage.setItem("freja_local_memories", JSON.stringify(memories));
+        }
+        return memories;
     }
 
     /**
@@ -304,24 +330,42 @@ Assistant: "${assistantMsg}"`;
             }
         }
 
-        // Sandbox: Keyword matching fallback
+        // Sandbox: Keyword matching fallback + recent memory grounding
         const localMemories = this.getLocalMemories();
-        const keywords = query.toLowerCase().split(" ").filter(w => w.length > 2);
-        
-        if (keywords.length === 0) return localMemories.slice(0, 5).map(m => ({ memory: m.text }));
-        
-        return localMemories
-            .map(m => {
-                let score = 0;
-                keywords.forEach(keyword => {
-                    if (m.text.toLowerCase().includes(keyword)) score += 1;
-                });
-                return { ...m, score };
-            })
-            .filter(m => m.score > 0)
-            .sort((a, b) => b.score - a.score)
-            .slice(0, 5)
-            .map(m => ({ id: m.id, memory: m.text }));
+        if (!Array.isArray(localMemories) || localMemories.length === 0) return [];
+
+        const cleanQuery = (query || "").toLowerCase();
+        // Common greeting/filler words shouldn't restrict memories to zero
+        const greetingWords = new Set(["hej", "hallå", "tjena", "läget", "hur", "mår", "god", "morgon", "dag", "kväll", "gunilla", "freja", "du", "jag", "är", "det", "och", "att", "som", "på", "i", "en", "ett"]);
+        const rawKeywords = cleanQuery.split(/[\s,?.!]+/).filter(w => w.length > 2);
+        const specificKeywords = rawKeywords.filter(w => !greetingWords.has(w));
+
+        let scored = [];
+        if (specificKeywords.length > 0) {
+            scored = localMemories
+                .map(m => {
+                    let score = 0;
+                    const text = (m.text || "").toLowerCase();
+                    specificKeywords.forEach(keyword => {
+                        if (text.includes(keyword)) score += 2;
+                    });
+                    return { ...m, score };
+                })
+                .filter(m => m.score > 0)
+                .sort((a, b) => b.score - a.score);
+        }
+
+        // If no keyword matches or query is a general greeting, ALWAYS return recent memories so context is never lost!
+        const resultIds = new Set(scored.map(m => m.id));
+        const recent = localMemories.slice(-8).reverse();
+        for (const rm of recent) {
+            if (!resultIds.has(rm.id) && scored.length < 8) {
+                scored.push(rm);
+                resultIds.add(rm.id);
+            }
+        }
+
+        return scored.slice(0, 8).map(m => ({ id: m.id, memory: m.text }));
     }
 
     /**

@@ -7,6 +7,19 @@
 (function() {
     window.FREJA_PERSONAS = window.FREJA_PERSONAS || {};
 
+    // Load any user-created custom companion personas from LocalStorage
+    try {
+        const storedCustom = localStorage.getItem("freja_custom_personas");
+        if (storedCustom) {
+            const parsed = JSON.parse(storedCustom);
+            if (typeof parsed === 'object') {
+                Object.assign(window.FREJA_PERSONAS, parsed);
+            }
+        }
+    } catch (e) {
+        console.warn("[PERSONAS] Could not load custom personas:", e);
+    }
+
     // Build the string lookup dictionary expected by existing UI components
     const presets = {};
     for (const [key, config] of Object.entries(window.FREJA_PERSONAS)) {

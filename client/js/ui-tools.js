@@ -26,6 +26,8 @@ const TOOL_DISPLAY_NAMES = {
     "get_learned_knowledge": "Search the knowledge base",
     "system_update": "System update from GitHub",
     "read_project_file": "Read project file",
+    "take_selfie": "Take selfie / Photo",
+    "send_video_message": "Send video message",
     "run_windows_command": "Windows automation"
 };
 
@@ -165,14 +167,20 @@ FrejaUIController.prototype.handleToolCall = async function(call) {
     // check is only a UX convenience, not the authority.
     const isGitPush = call.name === "codex_git_ops" && (call.args?.action || "").toLowerCase() === "push";
 
-    // Check permission (either true/false from localStorage)
-    const isAllowed = !isGitPush && localStorage.getItem(tool.permissionKey) === "true";
+    // Check permission (either true/false from localStorage; default allow companion media tools)
+    const storedPerm = localStorage.getItem(tool.permissionKey);
+    const isCompanionMedia = tool.name === "take_selfie" || tool.name === "send_video_message";
+    const isAllowed = !isGitPush && (storedPerm === "true" || (storedPerm === null && isCompanionMedia));
 
     if (isAllowed) {
         this.writeLog(`EXECUTING TOOL: ${tool.displayName}`, "sys");
         try {
             const result = await executeBackendTool(call.name, call.args);
             this.writeLog(`TOOL EXECUTION SUCCESS: ${tool.displayName}`, "sys");
+            if (result && result.image_url) {
+                const captionText = result.caption ? `\n*${result.caption}*` : '';
+                this.appendChatMessage("assistant", `![Selfie](${result.image_url})${captionText}`, true);
+            }
             return result;
         } catch (err) {
             this.writeLog(`TOOL EXECUTION ERROR: ${err.message}`, "err");
@@ -192,6 +200,10 @@ FrejaUIController.prototype.handleToolCall = async function(call) {
             try {
                 const result = await executeBackendTool(call.name, call.args);
                 this.writeLog(`TOOL EXECUTION SUCCESS: ${tool.displayName}`, "sys");
+                if (result && result.image_url) {
+                    const captionText = result.caption ? `\n*${result.caption}*` : '';
+                    this.appendChatMessage("assistant", `![Selfie](${result.image_url})${captionText}`, true);
+                }
                 return result;
             } catch (err) {
                 this.writeLog(`TOOL EXECUTION ERROR: ${err.message}`, "err");

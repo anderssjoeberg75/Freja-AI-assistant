@@ -400,15 +400,23 @@ FrejaUIController.prototype.bindEvents = function () {
         if (textareaPersona) textareaPersona.value = text;
         if (self.gemini) self.gemini.systemPrompt = text;
 
-        // If the persona has a dedicated ElevenLabs voice, activate it
+        // If the persona has a dedicated voice configuration, activate it
         if (config && config.voiceId && self.speech) {
-            self.speech.elevenVoice = config.voiceId;
-            const selectElevenVoiceEl = document.getElementById('select-eleven-voice');
-            if (selectElevenVoiceEl) {
-                // If the option exists in the select, choose it; otherwise set custom
-                const optExists = Array.from(selectElevenVoiceEl.options).some(o => o.value === config.voiceId);
-                if (optExists) {
-                    selectElevenVoiceEl.value = config.voiceId;
+            if (config.voiceEngine === 'edge' || !config.voiceEngine) {
+                self.speech.edgeVoice = config.voiceId;
+                self.speech.voiceEngine = "edge";
+                localStorage.setItem("freja_voice_engine", "edge");
+                localStorage.setItem("freja_edge_voice", config.voiceId);
+                const selectVoiceEngine = document.getElementById('select-voice-engine');
+                if (selectVoiceEngine) selectVoiceEngine.value = "edge";
+                const selectEdgeVoice = document.getElementById('select-edge-voice');
+                if (selectEdgeVoice) selectEdgeVoice.value = config.voiceId;
+            } else {
+                self.speech.elevenVoice = config.voiceId;
+                const selectElevenVoiceEl = document.getElementById('select-eleven-voice');
+                if (selectElevenVoiceEl) {
+                    const optExists = Array.from(selectElevenVoiceEl.options).some(o => o.value === config.voiceId);
+                    if (optExists) selectElevenVoiceEl.value = config.voiceId;
                 }
             }
         }

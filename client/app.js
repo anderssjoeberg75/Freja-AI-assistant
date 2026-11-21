@@ -420,14 +420,20 @@ class FrejaUIController {
             }
             if (chunk) {
                 speechBuffer += chunk;
-                // Early audio pipelining: as soon as a complete sentence is ready,
-                // enqueue it immediately so voice playback starts while remaining text generates.
-                let sentenceMatch;
-                while ((sentenceMatch = speechBuffer.match(/^([^.!?…\n]+[.!?…])(?:\s+|\n+)/)) !== null) {
-                    const sentence = sentenceMatch[1].trim();
-                    speechBuffer = speechBuffer.substring(sentenceMatch[0].length);
-                    if (sentence.length > 3 && this.speech && this.speech.autoSpeak) {
-                        this.speech.speak(sentence);
+                // Suppress speech synthesis if the model begins streaming raw tool call tokens
+                if (speechBuffer.includes("<|tool_call") || speechBuffer.includes("<tool_call") || speechBuffer.includes("[TOOL_CALL")) {
+                    return;
+                }
+                // Only dispatch early if there is an explicit multi-paragraph break (\n\n) with substantial text (>=400 chars).
+                // Keeping sentences unified in single thoughts allows Edge TTS to apply natural human Swedish intonation
+                // and eliminates all robotic inter-sentence pauses.
+                let paragraphMatch;
+                while ((paragraphMatch = speechBuffer.match(/^([\s\S]{400,}?\n\n+)/)) !== null) {
+                    const block = paragraphMatch[1].trim();
+                    speechBuffer = speechBuffer.substring(paragraphMatch[0].length);
+                    const cleanBlock = block.replace(/\*[^*]+\*/g, '').replace(/<\|?tool_call\|?>.*?<\|?\/?tool_call\|?>/g, '').trim();
+                    if (cleanBlock.length > 3 && this.speech && this.speech.autoSpeak) {
+                        this.speech.speak(cleanBlock);
                     }
                 }
             }
@@ -438,9 +444,16 @@ class FrejaUIController {
             assistantBubble.finalize(response);
         }
         
-        // Speak any remaining leftover text in the speechBuffer
-        if (speechBuffer && speechBuffer.trim().length > 0 && this.speech && this.speech.autoSpeak) {
-            await this.speech.speak(speechBuffer.trim());
+        // Speak any remaining leftover text in the speechBuffer (or caption if response was an image)
+        const cleanRemaining = speechBuffer.replace(/\*[^*]+\*/g, '').replace(/<\|?tool_call\|?>.*?<\|?\/?tool_call\|?>/g, '').replace(/!\[.*?\]\(.*?\)/g, '').trim();
+        if (cleanRemaining && cleanRemaining.length > 0 && this.speech && this.speech.autoSpeak) {
+            await this.speech.speak(cleanRemaining);
+        } else if (response && response.startsWith('![Selfie]')) {
+            // Speak just the caption if the selfie was returned directly
+            const captionMatch = response.match(/!\[Selfie\]\([^)]+\)\s*\n*([\s\S]*)/);
+            if (captionMatch && captionMatch[1] && captionMatch[1].trim() && this.speech && this.speech.autoSpeak) {
+                await this.speech.speak(captionMatch[1].trim());
+            }
         }
 
         // Add exchange to memory store asynchronously in background
@@ -495,6 +508,15 @@ class FrejaUIController {
                         });
                     });
                     this.hasLoadedHistory = true;
+
+                    // Synchronize conversational memories from loaded database history
+                    if (this.memory && this.memory.enabled) {
+                        for (let i = 0; i < history.length - 1; i++) {
+                            if (history[i].sender === 'user' && history[i + 1]?.sender === 'assistant') {
+                                this.memory.addLocalSandboxMemory(history[i].content, history[i + 1].content).catch(() => {});
+                            }
+                        }
+                    }
                 } else {
                     this.hasLoadedHistory = false;
                 }

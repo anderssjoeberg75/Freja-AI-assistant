@@ -39,6 +39,12 @@ window.FrejaMarkdown = {
         
         // 5. Parse italics
         html = html.replace(/\*([^*]+)\*/g, '<em>$1</em>');
+
+        // 5b. Parse images: ![alt](url)
+        html = html.replace(/!\[([^\]]*)\]\(((?:https?:\/\/|\/)[^\s)]+)\)/g, (match, alt, url) => {
+            const safeUrl = url.replace(/"/g, '%22').replace(/</g, '%3C').replace(/>/g, '%3E');
+            return `<div class="chat-image-card" style="margin: 10px 0; text-align: center;"><img src="${safeUrl}" alt="${alt || 'Selfie'}" class="chat-selfie-img" style="max-width: 100%; max-height: 400px; border-radius: 10px; border: 1px solid var(--color-primary-dim, #00f0ff44); box-shadow: 0 4px 20px rgba(0,0,0,0.5); cursor: pointer; transition: transform 0.2s;" onclick="window.open('${safeUrl}', '_blank')" /></div>`;
+        });
         
         // 6. Parse links: [label](url) - supports both http(s) and relative URLs (e.g. /api/docs/...)
         html = html.replace(/\[([^\]]+)\]\(((?:https?:\/\/|\/)[^\s)]+)\)/g, (match, text, url) => {

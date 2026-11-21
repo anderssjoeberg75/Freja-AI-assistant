@@ -6,6 +6,47 @@
  * or falls back to native Web SpeechSynthesis voices.
  */
 
+/**
+ * Trims digital leading and trailing silence from synthesized audio buffers (e.g. Edge TTS MP3 frames)
+ * so that sequential clips and sentences flow seamlessly without robotic dead air.
+ */
+function trimAudioSilence(buffer, threshold = 0.003) {
+    if (!buffer || !buffer.numberOfChannels || !window.soundSynth?.ctx) return buffer;
+    try {
+        const numChannels = buffer.numberOfChannels;
+        const length = buffer.length;
+        const sampleRate = buffer.sampleRate;
+        const channel0 = buffer.getChannelData(0);
+
+        let start = 0;
+        while (start < length && Math.abs(channel0[start]) < threshold) {
+            start++;
+        }
+        let end = length - 1;
+        while (end > start && Math.abs(channel0[end]) < threshold) {
+            end--;
+        }
+
+        // Leave a slight 12ms padding so natural consonants/breaths aren't clipped
+        const pad = Math.floor(sampleRate * 0.012);
+        start = Math.max(0, start - pad);
+        end = Math.min(length, end + pad);
+
+        if (start >= end || (start === 0 && end === length - 1)) {
+            return buffer;
+        }
+
+        const trimmedLen = end - start;
+        const trimmed = soundSynth.ctx.createBuffer(numChannels, trimmedLen, sampleRate);
+        for (let i = 0; i < numChannels; i++) {
+            trimmed.copyToChannel(buffer.getChannelData(i).subarray(start, end), i);
+        }
+        return trimmed;
+    } catch (e) {
+        return buffer;
+    }
+}
+
 class FrejaSpeechEngine {
     constructor() {
         this.recognition = null;
@@ -427,8 +468,10 @@ class FrejaSpeechEngine {
      * FIRST_CHUNK_CHARS become their own clip, the rest a second clip. Short texts stay whole.
      */
     splitForSpeech(text) {
-        const FIRST_CHUNK_CHARS = 120;
-        const MIN_SPLIT_CHARS = 180;
+        // Allow paragraphs up to ~900 characters to synthesize as a single continuous audio stream
+        // so neural speech models (Edge TTS / ElevenLabs) retain natural human cadence without pauses
+        const FIRST_CHUNK_CHARS = 450;
+        const MIN_SPLIT_CHARS = 900;
         if (text.length < MIN_SPLIT_CHARS) return [text];
         const sentences = text.match(/[^.!?…]+[.!?…]+["')\]]*\s*|[^.!?…]+$/g) || [text];
         let first = '';
@@ -584,9 +627,19 @@ class FrejaSpeechEngine {
                 return response.arrayBuffer();
             });
 
+            // Pre-fetch and pre-decode all chunks into trimmed AudioBuffers in parallel
+            // so playback between sentence clips transitions instantly with 0ms gap
+            const fetchAndDecode = async (chunk) => {
+                const arrayBuffer = await fetchClip(chunk);
+                if (!soundSynth.initialized) soundSynth.init();
+                soundSynth.resume();
+                const rawBuffer = await soundSynth.ctx.decodeAudioData(arrayBuffer);
+                return trimAudioSilence(rawBuffer);
+            };
+
             const chunks = this.splitForSpeech(text);
-            const clips = chunks.map(fetchClip);
-            clips.forEach(c => c.catch(() => {}));
+            const decodedClips = chunks.map(fetchAndDecode);
+            decodedClips.forEach(c => c.catch(() => {}));
 
             const finishSpeaking = () => {
                 if (!this.speechQueue || this.speechQueue.length === 0) {
@@ -607,10 +660,10 @@ class FrejaSpeechEngine {
 
             const playClip = async (index) => {
                 if (this.speechToken !== sessionToken) { resolve(); return; }
-                if (index >= clips.length) { finishSpeaking(); return; }
-                let arrayBuffer;
+                if (index >= decodedClips.length) { finishSpeaking(); return; }
+                let audioBuffer;
                 try {
-                    arrayBuffer = await clips[index];
+                    audioBuffer = await decodedClips[index];
                 } catch (e) {
                     console.error("[EDGE-TTS] Synthesis failed:", e);
                     if (window.uiController) {
@@ -627,7 +680,6 @@ class FrejaSpeechEngine {
                 }
                 soundSynth.resume();
 
-                const audioBuffer = await soundSynth.ctx.decodeAudioData(arrayBuffer);
                 const source = soundSynth.ctx.createBufferSource();
                 source.buffer = audioBuffer;
                 source.connect(soundSynth.analyser);

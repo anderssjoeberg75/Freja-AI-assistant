@@ -224,3 +224,72 @@ def test_ollama_no_tools_uses_generate_text(client):
 
         assert resp.status_code == 200, f"Expected 200, got {resp.status_code}: {resp.text}"
         assert generate_text_called["called"]
+
+
+def test_ollama_raw_tool_call_in_text_is_extracted_as_function_call(client):
+    """When Llama outputs raw <|tool_call>call:take_selfie{...}<tool_call|>,
+    it must be extracted into a functionCall candidate."""
+    raw_content = '<|tool_call>call:take_selfie{description: "Gunilla i ett mysigt sovrum", caption: "Här är en bild bara för dig, min kära!"}<tool_call|>'
+
+    async def fake_chat_with_tools(**kwargs):
+        return {"content": raw_content}
+
+    with patch("backend.services.llm_client.get_provider_status",
+               new_callable=AsyncMock, return_value=_mock_provider_status()), \
+         patch("backend.services.ollama_client.chat_with_tools",
+               side_effect=fake_chat_with_tools), \
+         patch("backend.services.ollama_client.get_ollama_model",
+               return_value="qwen2.5:14b"), \
+         patch("backend.services.llm_client._dispatch",
+               side_effect=_mock_dispatch_ollama_first), \
+         patch("backend.services.gemini_client.get_gemini_api_key",
+               return_value="fake-key"), \
+         patch("backend.services.system_context.build_backend_context_block",
+               return_value=""), \
+         patch("backend.services.system_context.build_runtime_provider_line",
+               return_value=""):
+
+        payload = _make_payload(tools=SAMPLE_GEMINI_TOOLS)
+        resp = client.post("/api/gemini/generate", json=payload)
+
+        assert resp.status_code == 200
+        data = resp.json()
+        fc = data["candidates"][0]["content"]["parts"][0].get("functionCall")
+        assert fc is not None
+        assert fc["name"] == "take_selfie"
+        assert fc["args"]["caption"] == "Här är en bild bara för dig, min kära!"
+
+
+def test_ollama_generate_text_raw_tool_call_extracted(client):
+    """When generate_text (no tools in payload) outputs raw tool call token syntax,
+    it must still extract it into a functionCall candidate."""
+    raw_content = '<|tool_call>call:take_selfie{description: "Gunilla i sängen", caption: "Varsågod Anders!"}<tool_call|>'
+
+    async def fake_generate_text(**kwargs):
+        return raw_content
+
+    with patch("backend.services.llm_client.get_provider_status",
+               new_callable=AsyncMock, return_value=_mock_provider_status()), \
+         patch("backend.services.ollama_client.generate_text",
+               side_effect=fake_generate_text), \
+         patch("backend.services.ollama_client.get_ollama_model",
+               return_value="qwen2.5:14b"), \
+         patch("backend.services.llm_client._dispatch",
+               side_effect=_mock_dispatch_ollama_first), \
+         patch("backend.services.gemini_client.get_gemini_api_key",
+               return_value="fake-key"), \
+         patch("backend.services.system_context.build_backend_context_block",
+               return_value=""), \
+         patch("backend.services.system_context.build_runtime_provider_line",
+               return_value=""):
+
+        payload = _make_payload()  # No tools in payload
+        resp = client.post("/api/gemini/generate", json=payload)
+
+        assert resp.status_code == 200
+        data = resp.json()
+        fc = data["candidates"][0]["content"]["parts"][0].get("functionCall")
+        assert fc is not None
+        assert fc["name"] == "take_selfie"
+        assert fc["args"]["description"] == "Gunilla i sängen"
+        assert fc["args"]["caption"] == "Varsågod Anders!"

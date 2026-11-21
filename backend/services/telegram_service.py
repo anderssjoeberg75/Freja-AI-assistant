@@ -89,6 +89,56 @@ async def send_telegram_message(token, chat_id, text, _plain_text_fallback=None,
             return False
     return False
 
+async def send_telegram_photo(token, chat_id, photo_path_or_url, caption=None):
+    """Sends a photo to Telegram using the bot API."""
+    url = f"https://api.telegram.org/bot{token}/sendPhoto"
+    local_path = photo_path_or_url
+    if photo_path_or_url.startswith("/"):
+        local_path = os.path.join(PROJECT_ROOT, "client", photo_path_or_url.lstrip("/"))
+
+    try:
+        async with shared_client() as client:
+            if os.path.exists(local_path):
+                with open(local_path, "rb") as f:
+                    files = {"photo": (os.path.basename(local_path), f.read(), "image/jpeg")}
+                    data = {"chat_id": chat_id}
+                    if caption:
+                        data["caption"] = caption
+                    res = await client.post(url, data=data, files=files, timeout=30.0)
+                    return res.status_code == 200
+            elif photo_path_or_url.startswith("http"):
+                payload = {"chat_id": chat_id, "photo": photo_path_or_url}
+                if caption:
+                    payload["caption"] = caption
+                res = await client.post(url, json=payload, timeout=30.0)
+                return res.status_code == 200
+    except Exception as e:
+        print(f"[TELEGRAM] send_telegram_photo error: {e}")
+    return False
+
+async def send_telegram_voice(token, chat_id, text, voice="sv-SE-SofieNeural", caption=None):
+    """Generates an Edge TTS voice memo and transmits it as a Telegram voice note."""
+    url = f"https://api.telegram.org/bot{token}/sendVoice"
+    try:
+        import edge_tts
+        communicate = edge_tts.Communicate(text=text, voice=voice, pitch="-6Hz", rate="-3%")
+        audio_bytes = bytearray()
+        async for chunk in communicate.stream():
+            if chunk["type"] == "audio":
+                audio_bytes.extend(chunk["data"])
+
+        if len(audio_bytes) > 0:
+            async with shared_client() as client:
+                files = {"voice": ("voice.mp3", bytes(audio_bytes), "audio/mpeg")}
+                data = {"chat_id": chat_id}
+                if caption:
+                    data["caption"] = caption
+                res = await client.post(url, data=data, files=files, timeout=30.0)
+                return res.status_code == 200
+    except Exception as e:
+        print(f"[TELEGRAM] send_telegram_voice error: {e}")
+    return False
+
 def markdown_to_html(text):
     """Safely escapes HTML tags and translates standard Markdown bold/italic/code tags to HTML for Telegram."""
     escaped = html.escape(text)
@@ -512,6 +562,18 @@ async def telegram_worker_loop():
                     # Format response and transmit to Telegram
                     html_reply = markdown_to_html(reply_text)
                     await send_telegram_message(token, chat_id, html_reply, _plain_text_fallback=reply_text)
+                    
+                    # GirlfriendGPT feature: Check if reply contains photo/selfie, send via Telegram sendPhoto
+                    photo_match = re.search(r'(/media/selfies/[a-zA-Z0-9_.-]+|https?://[^\s)]+\.(?:jpg|jpeg|png))', reply_text)
+                    if photo_match:
+                        photo_url = photo_match.group(1)
+                        print(f"[TELEGRAM] Sending companion selfie photo: {photo_url}")
+                        await send_telegram_photo(token, chat_id, photo_url)
+                    
+                    # GirlfriendGPT feature: If user asked for voice or voice note, send as Telegram voice memo
+                    if re.search(r'\b(röst|prata|röstmemo|röstmeddelande|ljud)\b', user_text, re.IGNORECASE):
+                        print("[TELEGRAM] Transmitting Edge TTS voice note to chat...")
+                        await send_telegram_voice(token, chat_id, reply_text)
                     
             except Exception as err:
                 print(f"[TELEGRAM] Exception in loop: {err}")

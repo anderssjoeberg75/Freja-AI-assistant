@@ -10,6 +10,8 @@ wrong bug.
 """
 
 import re
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -20,7 +22,17 @@ CLIENT_JS_DIR = Path(PROJECT_ROOT) / "client"
 JS_FILES = sorted(
     [p for p in CLIENT_JS_DIR.glob("*.js")]
     + [p for p in (CLIENT_JS_DIR / "js").glob("*.js")]
+    + [p for p in (CLIENT_JS_DIR / "js" / "personas").glob("*.js")]
 )
+NODE_EXEC = shutil.which("node")
+
+
+@pytest.mark.skipif(not NODE_EXEC, reason="node executable not found")
+@pytest.mark.parametrize("path", JS_FILES, ids=lambda p: p.name)
+def test_javascript_syntax_validity(path):
+    """Ensure all client JavaScript files parse with zero syntax errors via node -c."""
+    res = subprocess.run([NODE_EXEC, "-c", str(path)], capture_output=True, text=True)
+    assert res.returncode == 0, f"Syntax error in {path.name}:\n{res.stderr}"
 
 
 # A backtick-balance check was tried here and removed: telling a template literal from a

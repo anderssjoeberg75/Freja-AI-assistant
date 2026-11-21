@@ -30,8 +30,20 @@ FrejaUIController.prototype.initializeUI = function() {
     const personaBadge = document.getElementById('active-persona-badge');
     const personaEl = document.getElementById('textarea-persona');
 
+    const PERSONA_VERSION = "2026-11-21-v12";
+    const lastPersonaVersion = localStorage.getItem("freja_persona_version");
+
     let currentPreset = localStorage.getItem("freja_persona_preset") || "tars";
     let persona = localStorage.getItem("freja_speech_persona") || PERSONA_PRESETS[currentPreset] || PERSONA_PRESETS.tars;
+
+    // Cache-bust stale persona prompts if definitions updated or version bumped
+    if (lastPersonaVersion !== PERSONA_VERSION) {
+        if (currentPreset && PERSONA_PRESETS[currentPreset]) {
+            persona = PERSONA_PRESETS[currentPreset];
+            localStorage.setItem("freja_speech_persona", persona);
+        }
+        localStorage.setItem("freja_persona_version", PERSONA_VERSION);
+    }
 
     if (personaPresetSelect) {
         personaPresetSelect.value = currentPreset;

@@ -48,6 +48,10 @@ graphify-out/
 .agents/
 CLAUDE.md
 open-antigravity.bat
+
+# Local persona configurations & secrets (never push to public git)
+client/js/personas/*.local.js
+*.local.js
 docs/
 .DS_Store
 Thumbs.db
@@ -55,3 +59,7 @@ Thumbs.db
 # Generated codex artifacts & backups
 *.bak
 *.codex_backup*
+
+media/
+client/media/selfies/*.jpg
+!client/media/selfies/.gitkeep
