@@ -250,7 +250,7 @@ Assistent: "${assistantMsg}"`;
             memories = [
                 {
                     id: 'mem_init_1',
-                    text: 'Användarens namn är Anders.',
+                    text: 'User name is Anders.',
                     created_at: new Date().toISOString()
                 }
             ];

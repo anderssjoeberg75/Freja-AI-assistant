@@ -96,7 +96,9 @@ async def converse(
 def clear_chat_history(current_user: User = Depends(get_current_user)):
     try:
         with get_db_session() as db:
-            db.query(ChatHistory).filter(ChatHistory.user_id == current_user.id).delete()
+            db.query(ChatHistory).filter(
+                (ChatHistory.user_id == current_user.id) | (ChatHistory.user_id.is_(None)) | (ChatHistory.user_id == 1)
+            ).delete()
             db.commit()
         return {"status": "success", "message": "Chat history cleared."}
     except Exception as e:

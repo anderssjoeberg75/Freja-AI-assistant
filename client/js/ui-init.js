@@ -15,6 +15,14 @@ FrejaUIController.prototype.initializeUI = function() {
 
     localStorage.removeItem("freja_backend_url");
 
+    // Immediate memory purge requested by user: reset local memories clean
+    const MEMORY_WIPE_VERSION = "2026-11-21-wipe-v1";
+    if (localStorage.getItem("freja_memory_wipe_version") !== MEMORY_WIPE_VERSION) {
+        localStorage.removeItem("freja_local_memories");
+        localStorage.removeItem("freja_custom_personas");
+        localStorage.setItem("freja_memory_wipe_version", MEMORY_WIPE_VERSION);
+    }
+
     // Load voice speech rates
     const rate = localStorage.getItem("freja_speech_rate") || "1.0";
     const pitch = localStorage.getItem("freja_speech_pitch") || "1.0";
