@@ -311,9 +311,9 @@ FrejaUIController.prototype.bindEvents = function () {
             }
             const sv = self.speech.lang === 'sv-SE';
             const testMsg = sv
-                ? "Hej Anders! Detta är en testsekvens med ElevenLabs neuronnätsröst för Freja."
-                : "Hello Anders! This is a test sequence using ElevenLabs neural voice synthesis for Freya.";
-            self.speech.speakElevenLabs(testMsg, false);
+                ? "Hej Anders! Detta är en testsekvens med Frejas röstsystem."
+                : "Hello Anders! This is a test sequence for Freja's speech synthesis.";
+            self.speech.speak(testMsg);
         });
     }
 

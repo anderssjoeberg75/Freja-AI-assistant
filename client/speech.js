@@ -345,6 +345,22 @@ class FrejaSpeechEngine {
 
         this.isSpeaking = true;
         if (this.cancelEarlySubmit) this.cancelEarlySubmit();   // never submit text heard before Freja spoke
+
+        const activePreset = localStorage.getItem("freja_persona_preset");
+        const activePersona = window.FREJA_PERSONAS ? window.FREJA_PERSONAS[activePreset] : null;
+
+        // Check if VoiceStudio is requested (either by persona or setting)
+        const isVoiceStudio = (activePersona && activePersona.voiceEngine === 'voicestudio') ||
+                              this.elevenVoice === 'voicestudio' ||
+                              (this.elevenVoice && this.elevenVoice.startsWith('voicestudio:'));
+
+        if (isVoiceStudio) {
+            const vsVoice = (activePersona && activePersona.voiceId && activePersona.voiceEngine === 'voicestudio')
+                ? activePersona.voiceId
+                : (this.elevenVoice.startsWith('voicestudio:') ? this.elevenVoice.replace('voicestudio:', '') : (this.elevenCustomVoice || 'alloy'));
+            return this.speakVoiceStudio(cleanText, wasListening, vsVoice);
+        }
+
         const elevenEnabled = Boolean(this.elevenApiKey) && this.elevenVoice !== 'off';
         if (elevenEnabled) {
             return this.speakElevenLabs(cleanText, wasListening);
@@ -477,6 +493,98 @@ class FrejaSpeechEngine {
                 source.onended = () => playClip(index + 1);
                 source.start(0);
                 this.activeElevenNode = source;
+            };
+
+            playClip(0);
+        });
+    }
+
+    /**
+     * Speaks via local VoiceStudio server (192.168.107.15:3900).
+     * Zero-cost, local GPU-accelerated neural TTS.
+     */
+    speakVoiceStudio(text, wasListening, voice = "alloy") {
+        return new Promise((resolve) => {
+            console.log(`[VOICESTUDIO] Requesting local speech synthesis (voice: ${voice}) from 192.168.107.15:3900...`);
+            document.getElementById('vocal-status').textContent = "SPEAKING";
+            document.getElementById('vocal-status').classList.add('active');
+            if (window.visualizer) {
+                window.visualizer.state = 'SPEAKING';
+            }
+
+            const token = (this.speechToken = (this.speechToken || 0) + 1);
+            const endpoint = `/api/voicestudio/tts`;
+
+            const fetchClip = (chunk) => fetch(endpoint, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    text: chunk,
+                    voice: voice
+                })
+            }).then(async (response) => {
+                if (!response.ok) {
+                    const errText = await response.text();
+                    throw new Error(`HTTP ${response.status}: ${errText}`);
+                }
+                return response.arrayBuffer();
+            });
+
+            const chunks = this.splitForSpeech(text);
+            const clips = chunks.map(fetchClip);
+            clips.forEach(c => c.catch(() => {}));
+
+            const finishSpeaking = () => {
+                this.isSpeaking = false;
+                console.log("[VOICESTUDIO] Audio playing finished");
+                document.getElementById('vocal-status').textContent = wasListening ? "LISTENING" : "STANDBY";
+                if (!wasListening) {
+                    document.getElementById('vocal-status').classList.remove('active');
+                }
+                if (window.visualizer) {
+                    window.visualizer.state = wasListening ? 'LISTENING' : 'SLEEPING';
+                }
+                if (wasListening && !this.isListening) {
+                    setTimeout(() => this.startListening(), 200);
+                }
+                resolve();
+            };
+
+            const playClip = async (index) => {
+                if (token !== this.speechToken) { resolve(); return; }
+                if (index >= clips.length) { finishSpeaking(); return; }
+                let arrayBuffer;
+                try {
+                    arrayBuffer = await clips[index];
+                } catch (e) {
+                    console.error("[VOICESTUDIO] Synthesis failed:", e);
+                    if (window.uiController) {
+                        window.uiController.writeLog(`VOICESTUDIO ERROR: ${e.message.substring(0, 45)}...`, 'err');
+                    }
+                    console.log("[VOICESTUDIO] Falling back to native browser speech synthesis");
+                    this.speakNative(chunks.slice(index).join(' '), wasListening).then(resolve);
+                    return;
+                }
+                if (token !== this.speechToken) { resolve(); return; }
+
+                if (!soundSynth.initialized) {
+                    soundSynth.init();
+                }
+                soundSynth.resume();
+
+                try {
+                    const audioBuffer = await soundSynth.ctx.decodeAudioData(arrayBuffer);
+                    const source = soundSynth.ctx.createBufferSource();
+                    source.buffer = audioBuffer;
+                    source.connect(soundSynth.analyser);
+                    source.connect(soundSynth.ctx.destination);
+                    source.onended = () => playClip(index + 1);
+                    source.start(0);
+                    this.activeElevenNode = source;
+                } catch (decodeErr) {
+                    console.error("[VOICESTUDIO] Audio decode error:", decodeErr);
+                    playClip(index + 1);
+                }
             };
 
             playClip(0);

@@ -395,17 +395,24 @@
                         </div>
 
                         <div class="settings-group">
-                            <label for="select-eleven-voice">ElevenLabs Voice Presets</label>
+                            <label for="select-eleven-voice">Neural Voice Presets (ElevenLabs &amp; VoiceStudio)</label>
                             <div style="display: flex; gap: 8px;">
                                 <select id="select-eleven-voice" class="hud-select" style="flex: 1;">
-                                    <option value="aSLKtNoVBZlxQEMsnGL2">Gunilla (Varm, mogen &amp; förförisk - Kvinna)</option>
-                                    <option value="EXAVITQu4vr4xnSDxMaL" selected>Sarah / Bella (Klar &amp; Naturlig - Kvinna)</option>
-                                    <option value="Xb7hH8MSUJpSbSDYk0k2">Alice (Tydlig &amp; Varm - Kvinna)</option>
-                                    <option value="FGY2WhTYpPnrIDTdsKH5">Laura (Livfull &amp; Uttrycksfull - Kvinna)</option>
-                                    <option value="ErXwobaYiN019PkySvjV">Antoni (Professionell &amp; Djup - Man)</option>
-                                    <option value="JBFqnCBsd6RMkjVDRZzb">George (Varm &amp; Lugn - Man)</option>
-                                    <option value="21m00Tcm4TlvDq8ikWAM">Rachel (Kräver betalt ElevenLabs-konto)</option>
-                                    <option value="custom">-- Eget Voice ID --</option>
+                                    <optgroup label="VoiceStudio (Lokal server 192.168.107.15)">
+                                        <option value="voicestudio:alloy">VoiceStudio: Alloy (Lokal)</option>
+                                        <option value="voicestudio:Jarvis">VoiceStudio: Jarvis (Lokal)</option>
+                                        <option value="voicestudio:Gunilla">VoiceStudio: Gunilla (Klonad profil i VoiceStudio)</option>
+                                    </optgroup>
+                                    <optgroup label="ElevenLabs (Moln)">
+                                        <option value="aSLKtNoVBZlxQEMsnGL2">Gunilla (Varm, mogen &amp; förförisk - Kvinna)</option>
+                                        <option value="EXAVITQu4vr4xnSDxMaL" selected>Sarah / Bella (Klar &amp; Naturlig - Kvinna)</option>
+                                        <option value="Xb7hH8MSUJpSbSDYk0k2">Alice (Tydlig &amp; Varm - Kvinna)</option>
+                                        <option value="FGY2WhTYpPnrIDTdsKH5">Laura (Livfull &amp; Uttrycksfull - Kvinna)</option>
+                                        <option value="ErXwobaYiN019PkySvjV">Antoni (Professionell &amp; Djup - Man)</option>
+                                        <option value="JBFqnCBsd6RMkjVDRZzb">George (Varm &amp; Lugn - Man)</option>
+                                        <option value="21m00Tcm4TlvDq8ikWAM">Rachel (Kräver betalt ElevenLabs-konto)</option>
+                                    </optgroup>
+                                    <option value="custom">-- Eget ElevenLabs Voice ID --</option>
                                     <option value="off">-- Inaktiverad (använd webbläsarröst) --</option>
                                 </select>
                                 <button type="button" id="btn-test-eleven-voice" class="hud-btn btn-secondary" style="padding: 0 12px; height: 32px;" title="Test the ElevenLabs voice">
