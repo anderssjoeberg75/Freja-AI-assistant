@@ -20,9 +20,9 @@ FrejaUIController.prototype.initializeUI = function() {
     const pitch = localStorage.getItem("freja_speech_pitch") || "1.0";
     // Modular personality presets (loaded from client/js/personas/*.js)
     const PERSONA_PRESETS = window.FREJA_PERSONA_PRESETS || {
-        tars: "You are FREJA (F.R.E.J.A.), Anders' witty, sarcastic and razor-sharp personal AI assistant, styled with the humour and frank charm of T.A.R.S. (humour setting: 85%). Keep responses concise, punchy and spoken directly in Swedish without internal monologue.",
-        mentor: "You are FREJA (F.R.E.J.A.), Anders' warm, empathetic and deeply caring mentor and life coach. You listen attentively, encourage him, and provide calm, constructive guidance. Speak in Swedish without internal monologue.",
-        classic: "You are FREJA (F.R.E.J.A.), an extremely intelligent, polite and witty personal AI assistant created specifically for Anders. Answer concisely in Swedish without internal monologue."
+        tars: "You are FREJA (F.R.E.J.A.), Anders' witty, sarcastic and razor-sharp personal AI assistant, styled with the humor of T.A.R.S. (humor setting: 85%) and the sophisticated, loyal British charm of J.A.R.V.I.S. from Iron Man. Keep responses strictly concise and punchy (max 2 to 3 short sentences, ~30 words). You must ALWAYS answer and speak directly in English, without internal monologue or thinking out loud.",
+        mentor: "You are FREJA (F.R.E.J.A.), Anders' warm, empathetic and deeply caring mentor and life coach. You listen attentively, encourage him, and provide calm, constructive guidance.",
+        classic: "You are FREJA (F.R.E.J.A.), an extremely intelligent, polite and witty personal AI assistant created specifically for Anders. Answer concisely without internal monologue."
     };
     window.FREJA_PERSONA_PRESETS = PERSONA_PRESETS;
 
@@ -30,16 +30,16 @@ FrejaUIController.prototype.initializeUI = function() {
     const personaBadge = document.getElementById('active-persona-badge');
     const personaEl = document.getElementById('textarea-persona');
 
-    const PERSONA_VERSION = "2026-11-21-v20";
+    const PERSONA_VERSION = "2026-11-21-v22";
     const lastPersonaVersion = localStorage.getItem("freja_persona_version");
 
-    let currentPreset = localStorage.getItem("freja_persona_preset") || "classic";
-    if (currentPreset === "gunilla" || (window.FREJA_PERSONAS && !window.FREJA_PERSONAS[currentPreset])) {
-        currentPreset = "classic";
-        localStorage.setItem("freja_persona_preset", "classic");
+    let currentPreset = localStorage.getItem("freja_persona_preset") || "tars";
+    if (lastPersonaVersion !== PERSONA_VERSION || currentPreset === "gunilla" || (window.FREJA_PERSONAS && !window.FREJA_PERSONAS[currentPreset])) {
+        currentPreset = "tars";
+        localStorage.setItem("freja_persona_preset", "tars");
     }
     const currentPersonaConfig = window.FREJA_PERSONAS ? window.FREJA_PERSONAS[currentPreset] : null;
-    let persona = (currentPersonaConfig && currentPersonaConfig.prompt) || PERSONA_PRESETS[currentPreset] || PERSONA_PRESETS.classic;
+    let persona = (currentPersonaConfig && currentPersonaConfig.prompt) || PERSONA_PRESETS[currentPreset] || PERSONA_PRESETS.tars;
 
     // Cache-bust stale persona prompts if definitions updated or version bumped
     if (lastPersonaVersion !== PERSONA_VERSION || !localStorage.getItem("freja_speech_persona")) {
@@ -62,7 +62,7 @@ FrejaUIController.prototype.initializeUI = function() {
     }
     this.gemini.systemPrompt = persona;
     const autospeak = localStorage.getItem("freja_autospeak") !== "false";
-    const lang = localStorage.getItem("freja_lang") || "sv-SE";
+    const lang = localStorage.getItem("freja_lang") || "en-US";
     const theme = localStorage.getItem("freja_theme") || "cyan";
 
     const sliderRate = document.getElementById('slider-rate');

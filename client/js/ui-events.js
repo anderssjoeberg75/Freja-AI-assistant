@@ -450,7 +450,7 @@ FrejaUIController.prototype.bindEvents = function () {
     if (btnPersonaQuick) {
         btnPersonaQuick.addEventListener('click', () => {
             const available = Object.keys(window.FREJA_PERSONAS || { classic: 1, tars: 1, mentor: 1 });
-            const current = localStorage.getItem("freja_persona_preset") || "classic";
+            const current = localStorage.getItem("freja_persona_preset") || "tars";
             const currentIdx = available.indexOf(current);
             const next = available[(currentIdx + 1) % available.length] || "tars";
             applyPersona(next);
