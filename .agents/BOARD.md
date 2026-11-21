@@ -13,6 +13,14 @@ Status: `todo · in-progress · review · blocked · done` · Priority: `P1 · P
 
 ## Active
 
+### [T-119] JARVIS Voice Isolation & VoiceStudio OmniVoice Deployment
+- Owner: antigravity
+- Status: done
+- Priority: P1
+- Created-by: anders
+- Files: `client/media/voices/jarvis_reference.wav`, `.agents/BOARD.md`
+- Spec: Processed Anders' input audio file `JARVIS_-_Marvel's_Iron_Man_3_Second_Screen_Experience_-_Trailer.wav`. Ran Demucs vocal isolation via VoiceStudio (`/clean-audio`) to extract clean 24-second vocals (removing background music and sound effects). Transcribed via Whisper (`Allow me to introduce myself. I am Jarvis...`). Fixed missing OmniVoice asset dependency (`eustlb/higgs-audio-v2-tokenizer`) in VoiceStudio on `192.168.107.15:3900`. Updated voice profile `77cc4da7` (`Jarvis`) with the isolated reference audio and transcript (`PUT /profiles/77cc4da7/audio`). Verified end-to-end TTS synthesis directly on VoiceStudio and via Freja's `/api/voicestudio/tts` proxy; both return clean high-quality Swedish neural speech.
+
 ### [T-118] Persona Rollback: Restore Clean Freja AI Assistant + VoiceStudio Default & Llama LLM
 - Owner: antigravity
 - Status: done
