@@ -2673,3 +2673,312 @@ body.light-mode .knowledge-list div[style*="#ff3b30"],
     background: rgba(0, 240, 255, 0.08);
     border: 1px solid rgba(0, 240, 255, 0.25);
 }
+
+/* ==========================================================================
+   NEURAL INTEL SCANNER & MIDDLE COLUMN TABS
+   ========================================================================== */
+.optics-column-container {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+    position: relative;
+    gap: 8px;
+}
+
+.optics-nav-tabs {
+    display: flex;
+    gap: 6px;
+    background: rgba(8, 14, 26, 0.7);
+    border: 1px solid var(--color-border);
+    border-radius: 12px;
+    padding: 3px;
+    backdrop-filter: blur(8px);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+}
+
+.optics-tab-btn {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 6px 10px;
+    font-family: var(--font-display);
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.5px;
+    color: var(--color-text-muted);
+    background: transparent;
+    border: none;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: all 0.25s ease;
+}
+
+.optics-tab-btn:hover {
+    color: var(--color-text);
+    background: rgba(255, 255, 255, 0.05);
+}
+
+.optics-tab-btn.active {
+    color: var(--color-primary);
+    background: rgba(0, 240, 255, 0.12);
+    box-shadow: 0 0 10px rgba(0, 240, 255, 0.15);
+}
+
+.intel-live-badge {
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #38ef7d;
+    margin-left: 2px;
+    opacity: 0;
+    transition: opacity 0.3s ease;
+}
+
+.intel-live-badge.active {
+    opacity: 1;
+    box-shadow: 0 0 8px #38ef7d;
+    animation: pulse 1.2s infinite;
+}
+
+.intel-nav-dot {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #00f0ff;
+    opacity: 0;
+    transition: opacity 0.3s;
+}
+
+.intel-nav-dot.active {
+    opacity: 1;
+    box-shadow: 0 0 6px #00f0ff;
+    animation: pulse 1s infinite;
+}
+
+.intel-radar-container {
+    background: #030712 !important;
+    position: relative;
+    overflow: hidden;
+}
+
+.intel-radar-container canvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+    object-fit: cover;
+}
+
+.intel-target-badge {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    font-family: var(--font-mono);
+    font-size: 9px;
+    color: var(--color-primary);
+    background: rgba(0, 0, 0, 0.7);
+    border: 1px solid rgba(0, 240, 255, 0.3);
+    border-radius: 4px;
+    padding: 2px 6px;
+    letter-spacing: 0.5px;
+    pointer-events: none;
+}
+
+.intel-active-task-box {
+    background: rgba(0, 240, 255, 0.06);
+    border: 1px solid rgba(0, 240, 255, 0.22);
+    border-radius: 8px;
+    padding: 8px 10px;
+    margin-top: 10px;
+    font-family: var(--font-mono);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+}
+
+.intel-task-header {
+    display: flex;
+    justify-content: space-between;
+    font-size: 10px;
+    color: var(--color-primary);
+    margin-bottom: 4px;
+    font-weight: 700;
+}
+
+.intel-task-query {
+    font-size: 11px;
+    color: #fff;
+    word-break: break-word;
+    line-height: 1.35;
+}
+
+.intel-feed-container {
+    margin-top: 10px;
+    max-height: 230px;
+    overflow-y: auto;
+    padding-right: 4px;
+}
+
+.intel-empty-state {
+    text-align: center;
+    color: var(--color-text-muted);
+    font-size: 11px;
+    padding: 18px 10px;
+}
+
+.intel-empty-state p {
+    margin: 6px 0 0 0;
+    line-height: 1.4;
+}
+
+.intel-result-group {
+    margin-bottom: 10px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    padding-bottom: 8px;
+}
+
+.intel-group-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 10px;
+    margin-bottom: 3px;
+}
+
+.intel-group-badge {
+    color: var(--color-primary);
+    font-family: var(--font-mono);
+    font-weight: 700;
+}
+
+.intel-group-time {
+    color: var(--color-text-muted);
+    font-size: 9px;
+}
+
+.intel-group-query {
+    font-size: 10px;
+    color: var(--color-text-muted);
+    font-style: italic;
+    margin-bottom: 6px;
+    line-height: 1.3;
+}
+
+.intel-result-card {
+    background: rgba(8, 14, 26, 0.55);
+    border: 1px solid rgba(0, 240, 255, 0.16);
+    border-radius: 6px;
+    padding: 7px 9px;
+    margin-bottom: 6px;
+    transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.intel-result-card:hover {
+    border-color: var(--color-primary);
+    box-shadow: 0 0 10px rgba(0, 240, 255, 0.15);
+}
+
+.intel-card-header {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 4px;
+}
+
+.intel-card-index {
+    font-family: var(--font-mono);
+    font-size: 9px;
+    color: var(--color-primary);
+    font-weight: 700;
+}
+
+.intel-domain-badge {
+    font-family: var(--font-mono);
+    font-size: 9px;
+    color: var(--color-primary);
+    background: rgba(0, 240, 255, 0.1);
+    border: 1px solid rgba(0, 240, 255, 0.25);
+    border-radius: 3px;
+    padding: 1px 5px;
+}
+
+.intel-card-link {
+    margin-left: auto;
+    color: var(--color-text-muted);
+    font-size: 10px;
+    transition: color 0.2s;
+}
+
+.intel-card-link:hover {
+    color: var(--color-primary);
+}
+
+.intel-card-title {
+    display: block;
+    font-size: 11px;
+    font-weight: 600;
+    color: #fff;
+    text-decoration: none;
+    line-height: 1.35;
+    margin-bottom: 3px;
+    transition: color 0.2s;
+}
+
+.intel-card-title:hover {
+    color: var(--color-primary);
+    text-decoration: underline;
+}
+
+.intel-card-snippet {
+    font-size: 10px;
+    color: var(--color-text-muted);
+    line-height: 1.4;
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+.intel-card-actions {
+    margin-top: 6px;
+    display: flex;
+    gap: 6px;
+}
+
+.intel-btn-ask {
+    background: rgba(0, 240, 255, 0.08);
+    border: 1px solid rgba(0, 240, 255, 0.25);
+    border-radius: 4px;
+    color: var(--color-primary);
+    font-size: 9.5px;
+    padding: 2px 7px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    transition: all 0.2s;
+}
+
+.intel-btn-ask:hover {
+    background: rgba(0, 240, 255, 0.2);
+    border-color: var(--color-primary);
+}
+
+/* Floating Mode */
+.hud-panel.is-floating {
+    position: fixed !important;
+    top: 72px;
+    right: 450px;
+    width: 340px;
+    max-width: calc(100vw - 40px);
+    max-height: calc(100vh - 90px);
+    z-index: 95;
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.85), 0 0 25px rgba(0, 240, 255, 0.25) !important;
+    border-color: rgba(0, 240, 255, 0.4) !important;
+    backdrop-filter: blur(14px) saturate(160%);
+    -webkit-backdrop-filter: blur(14px) saturate(160%);
+}

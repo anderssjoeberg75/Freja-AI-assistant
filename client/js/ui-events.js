@@ -260,6 +260,7 @@ FrejaUIController.prototype.bindEvents = function () {
     };
 
     setupCollapsiblePanel('panel-optics', 'btn-toggle-optics');
+    setupCollapsiblePanel('panel-intel', 'btn-toggle-intel');
     setupCollapsiblePanel('panel-chat', 'btn-toggle-chat');
 
     // Clear Chat button click trigger

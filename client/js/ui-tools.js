@@ -75,6 +75,9 @@ FrejaUIController.prototype.loadToolsMetadata = function() {
 
 FrejaUIController.prototype.handleToolCall = async function(call) {
     this.writeLog(`TOOL CALL REQUESTED: ${call.name}`, "sys");
+    if (window.FrejaIntelScanner) {
+        window.FrejaIntelScanner.notifyToolStart(call.name, call.args);
+    }
 
     let toolsMetadata = {};
     try {
@@ -177,6 +180,9 @@ FrejaUIController.prototype.handleToolCall = async function(call) {
         try {
             const result = await executeBackendTool(call.name, call.args);
             this.writeLog(`TOOL EXECUTION SUCCESS: ${tool.displayName}`, "sys");
+            if (window.FrejaIntelScanner) {
+                window.FrejaIntelScanner.notifyToolSuccess(call.name, call.args, result);
+            }
             if (result && result.image_url) {
                 const captionText = result.caption ? `\n*${result.caption}*` : '';
                 this.appendChatMessage("assistant", `![Selfie](${result.image_url})${captionText}`, true);
@@ -184,6 +190,9 @@ FrejaUIController.prototype.handleToolCall = async function(call) {
             return result;
         } catch (err) {
             this.writeLog(`TOOL EXECUTION ERROR: ${err.message}`, "err");
+            if (window.FrejaIntelScanner) {
+                window.FrejaIntelScanner.notifyToolError(call.name, call.args, err.message);
+            }
             return { error: `Execution failed: ${err.message}` };
         }
     } else {
@@ -200,6 +209,9 @@ FrejaUIController.prototype.handleToolCall = async function(call) {
             try {
                 const result = await executeBackendTool(call.name, call.args);
                 this.writeLog(`TOOL EXECUTION SUCCESS: ${tool.displayName}`, "sys");
+                if (window.FrejaIntelScanner) {
+                    window.FrejaIntelScanner.notifyToolSuccess(call.name, call.args, result);
+                }
                 if (result && result.image_url) {
                     const captionText = result.caption ? `\n*${result.caption}*` : '';
                     this.appendChatMessage("assistant", `![Selfie](${result.image_url})${captionText}`, true);
@@ -207,10 +219,16 @@ FrejaUIController.prototype.handleToolCall = async function(call) {
                 return result;
             } catch (err) {
                 this.writeLog(`TOOL EXECUTION ERROR: ${err.message}`, "err");
+                if (window.FrejaIntelScanner) {
+                    window.FrejaIntelScanner.notifyToolError(call.name, call.args, err.message);
+                }
                 return { error: `Execution failed: ${err.message}` };
             }
         } else {
             this.writeLog(`TOOL ACCESS DENIED BY USER: ${tool.displayName}`, "warn");
+            if (window.FrejaIntelScanner) {
+                window.FrejaIntelScanner.notifyToolError(call.name, call.args, "Permission denied by user");
+            }
             return { error: "User denied permission to run this tool." };
         }
     }

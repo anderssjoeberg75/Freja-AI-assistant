@@ -60,6 +60,10 @@
                 <button id="btn-web-agent" class="hud-btn-icon" title="Visual Web Browser Agent" aria-label="Visual Web Browser Agent">
                     <i class="fa-solid fa-globe"></i>
                 </button>
+                <button id="btn-intel-scanner" class="hud-btn-icon" title="Neural Intel & Action Scanner (Web Monitor)" aria-label="Neural Intel Scanner">
+                    <i class="fa-solid fa-satellite-dish"></i>
+                    <span class="intel-nav-dot" id="intel-nav-dot"></span>
+                </button>
                 <button id="btn-memory" class="hud-btn-icon" title="Neural Memory Vault" aria-label="Neural Memory Vault">
                     <i class="fa-solid fa-brain"></i>
                 </button>
@@ -126,127 +130,214 @@
                 </div>
             </section>
 
-            <!-- NEURAL OPTICS SCANNER PANEL (Placed to the left of Chat Hub) -->
-            <section class="hud-panel optics-panel" id="panel-optics">
-                <div class="panel-header">
-                    <i class="fa-solid fa-eye icon-accent"></i>
-                    <h2>NEURAL OPTICS SCANNER</h2>
-                    <div class="panel-header-actions">
-                        <button class="panel-header-btn btn-panel-collapse" id="btn-toggle-optics" title="Fäll ihop / expandera">
-                            <i class="fa-solid fa-chevron-up"></i>
-                        </button>
-                    </div>
+            <!-- MIDDLE COLUMN: OPTICS SCANNER & NEURAL INTEL ACTION SCANNER -->
+            <div class="optics-column-container" id="optics-column">
+                <div class="optics-nav-tabs">
+                    <button type="button" class="optics-tab-btn active" id="tab-optics" title="Neural Optics Camera & Screen Scanner">
+                        <i class="fa-solid fa-eye"></i> OPTICS
+                    </button>
+                    <button type="button" class="optics-tab-btn" id="tab-intel" title="Neural Intel & Autonomous Action Scanner">
+                        <i class="fa-solid fa-satellite-dish"></i> INTEL MONITOR
+                        <span class="intel-live-badge" id="intel-live-badge"></span>
+                    </button>
                 </div>
-                <div class="panel-content">
-                    <div class="visual-scanner">
-                        <div class="webcam-container">
-                            <video id="webcam-video" autoplay playsinline muted></video>
-                            <div class="scanner-overlay">
-                                <div class="scanner-line"></div>
-                                <div class="scanner-reticle"></div>
-                                <span class="scanner-status" id="scanner-status">OPTICS OFFLINE</span>
+
+                <!-- NEURAL OPTICS SCANNER PANEL (Placed to the left of Chat Hub) -->
+                <section class="hud-panel optics-panel" id="panel-optics">
+                    <div class="panel-header">
+                        <i class="fa-solid fa-eye icon-accent"></i>
+                        <h2>NEURAL OPTICS SCANNER</h2>
+                        <div class="panel-header-actions">
+                            <button class="panel-header-btn btn-panel-collapse" id="btn-toggle-optics" title="Fäll ihop / expandera">
+                                <i class="fa-solid fa-chevron-up"></i>
+                            </button>
+                        </div>
+                    </div>
+                    <div class="panel-content">
+                        <div class="visual-scanner">
+                            <div class="webcam-container">
+                                <video id="webcam-video" autoplay playsinline muted></video>
+                                <div class="scanner-overlay">
+                                    <div class="scanner-line"></div>
+                                    <div class="scanner-reticle"></div>
+                                    <span class="scanner-status" id="scanner-status">OPTICS OFFLINE</span>
+                                </div>
+                                <canvas id="hand-skeleton-canvas" class="hand-skeleton-canvas" aria-hidden="true"></canvas>
                             </div>
-                            <canvas id="hand-skeleton-canvas" class="hand-skeleton-canvas" aria-hidden="true"></canvas>
-                        </div>
-                        <div class="control-row" style="margin-top: 14px;">
-                            <label for="select-camera">Camera Input</label>
-                            <select id="select-camera" class="hud-select">
-                                <option value="off" selected>Scanner off</option>
-                            </select>
-                        </div>
-                        <div class="control-row-toggle" style="margin-top: 12px;">
-                            <span style="font-size: 11px; color: var(--color-text-muted);">Auto-send video stream</span>
-                            <label class="hud-switch">
-                                <input type="checkbox" id="chk-auto-optics" checked>
-                                <span class="slider"></span>
-                            </label>
-                        </div>
-                        <div class="control-row-toggle" style="margin-top: 12px;">
-                            <span style="font-size: 11px; color: var(--color-text-muted);" title="Point with index finger, pinch to click, make a fist to drag panels">Hand control (pinch=click · fist=drag)</span>
-                            <label class="hud-switch">
-                                <input type="checkbox" id="chk-hand-control">
-                                <span class="slider"></span>
-                            </label>
-                        </div>
-                        <div class="control-row-toggle" style="margin-top: 8px;">
-                            <span style="font-size: 11px; color: var(--color-text-muted);" title="Magnetically snap cursor to nearby buttons with hysteresis (50px snap / 100px release)">Magnetic button snap</span>
-                            <label class="hud-switch">
-                                <input type="checkbox" id="chk-hand-snap" checked>
-                                <span class="slider"></span>
-                            </label>
-                        </div>
-                        <div class="control-row" style="margin-top: 8px;">
-                            <label for="select-hand-mode">Tracking Mode</label>
-                            <select id="select-hand-mode" class="hud-select">
-                                <option value="pointer" selected>Direct Pointer (Center-Box)</option>
-                                <option value="trackpad">Relative Trackpad (Palm)</option>
-                            </select>
-                        </div>
-                        <div class="hand-control-status-row">HAND: <span id="hand-control-status">Off</span></div>
-                        <div class="control-row hand-speed-row">
-                            <label for="range-hand-speed">Hand cursor speed <span id="hand-speed-value">1.0x</span></label>
-                            <input type="range" id="range-hand-speed" min="0.4" max="3" step="0.1" value="1">
-                        </div>
-                        <div class="hand-calib-buttons">
-                            <button type="button" id="btn-hand-calibrate" class="hand-calib-btn" title="Measure your open hand, pinch and movement range">
-                                <i class="fa-solid fa-hand"></i> Calibrate
-                            </button>
-                            <button type="button" id="btn-hand-reset" class="hand-calib-btn" title="Restore default pinch thresholds and speed">
-                                Reset
-                            </button>
+                            <div class="control-row" style="margin-top: 14px;">
+                                <label for="select-camera">Camera Input</label>
+                                <select id="select-camera" class="hud-select">
+                                    <option value="off" selected>Scanner off</option>
+                                </select>
+                            </div>
+                            <div class="control-row-toggle" style="margin-top: 12px;">
+                                <span style="font-size: 11px; color: var(--color-text-muted);">Auto-send video stream</span>
+                                <label class="hud-switch">
+                                    <input type="checkbox" id="chk-auto-optics" checked>
+                                    <span class="slider"></span>
+                                </label>
+                            </div>
+                            <div class="control-row-toggle" style="margin-top: 12px;">
+                                <span style="font-size: 11px; color: var(--color-text-muted);" title="Point with index finger, pinch to click, make a fist to drag panels">Hand control (pinch=click · fist=drag)</span>
+                                <label class="hud-switch">
+                                    <input type="checkbox" id="chk-hand-control">
+                                    <span class="slider"></span>
+                                </label>
+                            </div>
+                            <div class="control-row-toggle" style="margin-top: 8px;">
+                                <span style="font-size: 11px; color: var(--color-text-muted);" title="Magnetically snap cursor to nearby buttons with hysteresis (50px snap / 100px release)">Magnetic button snap</span>
+                                <label class="hud-switch">
+                                    <input type="checkbox" id="chk-hand-snap" checked>
+                                    <span class="slider"></span>
+                                </label>
+                            </div>
+                            <div class="control-row" style="margin-top: 8px;">
+                                <label for="select-hand-mode">Tracking Mode</label>
+                                <select id="select-hand-mode" class="hud-select">
+                                    <option value="pointer" selected>Direct Pointer (Center-Box)</option>
+                                    <option value="trackpad">Relative Trackpad (Palm)</option>
+                                </select>
+                            </div>
+                            <div class="hand-control-status-row">HAND: <span id="hand-control-status">Off</span></div>
+                            <div class="control-row hand-speed-row">
+                                <label for="range-hand-speed">Hand cursor speed <span id="hand-speed-value">1.0x</span></label>
+                                <input type="range" id="range-hand-speed" min="0.4" max="3" step="0.1" value="1">
+                            </div>
+                            <div class="hand-calib-buttons">
+                                <button type="button" id="btn-hand-calibrate" class="hand-calib-btn" title="Measure your open hand, pinch and movement range">
+                                    <i class="fa-solid fa-hand"></i> Calibrate
+                                </button>
+                                <button type="button" id="btn-hand-reset" class="hand-calib-btn" title="Restore default pinch thresholds and speed">
+                                    Reset
+                                </button>
+                            </div>
+
+                            <div class="control-row-toggle" style="margin-top: 12px;">
+                                <span style="font-size: 11px; color: var(--color-text-muted);" title="Lock HUD when you leave and unlock automatically via MediaPipe 3D Face Landmarker">Biometric Face Lock</span>
+                                <label class="hud-switch">
+                                    <input type="checkbox" id="chk-face-lock">
+                                    <span class="slider"></span>
+                                </label>
+                            </div>
+                            <div class="hand-control-status-row">FACE ID: <span id="face-auth-status">Not enrolled</span></div>
+                            <div class="hand-calib-buttons">
+                                <button type="button" id="btn-face-enroll" class="hand-calib-btn" title="Enroll your face from the active camera stream">
+                                    <i class="fa-solid fa-user-check"></i> Enroll Face
+                                </button>
+                                <button type="button" id="btn-face-lock-now" class="hand-calib-btn" title="Lock HUD immediately and require Face ID unlock">
+                                    <i class="fa-solid fa-lock"></i> Lock
+                                </button>
+                            </div>
                         </div>
 
-                        <div class="control-row-toggle" style="margin-top: 12px;">
-                            <span style="font-size: 11px; color: var(--color-text-muted);" title="Lock HUD when you leave and unlock automatically via MediaPipe 3D Face Landmarker">Biometric Face Lock</span>
-                            <label class="hud-switch">
-                                <input type="checkbox" id="chk-face-lock">
-                                <span class="slider"></span>
-                            </label>
+                        <hr class="panel-divider">
+
+                        <!-- Speech Settings Shortcuts -->
+                        <div class="quick-settings">
+                            <h3>QUICK CONTROLS</h3>
+                            <div class="control-row">
+                                <label for="select-lang-quick">Language</label>
+                                <select id="select-lang-quick" class="hud-select">
+                                    <option value="en-US" selected>English (US)</option>
+                                    <option value="sv-SE">Svenska (SE)</option>
+                                </select>
+                            </div>
+                            <div class="control-row-toggle">
+                                <span>Auto-Speak Responses</span>
+                                <label class="hud-switch">
+                                    <input type="checkbox" id="chk-autospeak" checked>
+                                    <span class="slider"></span>
+                                </label>
+                            </div>
+                            <div class="control-row-toggle">
+                                <span title="Interrupt Freja immediately by speaking while she is talking (or press Esc)">Voice Barge-In (Interrupt)</span>
+                                <label class="hud-switch">
+                                    <input type="checkbox" id="chk-barge-in" checked>
+                                    <span class="slider"></span>
+                                </label>
+                            </div>
                         </div>
-                        <div class="hand-control-status-row">FACE ID: <span id="face-auth-status">Not enrolled</span></div>
-                        <div class="hand-calib-buttons">
-                            <button type="button" id="btn-face-enroll" class="hand-calib-btn" title="Enroll your face from the active camera stream">
-                                <i class="fa-solid fa-user-check"></i> Enroll Face
+                    </div>
+                    <div class="panel-footer">
+                        <span>SENSOR: OPTIC-01</span>
+                        <span>STANDBY</span>
+                    </div>
+                </section>
+
+                <!-- NEURAL INTEL SCANNER PANEL (Matches Neural Optics Scanner layout) -->
+                <section class="hud-panel optics-panel intel-panel" id="panel-intel" style="display: none;">
+                    <div class="panel-header">
+                        <i class="fa-solid fa-satellite-dish icon-accent"></i>
+                        <h2>NEURAL INTEL SCANNER</h2>
+                        <div class="panel-header-actions">
+                            <button class="panel-header-btn" id="btn-clear-intel" title="Rensa logg & historik">
+                                <i class="fa-solid fa-trash-can"></i>
                             </button>
-                            <button type="button" id="btn-face-lock-now" class="hand-calib-btn" title="Lock HUD immediately and require Face ID unlock">
-                                <i class="fa-solid fa-lock"></i> Lock
+                            <button class="panel-header-btn" id="btn-dock-intel" title="Flytande fönster / Docka">
+                                <i class="fa-solid fa-up-right-from-square"></i>
+                            </button>
+                            <button class="panel-header-btn btn-panel-collapse" id="btn-toggle-intel" title="Fäll ihop / expandera">
+                                <i class="fa-solid fa-chevron-up"></i>
                             </button>
                         </div>
                     </div>
+                    <div class="panel-content">
+                        <div class="visual-scanner">
+                            <!-- Radar / Cybernetic Scanner Container -->
+                            <div class="webcam-container intel-radar-container">
+                                <canvas id="intel-radar-canvas" width="280" height="210"></canvas>
+                                <div class="scanner-overlay">
+                                    <div class="scanner-line"></div>
+                                    <div class="scanner-reticle"></div>
+                                    <span class="scanner-status" id="intel-scanner-status">INTEL STANDBY</span>
+                                    <span class="intel-target-badge" id="intel-target-badge"><i class="fa-solid fa-globe"></i> WEB MONITOR</span>
+                                </div>
+                            </div>
 
-                    <hr class="panel-divider">
+                            <!-- Active Task Box -->
+                            <div class="intel-active-task-box" id="intel-active-task" style="display: none;">
+                                <div class="intel-task-header">
+                                    <span class="intel-task-type" id="intel-task-type">GOOGLE SEARCH</span>
+                                    <span class="intel-task-time" id="intel-task-time">0.0s</span>
+                                </div>
+                                <div class="intel-task-query" id="intel-task-query">"..."</div>
+                            </div>
 
-                    <!-- Speech Settings Shortcuts -->
-                    <div class="quick-settings">
-                        <h3>QUICK CONTROLS</h3>
-                        <div class="control-row">
-                            <label for="select-lang-quick">Language</label>
-                            <select id="select-lang-quick" class="hud-select">
-                                <option value="en-US" selected>English (US)</option>
-                                <option value="sv-SE">Svenska (SE)</option>
-                            </select>
-                        </div>
-                        <div class="control-row-toggle">
-                            <span>Auto-Speak Responses</span>
-                            <label class="hud-switch">
-                                <input type="checkbox" id="chk-autospeak" checked>
-                                <span class="slider"></span>
-                            </label>
-                        </div>
-                        <div class="control-row-toggle">
-                            <span title="Interrupt Freja immediately by speaking while she is talking (or press Esc)">Voice Barge-In (Interrupt)</span>
-                            <label class="hud-switch">
-                                <input type="checkbox" id="chk-barge-in" checked>
-                                <span class="slider"></span>
-                            </label>
+                            <!-- Live Results / Action Feed -->
+                            <div class="intel-feed-container" id="intel-feed-container">
+                                <div class="intel-empty-state" id="intel-empty-state">
+                                    <i class="fa-solid fa-satellite-dish" style="font-size: 24px; opacity: 0.35; margin-bottom: 6px;"></i>
+                                    <p>Monitoring autonomous web searches, tool executions and live queries in real time.</p>
+                                </div>
+                                <div class="intel-results-list" id="intel-results-list"></div>
+                            </div>
+
+                            <hr class="panel-divider">
+
+                            <!-- Quick Controls -->
+                            <div class="control-row-toggle">
+                                <span style="font-size: 11px; color: var(--color-text-muted);" title="Öppna/fokusera panelen automatiskt vid webbsökning">Auto-open on web search</span>
+                                <label class="hud-switch">
+                                    <input type="checkbox" id="chk-auto-intel" checked>
+                                    <span class="slider"></span>
+                                </label>
+                            </div>
+
+                            <!-- Manual Search Tester -->
+                            <div class="intel-search-row" style="margin-top: 10px; display: flex; gap: 6px;">
+                                <input type="text" id="intel-manual-input" placeholder="Manual web search..." class="hud-input" style="flex: 1; font-size: 11px; padding: 6px 10px;">
+                                <button id="btn-intel-search" class="hud-btn btn-primary" style="padding: 6px 10px; font-size: 11px;" title="Sök nu">
+                                    <i class="fa-solid fa-magnifying-glass"></i>
+                                </button>
+                            </div>
                         </div>
                     </div>
-                </div>
-                <div class="panel-footer">
-                    <span>SENSOR: OPTIC-01</span>
-                    <span>STANDBY</span>
-                </div>
-            </section>
+                    <div class="panel-footer">
+                        <span>INTEL-NET: NODE-01</span>
+                        <span id="intel-footer-status">ONLINE</span>
+                    </div>
+                </section>
+            </div>
 
             <!-- RIGHT PANEL: CHAT HUB & TERMINAL LOG -->
             <section class="hud-panel right-panel" id="panel-chat">
@@ -986,7 +1077,8 @@
     <script src="app.js?v=60"></script>
     <script src="js/ui-init.js?v=66"></script>
     <script src="js/ui-events.js?v=56"></script>
-    <script src="js/ui-tools.js?v=45"></script>
+    <script src="js/ui-tools.js?v=46"></script>
+    <script src="js/intel-scanner.js?v=1"></script>
     <script src="js/ui-dashboards.js?v=43"></script>
     <script src="js/window-drag.js?v=3"></script>
     <script src="js/hand-control.js?v=7"></script>
