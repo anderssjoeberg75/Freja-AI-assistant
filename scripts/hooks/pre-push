@@ -1,0 +1,37 @@
+#!/bin/sh
+# Freja pre-push guard (installed by scripts/install-hooks.sh).
+#
+# Claude Code and Antigravity share this working copy and both push to main. This hook
+# blocks a push when the working copy is behind the remote or the test suite fails, so a
+# broken main (like the 60 red CI runs in Nov 2026) cannot be pushed from here again.
+# Emergency bypass: FREJA_SKIP_PREPUSH=1 git push ...
+
+[ "$FREJA_SKIP_PREPUSH" = "1" ] && { echo "[pre-push] skipped (FREJA_SKIP_PREPUSH=1)"; exit 0; }
+
+remote="$1"
+branch=$(git rev-parse --abbrev-ref HEAD)
+
+# 1. Refuse to push when the remote has commits we don't have (would need a merge/rebase).
+git fetch -q "$remote" "$branch" 2>/dev/null
+if ! git merge-base --is-ancestor "$remote/$branch" HEAD 2>/dev/null; then
+    echo "[pre-push] BLOCKED: $remote/$branch has commits you don't have. Run: git pull --rebase $remote $branch"
+    exit 1
+fi
+
+# 2. Run the backend test suite.
+PY="venv/Scripts/python.exe"
+[ -x "$PY" ] || PY="venv/bin/python"
+[ -x "$PY" ] || PY="python"
+# Against a throw-away database, like CI: the real keys.db can hide failures (it did in
+# Nov 2026, when cached/whitelist state only broke the suite on a fresh database).
+TMPDB_DIR=$(mktemp -d)
+echo "[pre-push] running test suite (fresh database) before pushing..."
+if ! FREJA_DB_FILE="$TMPDB_DIR/keys.db" "$PY" -m pytest -q -p no:cacheprovider -x >/tmp/freja-prepush.log 2>&1; then
+    rm -rf "$TMPDB_DIR"
+    tail -25 /tmp/freja-prepush.log
+    echo "[pre-push] BLOCKED: tests fail - fix them before pushing (log: /tmp/freja-prepush.log)."
+    exit 1
+fi
+rm -rf "$TMPDB_DIR"
+tail -1 /tmp/freja-prepush.log
+exit 0

@@ -35,6 +35,14 @@ def test_api_auth_invalid_bearer_token():
 
 def test_api_auth_valid_bearer_token():
     from backend.routes.auth import create_access_token
+    from backend.database import get_db_session
+    from backend.models import User
+    # The middleware only accepts JWTs of existing, active users; a fresh database (CI)
+    # has no user 1 yet, so create it like a real sign-up would.
+    with get_db_session() as db:
+        if not db.query(User).filter(User.id == 1).first():
+            db.add(User(id=1, email="test@freja.local", password_hash="", name="Admin", is_active=1))
+            db.commit()
     client = TestClient(app)
     valid_jwt = create_access_token(user_id=1, email="test@freja.local")
     response = client.get("/api/keys", headers={"Authorization": f"Bearer {valid_jwt}"})
