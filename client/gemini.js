@@ -398,9 +398,9 @@ class GeminiClient {
                         const promisedSearch = /(scan|search|look up|sök|leta|hitta|check|i'll\s+(check|search|scan|look)|i\s+will\s+(check|search|scan|look)|i'm\s+on\s+it)/i.test(rawModelText);
                         const userWantedSearch = /\b(search|sök|googla|find deals|deals on amazon|deals|deal|amazon|buy|price|pris)\b/i.test(userMessage);
 
-                        // If the model claimed it is searching/scanning but didn't execute the tool, auto-trigger google_search
-                        if (toolTurns === 0 && (promisedSearch && userWantedSearch)) {
-                            console.log("[GEMINI] Model promised search without tool call. Auto-executing google_search for query:", userMessage);
+                        // If user wanted a web search and model did not call the tool on turn 0, auto-execute google_search
+                        if (toolTurns === 0 && userWantedSearch) {
+                            console.log("[GEMINI] Auto-executing google_search for query:", userMessage);
                             const cleanQuery = userMessage
                                 .replace(/\b(can you|please|could you|freja|tars|for me|åt mig|kan du|snälla|search for|search|sök efter|sök på|sök)\b/gi, '')
                                 .trim() || userMessage;
