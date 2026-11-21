@@ -152,9 +152,40 @@ async def proxy_gemini_generate(
             func_response = next((p.get("functionResponse") for p in parts
                                   if isinstance(p, dict) and "functionResponse" in p), None)
             if func_response:
+                fn_name = func_response.get("name", "tool")
+                resp_data = func_response.get("response", {})
+
+                # Format friendly representation for local model (Gemma/Llama) so it understands the search findings
+                if fn_name == "google_search" and isinstance(resp_data, dict) and "results" in resp_data:
+                    results = resp_data.get("results", [])
+                    res_lines = []
+                    for idx, r in enumerate(results[:5]):
+                        title = r.get('title', '')
+                        link = r.get('link', '')
+                        snippet = r.get('snippet', '')
+                        res_lines.append(f"{idx+1}. {title}\n   Link: {link}\n   Summary: {snippet}")
+                    content = (
+                        f"[LIVE SEARCH RESULTS ACQUIRED FROM GOOGLE]:\n" + "\n".join(res_lines) +
+                        "\n\nDIRECTIVE: Present these actual findings and deals directly to Anders in English now. "
+                        "Mention the specific items, deals, prices, and include markdown links [Title](URL). "
+                        "Do NOT give a vague or empty disclaimer."
+                    )
+                elif fn_name == "run_web_agent" and isinstance(resp_data, dict):
+                    summary = resp_data.get("summary", "")
+                    title = resp_data.get("title", "")
+                    url = resp_data.get("url", "")
+                    content = (
+                        f"[AUTONOMOUS BROWSER AGENT RESULTS]:\n"
+                        f"- Page: {title} ({url})\n"
+                        f"- Summary: {summary}\n\n"
+                        "DIRECTIVE: Present the findings from the autonomous browser navigation clearly to Anders in English."
+                    )
+                else:
+                    content = f"[TOOL EXECUTION RESULT FOR {fn_name}]:\n{json.dumps(resp_data, ensure_ascii=False)}\n\nPresent these results clearly to Anders:"
+
                 ollama_messages.append({
-                    "role": "tool",
-                    "content": json.dumps(func_response.get("response", {})),
+                    "role": "user",
+                    "content": content,
                 })
                 continue
 
@@ -164,13 +195,7 @@ async def proxy_gemini_generate(
             if func_call:
                 ollama_messages.append({
                     "role": "assistant",
-                    "content": "",
-                    "tool_calls": [{
-                        "function": {
-                            "name": func_call.get("name", ""),
-                            "arguments": func_call.get("args", {}),
-                        }
-                    }],
+                    "content": f"I will execute {func_call.get('name', 'tool')}...",
                 })
                 continue
 
@@ -194,6 +219,10 @@ async def proxy_gemini_generate(
                 ollama_messages.append({"role": ollama_role, "content": text})
 
         has_multimodal = any(isinstance(m.get("content"), list) for m in ollama_messages)
+
+        # If tool results (search findings / browser agent) are present, ensure ample output tokens
+        if any(isinstance(m.get("content"), str) and ("[LIVE SEARCH RESULTS" in m["content"] or "[AUTONOMOUS BROWSER" in m["content"]) for m in ollama_messages):
+            max_output_tokens = max(max_output_tokens or 0, 500)
 
         # If we have tool declarations or multimodal content, use the chat_with_tools (/v1/chat/completions) path
         if tool_declarations or has_multimodal:

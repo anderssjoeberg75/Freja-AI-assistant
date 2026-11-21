@@ -18,3 +18,9 @@ pyjwt>=2.8.0,<3
 bcrypt>=4.0.0,<5
 email-validator>=2.0.0,<3
 pillow>=10.0,<13
+# Free neural TTS (Edge voices): edge_tts_route, Telegram voice replies, companion media tool
+edge-tts>=7.0,<8
+# Desktop screen capture for /api/optics/screen-snapshot (falls back to PIL.ImageGrab)
+mss>=9.0,<11
+# Optional, not installed by default: google-genai enables the Gemini Computer Use path in
+# web_agent_service.py; without it the web agent falls back to the local LLM.

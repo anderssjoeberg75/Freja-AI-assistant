@@ -319,7 +319,7 @@ class GeminiClient {
         dynamicSystemPrompt += "\n\n[DIRECTIVE: VISUAL WEB AGENT, PROJECT WORKSPACES & SCREEN VISION]\n1. If the user asks you to open a website in the visual browser agent, click/interact with a web page, or perform autonomous web browsing (e.g. 'öppna webbläsaragenten', 'surfa till...', 'navigera till...'), call the 'run_web_agent' tool.\n2. If the user asks to create, switch, list, or save files in a project workspace (e.g. 'skapa projektet...', 'byt till projektet...', 'lista mina projekt'), call the 'manage_projects' tool.\n3. If the user asks what is on their computer screen and no video frame is attached yet, you may call the 'capture_screen' tool.";
         dynamicSystemPrompt += "\n\n[DIRECTIVE: WINDOWS OS AUTOMATION & ENVIRONMENT AWARENESS]\nIf the user asks you to perform actions on their Windows computer (e.g. 'Öppna notepad', 'öppna kalkylatorn', 'visa mina bilder i C:\\Bilder', 'öppna google.com', 'starta VLC', or to run commands), you must ALWAYS use the 'run_windows_command' tool with suitable arguments ('open_app', 'open_url', 'open_folder' or 'run_cmd'). Note that tools run on the backend server machine, not the client web browser. If the backend server is running on a different OS (e.g., Linux/Docker/WSL) than the client machine (which is Windows), or if the tool returns a platform error, you must explain this distinction clearly to the user: tell them that while their browser/client runs on Windows, the backend server runs on Linux/Docker/WSL, and program execution happens on the backend machine.";
         dynamicSystemPrompt += "\n\n[DIRECTIVE: COMPANION MEDIA - SELFIES & FOTON]\nOm Anders ber om en bild på dig, en selfie, frågar hur du ser ut, vad du har på dig, eller ber dig visa dig (t.ex. 'skicka en bild på dig', 'kan jag få en selfie', 'visa hur du ser ut', 'ta en bild', 'ta en selfi', 'selfi'), ska du ALLTID kalla verktyget 'take_selfie' med en detaljerad visuell beskrivning ('description') av fotot (din pose, leende, setting eller klädsel) och en personlig bildtext ('caption').";
-        dynamicSystemPrompt += "\n\n[STRIKT SVARSFORMAT: KORTA & KÄRNFULLA REPLIKER]\nHåll ALLTID dina svar korta, naturliga och slagkraftiga – strikt max 2 till 3 korta meningar per svar (ca 25-40 ord)! Skriv ALDRIG långa utläggningar, uppsatser eller punktlistor.";
+        dynamicSystemPrompt += "\n\n[STRIKT SVARSFORMAT: KORTA & KÄRNFULLA REPLIKER]\nHåll ALLTID dina svar korta, naturliga och slagkraftiga – strikt max 2 till 3 korta meningar per svar (ca 25-40 ord)! Skriv ALDRIG långa utläggningar, uppsatser eller punktlistor. UNDANTAG: När du presenterar resultat från webbsökning eller webbläsaragenten ska du presentera alla konkreta fynd, priser och käll-länkar tydligt.";
 
         dynamicSystemPrompt += "\n\n[MANDATORY LANGUAGE DIRECTIVE: ALWAYS REPLY IN ENGLISH]\nEven if Anders speaks, asks questions, commands, or prompts you in Swedish (or any other language), you must ALWAYS formulate and deliver your entire response in ENGLISH. Never respond in Swedish. You are communicating with Anders in English.";
 
@@ -328,6 +328,10 @@ class GeminiClient {
         }
 
         const sanitizedContents = this.history;
+
+        // Attach cached & intent-filtered tools to the payload
+        const allDeclarations = await this.getToolDeclarationsCached();
+        const filteredDeclarations = this.filterToolsForMessage(userMessage, allDeclarations);
 
         // Invoke Google API via local FastAPI proxy
         const endpoint = `/api/gemini/generate?model=${encodeURIComponent(this.model)}`;
@@ -339,13 +343,10 @@ class GeminiClient {
             },
             generationConfig: {
                 temperature: 0.65,
-                maxOutputTokens: (activePersonaConfig && activePersonaConfig.maxOutputTokens) ? activePersonaConfig.maxOutputTokens : 130
+                maxOutputTokens: (filteredDeclarations.length > 0) ? 650 : ((activePersonaConfig && activePersonaConfig.maxOutputTokens) ? activePersonaConfig.maxOutputTokens : 130)
             }
         };
 
-        // Attach cached & intent-filtered tools to the payload
-        const allDeclarations = await this.getToolDeclarationsCached();
-        const filteredDeclarations = this.filterToolsForMessage(userMessage, allDeclarations);
         if (filteredDeclarations.length > 0) {
             payload.tools = [{ functionDeclarations: filteredDeclarations }];
         }
@@ -357,6 +358,8 @@ class GeminiClient {
                 let finalReply = "";
                 const MAX_TOOL_TURNS = 8;
                 let toolTurns = 0;
+                let lastSearchResults = null;
+                let lastWebAgentResult = null;
 
                 while (hasFunctionCall) {
                     if (toolTurns >= MAX_TOOL_TURNS) {
@@ -387,6 +390,12 @@ class GeminiClient {
 
                         this.history.push(candidate.content);
                         const result = await window.uiController.handleToolCall(call);
+                        if (call.name === "google_search") {
+                            lastSearchResults = result?.results || (Array.isArray(result) ? result : null);
+                        } else if (call.name === "run_web_agent") {
+                            lastWebAgentResult = result;
+                        }
+
                         this.history.push({
                             role: "function",
                             parts: [{ functionResponse: { name: call.name, response: result } }]
@@ -407,6 +416,8 @@ class GeminiClient {
                             toolTurns++;
                             const call = { name: "google_search", args: { query: cleanQuery } };
                             const result = await window.uiController.handleToolCall(call);
+                            lastSearchResults = result?.results || (Array.isArray(result) ? result : null);
+
                             this.history.push({
                                 role: "model",
                                 parts: [{ text: rawModelText || `Searching for ${cleanQuery}...` }]
@@ -421,6 +432,19 @@ class GeminiClient {
 
                         hasFunctionCall = false;
                         finalReply = rawModelText || "Jag förstår, Anders.";
+
+                        // If search results were acquired and the model omitted direct links, append them cleanly
+                        if (lastSearchResults && lastSearchResults.length > 0 && !finalReply.includes("http")) {
+                            const linkLines = lastSearchResults.slice(0, 3)
+                                .filter(r => r.link)
+                                .map(r => `• [${r.title || 'Länk'}](${r.link})`);
+                            if (linkLines.length > 0) {
+                                finalReply += `\n\n**Hittade länkar:**\n${linkLines.join('\n')}`;
+                            }
+                        } else if (lastWebAgentResult && lastWebAgentResult.url && !finalReply.includes(lastWebAgentResult.url)) {
+                            finalReply += `\n\n**Källa:** [${lastWebAgentResult.title || lastWebAgentResult.url}](${lastWebAgentResult.url})`;
+                        }
+
                         this.history.push(candidate.content || { role: "model", parts: [{ text: finalReply }] });
                         if (onChunk) onChunk(finalReply, true);
                     }

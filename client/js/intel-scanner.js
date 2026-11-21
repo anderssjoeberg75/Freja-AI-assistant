@@ -555,9 +555,18 @@
             } else {
                 const noResultCard = document.createElement('div');
                 noResultCard.className = 'intel-result-card';
+                let imgMarkup = '';
+                if (rawData && rawData.screenshot_b64) {
+                    imgMarkup = `
+                        <div style="margin: 8px 0; border-radius: 4px; overflow: hidden; border: 1px solid rgba(0, 240, 255, 0.3);">
+                            <img src="data:image/jpeg;base64,${rawData.screenshot_b64}" alt="Web Agent Viewport" style="width: 100%; height: auto; display: block;" />
+                        </div>
+                    `;
+                }
                 noResultCard.innerHTML = `
-                    <div class="intel-card-snippet" style="color: var(--color-text-muted); font-style: italic;">
-                        ${rawData?.summary || rawData?.message || 'Action executed successfully. No external web pages required.'}
+                    ${imgMarkup}
+                    <div class="intel-card-snippet" style="color: var(--color-text-muted); font-style: normal; line-height: 1.4;">
+                        ${esc(rawData?.summary || rawData?.message || 'Action executed successfully.')}
                     </div>
                 `;
                 groupEl.appendChild(noResultCard);

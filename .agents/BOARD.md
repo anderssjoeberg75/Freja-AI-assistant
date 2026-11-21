@@ -13,6 +13,14 @@ Status: `todo · in-progress · review · blocked · done` · Priority: `P1 · P
 
 ## Active
 
+### [T-120] ADA V2 Web Agent Integration & Multimodal Computer Use
+- Owner: antigravity
+- Status: done
+- Priority: P1
+- Created-by: anders
+- Files: `backend/services/web_agent_service.py`, `backend/services/tool_registry/workspace_web_tools.py`, `backend/routes/gemini_proxy.py`, `client/gemini.js`, `client/js/intel-scanner.js`, `tests/test_web_agent.py`, `requirements.txt`
+- Spec: Integrated the autonomous web agent architecture from `nazirlouis/ada_v2` into Freja. Upgraded `WebAgentService` with 0-1000 normalized coordinate mapping (`denormalize_x`, `denormalize_y`), full ADA V2 action suite (`click_at`, `type_text_at`, `hover_at`, `drag_and_drop`, `scroll_at`, `key_combination`, `wait_5_seconds`, `navigate`, `go_back`), Playwright Edge launch reliability on Windows, and multimodal Computer Use loop (Gemini Computer Use / OmniRoute / local Gemma 4 vision). Fixed tool call conversion and token headroom in `gemini_proxy.py` and `client/gemini.js` so search findings and web agent results present concrete products, prices, markdown links, and visual screenshot cards in the Neural Intel Scanner. All 55 tests pass.
+
 ### [T-119] JARVIS Voice Isolation & VoiceStudio OmniVoice Deployment
 - Owner: antigravity
 - Status: done

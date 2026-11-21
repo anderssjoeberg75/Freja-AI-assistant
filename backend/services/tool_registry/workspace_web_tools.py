@@ -54,6 +54,7 @@ async def exec_run_web_agent(args: dict) -> dict:
         "steps_taken": state.get("steps_taken", 1),
         "summary": state.get("summary") or state.get("text_excerpt", ""),
         "active_project": state.get("active_project"),
+        "screenshot_b64": state.get("screenshot_b64"),
     }
 
 
