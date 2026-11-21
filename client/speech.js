@@ -468,9 +468,10 @@ class FrejaSpeechEngine {
      * FIRST_CHUNK_CHARS become their own clip, the rest a second clip. Short texts stay whole.
      */
     splitForSpeech(text) {
-        // Fast time-to-first-audio: split off first sentence if text is long, so playback starts in ~200ms
-        const FIRST_CHUNK_CHARS = 100;
-        const MIN_SPLIT_CHARS = 180;
+        // Keep responses under 700 characters in a single continuous audio stream
+        // This eliminates all pauses and network gaps between sentences!
+        const FIRST_CHUNK_CHARS = 350;
+        const MIN_SPLIT_CHARS = 700;
         if (text.length < MIN_SPLIT_CHARS) return [text];
         const sentences = text.match(/[^.!?…]+[.!?…]+["')\]]*\s*|[^.!?…]+$/g) || [text];
         let first = '';

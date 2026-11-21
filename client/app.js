@@ -420,21 +420,6 @@ class FrejaUIController {
             }
             if (chunk) {
                 speechBuffer += chunk;
-                // Suppress speech synthesis if the model begins streaming raw tool call tokens
-                if (speechBuffer.includes("<|tool_call") || speechBuffer.includes("<tool_call") || speechBuffer.includes("[TOOL_CALL")) {
-                    return;
-                }
-                // Stream sentences as soon as they complete so speech begins playing almost immediately (ultra-low latency).
-                // Our background audio queue pre-fetches and pre-decodes clips seamlessly with zero inter-sentence pause.
-                let sentenceMatch;
-                while ((sentenceMatch = speechBuffer.match(/^([\s\S]{25,}?[.!?…]+["')\]]*(?:\s+|$))/)) !== null) {
-                    const block = sentenceMatch[1].trim();
-                    speechBuffer = speechBuffer.substring(sentenceMatch[0].length);
-                    const cleanBlock = block.replace(/\*[^*]+\*/g, '').replace(/<\|?tool_call\|?>.*?<\|?\/?tool_call\|?>/g, '').trim();
-                    if (cleanBlock.length > 2 && this.speech && this.speech.autoSpeak) {
-                        this.speech.speak(cleanBlock);
-                    }
-                }
             }
         });
         
@@ -443,8 +428,13 @@ class FrejaUIController {
             assistantBubble.finalize(response);
         }
         
-        // Speak any remaining leftover text in the speechBuffer (or caption if response was an image)
-        const cleanRemaining = speechBuffer.replace(/\*[^*]+\*/g, '').replace(/<\|?tool_call\|?>.*?<\|?\/?tool_call\|?>/g, '').replace(/!\[.*?\]\(.*?\)/g, '').trim();
+        // Speak the concise reply in a single unified continuous audio stream
+        // This ensures 100% natural Swedish intonation and completely eliminates pauses/gaps between sentences!
+        const cleanRemaining = speechBuffer
+            .replace(/\*[^*]+\*/g, '')
+            .replace(/<\|?tool_call\|?>.*?<\|?\/?tool_call\|?>/g, '')
+            .replace(/!\[.*?\]\(.*?\)/g, '')
+            .trim();
         if (cleanRemaining && cleanRemaining.length > 0 && this.speech && this.speech.autoSpeak) {
             await this.speech.speak(cleanRemaining);
         } else if (response && response.startsWith('![Selfie]')) {

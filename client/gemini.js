@@ -338,6 +338,9 @@ class GeminiClient {
         // Inject directive for Companion Media (Selfies & Video Messages)
         dynamicSystemPrompt += "\n\n[DIRECTIVE: COMPANION MEDIA - SELFIES & FOTON]\nOm Anders ber om en bild på dig, en selfie, frågar hur du ser ut, vad du har på dig, eller ber dig visa dig (t.ex. 'skicka en bild på dig', 'kan jag få en selfie', 'visa hur du ser ut', 'ta en bild', 'ta en selfi', 'selfi'), ska du ALLTID kalla verktyget 'take_selfie' med en detaljerad visuell beskrivning ('description') av fotot (din pose, leende, setting eller klädsel) och en personlig bildtext ('caption').";
 
+        // Strict concise response format directive
+        dynamicSystemPrompt += "\n\n[STRIKT SVARSFORMAT: KORTA & KÄRNFULLA REPLIKER]\nHåll ALLTID dina svar korta, naturliga och slagkraftiga – strikt max 2 till 3 korta meningar per svar (ca 25-40 ord)! Skriv ALDRIG långa utläggningar, uppsatser eller punktlistor.";
+
         const activePersonaKey = localStorage.getItem("freja_persona_preset") || "";
         const activePersonaConfig = window.FREJA_PERSONAS ? window.FREJA_PERSONAS[activePersonaKey] : null;
         if (activePersonaConfig && activePersonaConfig.rules) {
@@ -354,7 +357,7 @@ class GeminiClient {
             },
             generationConfig: {
                 temperature: 0.65,
-                maxOutputTokens: (activePersonaConfig && activePersonaConfig.maxOutputTokens) ? activePersonaConfig.maxOutputTokens : 2048
+                maxOutputTokens: (activePersonaConfig && activePersonaConfig.maxOutputTokens) ? activePersonaConfig.maxOutputTokens : 130
             }
         };
 
