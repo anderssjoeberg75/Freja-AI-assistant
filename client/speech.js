@@ -7,28 +7,35 @@
  */
 
 /**
- * Trims digital leading and trailing silence from synthesized audio buffers (e.g. Edge TTS MP3 frames)
+ * Trims digital leading and trailing silence from synthesized audio buffers (e.g. Edge TTS / VoiceStudio MP3 frames)
  * so that sequential clips and sentences flow seamlessly without robotic dead air.
  */
-function trimAudioSilence(buffer, threshold = 0.003) {
+function trimAudioSilence(buffer, threshold = 0.005) {
     if (!buffer || !buffer.numberOfChannels || !window.soundSynth?.ctx) return buffer;
     try {
         const numChannels = buffer.numberOfChannels;
         const length = buffer.length;
         const sampleRate = buffer.sampleRate;
         const channel0 = buffer.getChannelData(0);
+        const channel1 = numChannels > 1 ? buffer.getChannelData(1) : null;
+
+        const isSilent = (idx) => {
+            if (Math.abs(channel0[idx]) >= threshold) return false;
+            if (channel1 && Math.abs(channel1[idx]) >= threshold) return false;
+            return true;
+        };
 
         let start = 0;
-        while (start < length && Math.abs(channel0[start]) < threshold) {
+        while (start < length && isSilent(start)) {
             start++;
         }
         let end = length - 1;
-        while (end > start && Math.abs(channel0[end]) < threshold) {
+        while (end > start && isSilent(end)) {
             end--;
         }
 
-        // Leave a slight 12ms padding so natural consonants/breaths aren't clipped
-        const pad = Math.floor(sampleRate * 0.012);
+        // Leave a slight 5ms padding so natural consonants/breaths aren't clipped
+        const pad = Math.floor(sampleRate * 0.005);
         start = Math.max(0, start - pad);
         end = Math.min(length, end + pad);
 
@@ -389,6 +396,29 @@ class FrejaSpeechEngine {
             engine = 'edge';
         }
 
+        if (engine === 'voicestudio') {
+            let vsVoice = 'Jarvis';
+            if (activePersona && activePersona.voiceEngine === 'voicestudio' && activePersona.voiceId) {
+                vsVoice = activePersona.voiceId.replace('voicestudio:', '');
+            } else if (this.elevenVoice && this.elevenVoice.startsWith('voicestudio:')) {
+                vsVoice = this.elevenVoice.replace('voicestudio:', '');
+            } else if (this.elevenCustomVoice) {
+                vsVoice = this.elevenCustomVoice;
+            }
+
+            const res = await fetch('/api/voicestudio/tts', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ text, voice: vsVoice })
+            });
+            if (!res.ok) throw new Error(`VoiceStudio TTS HTTP ${res.status}`);
+            const arrayBuf = await res.arrayBuffer();
+            if (!soundSynth.initialized) soundSynth.init();
+            soundSynth.resume();
+            const raw = await soundSynth.ctx.decodeAudioData(arrayBuf);
+            return { type: 'audioBuffer', buffer: trimAudioSilence(raw, 0.005) };
+        }
+
         if (engine === 'edge') {
             let edgeVoice = 'sv-SE-SofieNeural';
             if (activePersona && activePersona.voiceEngine === 'edge' && activePersona.voiceId) {
@@ -409,7 +439,31 @@ class FrejaSpeechEngine {
             if (!soundSynth.initialized) soundSynth.init();
             soundSynth.resume();
             const raw = await soundSynth.ctx.decodeAudioData(arrayBuf);
-            return { type: 'audioBuffer', buffer: trimAudioSilence(raw) };
+            return { type: 'audioBuffer', buffer: trimAudioSilence(raw, 0.005) };
+        }
+
+        if (engine === 'elevenlabs') {
+            const ELEVEN_MODEL = "eleven_turbo_v2_5";
+            const voiceId = (activePersona && activePersona.voiceId)
+                ? activePersona.voiceId
+                : (this.elevenVoice === 'custom' ? this.elevenCustomVoice : this.elevenVoice);
+            if (voiceId) {
+                const res = await fetch(`/api/elevenlabs/tts/${voiceId}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        text,
+                        model_id: ELEVEN_MODEL,
+                        voice_settings: { stability: 0.55, similarity_boost: 0.75 }
+                    })
+                });
+                if (!res.ok) throw new Error(`ElevenLabs TTS HTTP ${res.status}`);
+                const arrayBuf = await res.arrayBuffer();
+                if (!soundSynth.initialized) soundSynth.init();
+                soundSynth.resume();
+                const raw = await soundSynth.ctx.decodeAudioData(arrayBuf);
+                return { type: 'audioBuffer', buffer: trimAudioSilence(raw, 0.005) };
+            }
         }
 
         return { type: 'text', text };
@@ -454,8 +508,13 @@ class FrejaSpeechEngine {
                 endPlayback();
             };
 
-            source.start(0);
-            this.activeElevenNode = source;
+            try {
+                source.start(0);
+                this.activeElevenNode = source;
+            } catch (err) {
+                console.error("[SPEECH] playAudioBuffer start error:", err);
+                endPlayback();
+            }
         });
     }
 
