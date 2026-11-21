@@ -769,8 +769,8 @@ class FrejaSpeechEngine {
                     if (window.uiController) {
                         window.uiController.writeLog(`VOICESTUDIO ERROR: ${e.message.substring(0, 45)}...`, 'err');
                     }
-                    console.log("[VOICESTUDIO] Falling back to native browser speech synthesis");
-                    this.speakNative(chunks.slice(index).join(' '), wasListening).then(resolve);
+                    console.log("[VOICESTUDIO] Falling back to Edge TTS Swedish neural synthesis");
+                    this.speakEdgeTts(chunks.slice(index).join(' '), wasListening).then(resolve);
                     return;
                 }
                 if (this.speechToken !== sessionToken) { resolve(); return; }
