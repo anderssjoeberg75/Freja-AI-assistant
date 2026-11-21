@@ -390,7 +390,11 @@ class FrejaSpeechEngine {
 
             // A newer speak() call bumps the token; stale chains then stop quietly.
             const token = (this.speechToken = (this.speechToken || 0) + 1);
-            const voiceId = this.elevenVoice === 'custom' ? this.elevenCustomVoice : this.elevenVoice;
+            const activePreset = localStorage.getItem("freja_persona_preset");
+            const activePersona = window.FREJA_PERSONAS ? window.FREJA_PERSONAS[activePreset] : null;
+            const voiceId = (activePersona && activePersona.voiceId)
+                ? activePersona.voiceId
+                : (this.elevenVoice === 'custom' ? this.elevenCustomVoice : this.elevenVoice);
             const endpoint = `/api/elevenlabs/tts/${voiceId}`;
 
             const fetchClip = (chunk) => fetch(endpoint, {

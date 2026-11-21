@@ -400,6 +400,19 @@ FrejaUIController.prototype.bindEvents = function () {
         if (textareaPersona) textareaPersona.value = text;
         if (self.gemini) self.gemini.systemPrompt = text;
 
+        // If the persona has a dedicated ElevenLabs voice, activate it
+        if (config && config.voiceId && self.speech) {
+            self.speech.elevenVoice = config.voiceId;
+            const selectElevenVoiceEl = document.getElementById('select-eleven-voice');
+            if (selectElevenVoiceEl) {
+                // If the option exists in the select, choose it; otherwise set custom
+                const optExists = Array.from(selectElevenVoiceEl.options).some(o => o.value === config.voiceId);
+                if (optExists) {
+                    selectElevenVoiceEl.value = config.voiceId;
+                }
+            }
+        }
+
         // Visual sound & feedback
         if (window.soundSynth) soundSynth.playNotify();
         if (window.visualizer) {

@@ -95,6 +95,11 @@ FrejaUIController.prototype.initializeUI = function() {
     }
 
 
+    const currentPersonaConfig = window.FREJA_PERSONAS ? window.FREJA_PERSONAS[currentPreset] : null;
+    if (currentPersonaConfig && currentPersonaConfig.voiceId) {
+        elevenVoice = currentPersonaConfig.voiceId;
+    }
+
     const selectElevenVoice = document.getElementById('select-eleven-voice');
     if (selectElevenVoice) selectElevenVoice.value = elevenVoice;
     this.speech.elevenVoice = elevenVoice;
