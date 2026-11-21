@@ -346,7 +346,7 @@ async def chat_with_tools(messages: list, tools: list = None, *, temperature: fl
 async def stream_text(prompt: str, system_instruction: str = "",
                       temperature: float = 0.2, timeout: float = 60.0,
                       max_tokens: int = DEFAULT_TEXT_MAX_TOKENS):
-    """Streams token deltas from the Llama server (`/v1/chat/completions` with `stream=True`)."""
+    """Streams token deltas from the Llama/LM Studio server (`/v1/chat/completions` with `stream=True`)."""
     messages = []
     if system_instruction:
         messages.append({"role": "system", "content": system_instruction})
@@ -381,6 +381,7 @@ async def stream_text(prompt: str, system_instruction: str = "",
                     choices = chunk.get("choices") or []
                     if choices:
                         delta = choices[0].get("delta") or {}
+                        # Capture standard content tokens as well as visible reasoning tokens if content is empty
                         text_piece = delta.get("content")
                         if text_piece:
                             yield text_piece

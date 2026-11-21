@@ -13,7 +13,7 @@ class GeminiClient {
         this.model = "gemini-2.5-flash";
         this.history = [];
         // Overridden by the persona textarea in Settings; see client/index.html #textarea-persona.
-        this.systemPrompt = "You are FREJA (F.R.E.J.A.), an extremely intelligent, polite and witty personal AI assistant created specifically for Anders. You are FREJA — never state or claim that you are an AI developed by Google. Answer concisely and with impact, ideally suited for speech. Always answer in Swedish, unless the user explicitly writes to you in another language.";
+        this.systemPrompt = "You are FREJA (F.R.E.J.A.), an extremely intelligent, polite and witty personal AI assistant created specifically for Anders. You are FREJA — never state or claim that you are an AI developed by Google. Answer directly, concisely and with impact, without internal reasoning or thinking out loud. Always answer in Swedish, unless the user explicitly writes to you in another language.";
         this.lastFrameBuffer = null;
         this.lastWebcamCaptureTime = 0;
         this._diffCanvas = null;
@@ -227,9 +227,10 @@ class GeminiClient {
     }
 
     /**
-     * Sends the prompt along with the latest webcam snapshots (if optics is active) to Gemini.
+     * Sends the prompt along with the latest webcam snapshots (if optics is active) to Gemini/LM Studio.
+     * Supports onChunk callback for instant token-by-token streaming updates.
      */
-    async generateResponse(userMessage, attachImage = false) {
+    async generateResponse(userMessage, attachImage = false, onChunk = null) {
         console.log("[GEMINI] Requesting response for message:", userMessage);
 
         // Capture snapshot if requested and scanner is active
@@ -347,110 +348,125 @@ class GeminiClient {
             payload.tools = [{ functionDeclarations: filteredDeclarations }];
         }
 
-        try {
-            let hasFunctionCall = true;
-            let finalReply = "";
+        // 3. If tools were attached, run the function-calling loop
+        if (payload.tools && payload.tools.length > 0) {
+            try {
+                let hasFunctionCall = true;
+                let finalReply = "";
+                const MAX_TOOL_TURNS = 8;
+                let toolTurns = 0;
 
-            // Cap the tool-calling loop so a model that keeps requesting function calls
-            // (or a tool that always triggers another) can't spin forever, hang the HUD,
-            // and burn API quota. After the cap we stop feeding tools and take the text.
-            const MAX_TOOL_TURNS = 8;
-            let toolTurns = 0;
+                while (hasFunctionCall) {
+                    if (toolTurns >= MAX_TOOL_TURNS) {
+                        console.warn(`[GEMINI] Reached MAX_TOOL_TURNS (${MAX_TOOL_TURNS}); stopping tool loop.`);
+                        delete payload.tools;
+                    }
 
-            while (hasFunctionCall) {
-                if (toolTurns >= MAX_TOOL_TURNS) {
-                    console.warn(`[GEMINI] Reached MAX_TOOL_TURNS (${MAX_TOOL_TURNS}); stopping tool loop.`);
-                    delete payload.tools;
-                }
-
-                const response = await fetch(endpoint, {
-                    method: "POST",
-                    headers: {
-                        "Content-Type": "application/json"
-                    },
-                    body: JSON.stringify(payload)
-                });
-
-                if (!response.ok) {
-                    const errData = await response.json();
-                    throw new Error(errData.detail || errData.error?.message || `HTTP ${response.status}`);
-                }
-
-                const data = await response.json();
-                const candidate = data.candidates?.[0];
-                const parts = candidate?.content?.parts || [];
-                const functionCallPart = parts.find(p => p.functionCall);
-
-                if (functionCallPart && functionCallPart.functionCall) {
-                    const call = functionCallPart.functionCall;
-                    console.log("[GEMINI] Function Call Requested:", call);
-                    toolTurns++;
-
-                    // 1. Append model functionCall message to history
-                    this.history.push(candidate.content);
-
-                    // 2. Execute local tool function (checks permission or prompts user)
-                    const result = await window.uiController.handleToolCall(call);
-
-                    // 3. Append functionResponse message to history
-                    this.history.push({
-                        role: "function",
-                        parts: [{
-                            functionResponse: {
-                                name: call.name,
-                                response: result
-                            }
-                        }]
+                    const response = await fetch(endpoint, {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify(payload)
                     });
 
-                    // Update content in payload for next iteration
-                    payload.contents = this.history;
-                } else {
-                    hasFunctionCall = false;
-                    const textPart = parts.find(p => p.text);
-                    finalReply = textPart?.text;
+                    if (!response.ok) {
+                        const errData = await response.json();
+                        throw new Error(errData.detail || errData.error?.message || `HTTP ${response.status}`);
+                    }
 
-                    // finishReason === "MAX_TOKENS" means Gemini hit the maxOutputTokens cap and
-                    // stopped mid-answer. Previously this was silently truncated (and the cap kept
-                    // being raised to hide it). Surface it clearly instead: keep whatever text we
-                    // got and append a visible notice so the user knows the reply is incomplete
-                    // and can ask F.R.E.J.A. to continue.
-                    const truncated = candidate?.finishReason === "MAX_TOKENS";
+                    const data = await response.json();
+                    const candidate = data.candidates?.[0];
+                    const parts = candidate?.content?.parts || [];
+                    const functionCallPart = parts.find(p => p.functionCall);
 
-                    if (!finalReply) {
-                        if (truncated) {
-                            // The cap was hit before any text was produced (e.g. a long tool
-                            // preamble). Return a clear notice rather than throwing an opaque error.
-                            return "[TRUNCATED] The response reached the maximum length limit before any text was generated. Please rephrase or ask for a shorter answer.";
+                    if (functionCallPart && functionCallPart.functionCall) {
+                        const call = functionCallPart.functionCall;
+                        console.log("[GEMINI] Function Call Requested:", call);
+                        toolTurns++;
+
+                        this.history.push(candidate.content);
+                        const result = await window.uiController.handleToolCall(call);
+                        this.history.push({
+                            role: "function",
+                            parts: [{ functionResponse: { name: call.name, response: result } }]
+                        });
+                        payload.contents = this.history;
+                    } else {
+                        hasFunctionCall = false;
+                        const textPart = parts.find(p => p.text);
+                        finalReply = textPart?.text;
+                        if (!finalReply) throw new Error("Empty candidate response from AI node.");
+                        this.history.push(candidate.content);
+                        if (onChunk) onChunk(finalReply, true);
+                    }
+                }
+                return finalReply;
+            } catch (e) {
+                console.error("[GEMINI] Tool turn request failure:", e);
+                throw e;
+            }
+        }
+
+        // 4. Default path: Ultra-fast Server-Sent Events (SSE) streaming
+        try {
+            const streamEndpoint = "/api/gemini/stream";
+            const response = await fetch(streamEndpoint, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(payload)
+            });
+
+            if (!response.ok) {
+                const errData = await response.json().catch(() => ({}));
+                throw new Error(errData.detail || `HTTP ${response.status}`);
+            }
+
+            const reader = response.body.getReader();
+            const decoder = new TextDecoder("utf-8");
+            let accumulated = "";
+            let buffer = "";
+
+            while (true) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                buffer += decoder.decode(value, { stream: true });
+                const lines = buffer.split("\n");
+                buffer = lines.pop(); // Keep trailing incomplete line
+
+                for (const line of lines) {
+                    const trimmed = line.trim();
+                    if (!trimmed || !trimmed.startsWith("data:")) continue;
+                    const dataStr = trimmed.substring(5).trim();
+                    if (dataStr === "[DONE]") break;
+                    try {
+                        const parsed = JSON.parse(dataStr);
+                        if (parsed.error) throw new Error(parsed.error);
+                        if (parsed.text) {
+                            accumulated += parsed.text;
+                            if (onChunk) onChunk(parsed.text, false, accumulated);
                         }
-                        throw new Error("Empty candidate response from Gemini neural node.");
+                    } catch (parseErr) {
+                        // Incomplete chunk parse
                     }
-
-                    if (truncated) {
-                        console.warn("[GEMINI] Response truncated (finishReason=MAX_TOKENS).");
-                        finalReply += "\n\n> ⚠️ *[TRUNCATED] The response reached the maximum length limit and may be cut off. Ask me to continue for the rest.*";
-                    }
-
-                    // Append final text model response to history
-                    this.history.push(candidate.content);
                 }
             }
 
-            return finalReply;
+            if (!accumulated.trim()) {
+                throw new Error("Empty response received from streaming endpoint.");
+            }
+
+            this.history.push({
+                role: "model",
+                parts: [{ text: accumulated }]
+            });
+            if (onChunk) onChunk("", true, accumulated);
+            return accumulated;
         } catch (e) {
-            console.error("[GEMINI] API Request failure:", e);
+            console.error("[GEMINI] Streaming API Request failure:", e);
             soundSynth.playError();
-
-            // Clean up the failed context states by removing history back to the user prompt
-            while (this.history.length > 0) {
-                const last = this.history[this.history.length - 1];
+            while (this.history.length > 0 && this.history[this.history.length - 1].role !== 'user') {
                 this.history.pop();
-                if (last.role === 'user') {
-                    break;
-                }
             }
-
-            return `[ANOMALY] Neural Uplink Failed. Could not reach Llama / AI backend. Error: ${e.message}.`;
+            return `[ANOMALY] Neural Uplink Failed. Error: ${e.message}.`;
         }
     }
 }

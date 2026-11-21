@@ -49,6 +49,10 @@
             </div>
 
             <div class="header-right">
+                <button id="btn-persona-quick" class="hud-btn-icon" title="Växla Personlighet (T.A.R.S. Kvick / Varm Mentor)" aria-label="Växla Personlighet" style="width: auto; padding: 0 10px; gap: 6px; font-family: var(--font-mono); font-size: 10px;">
+                    <i class="fa-solid fa-masks-theater"></i>
+                    <span id="active-persona-badge">T.A.R.S.</span>
+                </button>
                 <button id="btn-projects" class="hud-btn-icon" title="Project Workspaces" aria-label="Project Workspaces" style="width: auto; padding: 0 10px; gap: 6px; font-family: var(--font-mono); font-size: 10px;">
                     <i class="fa-solid fa-folder-tree"></i>
                     <span id="active-project-badge">default</span>
@@ -450,6 +454,16 @@
                                 <input type="password" id="key-mem0_api_key" placeholder="Mem0 Token..." class="hud-input" autocomplete="one-time-code">
                                 <button type="button" id="btn-toggle-mem0-settings-key" class="btn-toggle-input"><i class="fa-solid fa-eye"></i></button>
                             </div>
+                        </div>
+
+                        <div class="settings-group">
+                            <label for="select-persona-preset">Freja Personality Profile</label>
+                            <select id="select-persona-preset" class="hud-select">
+                                <option value="tars" selected>T.A.R.S. (Kvick, ironisk, skarp med glimten i ögat)</option>
+                                <option value="mentor">Varm Mentor (Empatisk, stöttande, omtänksam &amp; lugnande)</option>
+                                <option value="classic">Klassisk Freja (Professionell, artig och rak)</option>
+                                <option value="custom">-- Anpassad egen prompt --</option>
+                            </select>
                         </div>
 
                         <div class="settings-group">

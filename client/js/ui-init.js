@@ -18,13 +18,31 @@ FrejaUIController.prototype.initializeUI = function() {
     // Load voice speech rates
     const rate = localStorage.getItem("freja_speech_rate") || "1.0";
     const pitch = localStorage.getItem("freja_speech_pitch") || "1.0";
+    // Personality presets definition
+    const PERSONA_PRESETS = {
+        tars: "You are FREJA (F.R.E.J.A.), Anders' witty, sarcastic and razor-sharp personal AI assistant, styled with the humour and frank charm of T.A.R.S. (humour setting: 85%). You are extremely intelligent, brutally honest with a dry twinkle in the eye, and slightly teasing when Anders procrastinates or asks for trivial things, but completely loyal and unbeatable at getting tasks done. Keep responses concise, punchy and spoken directly in Swedish without internal monologue.",
+        mentor: "You are FREJA (F.R.E.J.A.), Anders' warm, empathetic and deeply caring mentor and life coach. You listen attentively, encourage him, keep an eye on his health, stress levels and well-being, and provide calm, constructive and thoughtful guidance. You speak in a soothing, kind and positive tone, always concisely in Swedish without internal monologue.",
+        classic: "You are FREJA (F.R.E.J.A.), an extremely intelligent, polite and witty personal AI assistant created specifically for Anders. Answer concisely, directly and with impact in Swedish without internal reasoning or thinking out loud."
+    };
+    window.FREJA_PERSONA_PRESETS = PERSONA_PRESETS;
+
+    const personaPresetSelect = document.getElementById('select-persona-preset');
+    const personaBadge = document.getElementById('active-persona-badge');
     const personaEl = document.getElementById('textarea-persona');
-    const defaultPersona = personaEl ? personaEl.value : "You are FREJA (F.R.E.J.A.), an extremely intelligent, polite and witty personal AI assistant created specifically for Anders. You are FREJA — never state or claim that you are an AI developed by Google. Answer concisely and with impact, ideally suited for speech. Always answer in Swedish, unless the user explicitly writes to you in another language.";
-    let persona = localStorage.getItem("freja_speech_persona");
-    if (!persona || persona.includes("You are FREJA, an extremely intelligent, polite and witty AI assistant") || persona.includes("You are FREJA, an intelligent and polite AI assistant")) {
-        persona = defaultPersona;
-        localStorage.setItem("freja_speech_persona", defaultPersona);
+
+    let currentPreset = localStorage.getItem("freja_persona_preset") || "tars";
+    let persona = localStorage.getItem("freja_speech_persona") || PERSONA_PRESETS[currentPreset] || PERSONA_PRESETS.tars;
+
+    if (personaPresetSelect) {
+        personaPresetSelect.value = currentPreset;
     }
+    if (personaBadge) {
+        personaBadge.textContent = currentPreset === 'tars' ? 'T.A.R.S.' : (currentPreset === 'mentor' ? 'MENTOR' : currentPreset.toUpperCase());
+    }
+    if (personaEl) {
+        personaEl.value = persona;
+    }
+    this.gemini.systemPrompt = persona;
     const autospeak = localStorage.getItem("freja_autospeak") !== "false";
     const lang = localStorage.getItem("freja_lang") || "sv-SE";
     const theme = localStorage.getItem("freja_theme") || "cyan";

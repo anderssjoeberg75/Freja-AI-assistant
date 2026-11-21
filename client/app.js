@@ -405,14 +405,40 @@ class FrejaUIController {
             }
         }
         
-        // Request response from Google Gemini Client
-        const response = await this.gemini.generateResponse(text, attachImage);
+        // Create a streaming message bubble for immediate visual feedback
+        const assistantBubble = this.createStreamingMessage();
+        let sentenceSpokenIndex = 0;
+        let speechBuffer = "";
+
+        // Request response from AI with token-level streaming
+        const response = await this.gemini.generateResponse(text, attachImage, (chunk, isDone, fullText) => {
+            if (assistantBubble) {
+                assistantBubble.update(fullText || chunk);
+            }
+            if (chunk) {
+                speechBuffer += chunk;
+                // Early audio pipelining: as soon as a complete sentence is ready (.!? followed by space or newline),
+                // speak it immediately so the user hears voice while the rest is being generated.
+                const sentenceMatch = speechBuffer.match(/(.+?[.!?])(?:\s+|\n+|$)/);
+                if (sentenceMatch && sentenceMatch[1] && sentenceMatch[1].trim().length > 6) {
+                    const sentence = sentenceMatch[1].trim();
+                    speechBuffer = speechBuffer.substring(sentenceMatch[0].length);
+                    if (this.speech && this.speech.autoSpeak) {
+                        this.speech.speak(sentence);
+                    }
+                }
+            }
+        });
         
-        this.writeLog("RESPONSE SECURED. INITIATING AUDIO SYNTHESIS", "gemini");
-        this.appendChatMessage("assistant", response, true);
+        this.writeLog("RESPONSE SECURED. FINALIZING AUDIO", "gemini");
+        if (assistantBubble) {
+            assistantBubble.finalize(response);
+        }
         
-        // Synthesize response speech audio
-        await this.speech.speak(response);
+        // Speak any remaining leftover text in the speechBuffer
+        if (speechBuffer && speechBuffer.trim().length > 0 && this.speech && this.speech.autoSpeak) {
+            await this.speech.speak(speechBuffer.trim());
+        }
 
         // Add exchange to memory store asynchronously in background
         if (this.memory && this.memory.enabled) {
@@ -473,6 +499,63 @@ class FrejaUIController {
         } catch (e) {
             console.error("Failed to load chat history:", e);
         }
+    }
+
+    createStreamingMessage() {
+        const chatHistory = document.getElementById('chat-history');
+        if (!chatHistory) return null;
+
+        const msgDiv = document.createElement('div');
+        msgDiv.className = 'chat-msg assistant-msg';
+        msgDiv.innerHTML = `
+            <div class="msg-sender">[FREJA]</div>
+            <div class="msg-content" style="position: relative; padding-right: 28px;">
+                <span class="stream-text"></span>
+                <span class="stream-cursor" style="display: inline-block; width: 6px; height: 12px; background: var(--color-primary, #00f0ff); margin-left: 3px; vertical-align: middle; animation: blink 0.8s infinite;"></span>
+            </div>
+        `;
+        chatHistory.appendChild(msgDiv);
+        chatHistory.scrollTop = chatHistory.scrollHeight;
+
+        const contentDiv = msgDiv.querySelector('.msg-content');
+        const textSpan = msgDiv.querySelector('.stream-text');
+        const cursor = msgDiv.querySelector('.stream-cursor');
+
+        return {
+            update: (text) => {
+                if (textSpan) {
+                    textSpan.innerHTML = this.parseMarkdown(text);
+                }
+                chatHistory.scrollTop = chatHistory.scrollHeight;
+            },
+            finalize: (fullText) => {
+                if (cursor) cursor.remove();
+                if (contentDiv) {
+                    const formatted = this.parseMarkdown(fullText);
+                    contentDiv.innerHTML = `
+                        ${formatted}
+                        <button class="btn-copy-msg" title="Kopiera svar" aria-label="Kopiera svar" style="position: absolute; top: 8px; right: 8px; background: transparent; border: none; color: var(--color-text-muted); cursor: pointer; font-size: 11px; transition: color 0.2s;" onmouseover="this.style.color='var(--color-primary)'" onmouseout="this.style.color='var(--color-text-muted)'">
+                            <i class="fa-regular fa-copy"></i>
+                        </button>
+                    `;
+                    const copyBtn = contentDiv.querySelector('.btn-copy-msg');
+                    if (copyBtn) {
+                        copyBtn.addEventListener('click', () => {
+                            if (navigator.clipboard) {
+                                navigator.clipboard.writeText(fullText);
+                            }
+                            const icon = copyBtn.querySelector('i');
+                            if (icon) icon.className = 'fa-solid fa-check';
+                            setTimeout(() => {
+                                if (icon) icon.className = 'fa-regular fa-copy';
+                            }, 2000);
+                        });
+                    }
+                }
+                this.saveChatMessage('assistant', fullText);
+                chatHistory.scrollTop = chatHistory.scrollHeight;
+            }
+        };
     }
 
     appendChatMessage(sender, text, saveToDb = false) {

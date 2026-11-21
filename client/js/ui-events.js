@@ -381,6 +381,47 @@ FrejaUIController.prototype.bindEvents = function () {
         modalSettings.classList.remove('active');
     });
 
+    // Quick persona switch button in the HUD header
+    const btnPersonaQuick = document.getElementById('btn-persona-quick');
+    const selectPersonaPreset = document.getElementById('select-persona-preset');
+    const badgePersona = document.getElementById('active-persona-badge');
+    const textareaPersona = document.getElementById('textarea-persona');
+
+    const applyPersona = (presetKey) => {
+        const presets = window.FREJA_PERSONA_PRESETS || {};
+        const text = presets[presetKey] || presets.tars;
+        localStorage.setItem("freja_persona_preset", presetKey);
+        localStorage.setItem("freja_speech_persona", text);
+        if (selectPersonaPreset) selectPersonaPreset.value = presetKey;
+        if (badgePersona) badgePersona.textContent = presetKey === 'tars' ? 'T.A.R.S.' : (presetKey === 'mentor' ? 'MENTOR' : presetKey.toUpperCase());
+        if (textareaPersona) textareaPersona.value = text;
+        if (self.gemini) self.gemini.systemPrompt = text;
+
+        // Visual sound & feedback
+        if (window.soundSynth) soundSynth.playNotify();
+        if (window.visualizer) {
+            window.visualizer.setThemeHue(presetKey === 'tars' ? 188 : 42); // Cyan for TARS, warm amber for Mentor
+            window.visualizer.triggerReaction();
+        }
+        self.writeLog(`PERSONA PROFILE ENGAGED: ${presetKey === 'tars' ? 'T.A.R.S. (KVICK/IRONISK)' : 'VARM MENTOR (OMTÄNKSAM)'}`, "sys");
+    };
+
+    if (btnPersonaQuick) {
+        btnPersonaQuick.addEventListener('click', () => {
+            const current = localStorage.getItem("freja_persona_preset") || "tars";
+            const next = current === "tars" ? "mentor" : "tars";
+            applyPersona(next);
+        });
+    }
+
+    if (selectPersonaPreset) {
+        selectPersonaPreset.addEventListener('change', () => {
+            if (selectPersonaPreset.value !== 'custom') {
+                applyPersona(selectPersonaPreset.value);
+            }
+        });
+    }
+
     // Backend system logs toggle & refresh in settings modal
     const detailsSystemLogs = document.getElementById('details-system-logs');
     if (detailsSystemLogs) {
@@ -809,6 +850,15 @@ FrejaUIController.prototype.bindEvents = function () {
         const sliderPitch = document.getElementById('slider-pitch');
         if (sliderRate) localStorage.setItem("freja_speech_rate", sliderRate.value);
         if (sliderPitch) localStorage.setItem("freja_speech_pitch", sliderPitch.value);
+
+        const personaPresetSelect = document.getElementById('select-persona-preset');
+        if (personaPresetSelect) {
+            localStorage.setItem("freja_persona_preset", personaPresetSelect.value);
+            const personaBadge = document.getElementById('active-persona-badge');
+            if (personaBadge) {
+                personaBadge.textContent = personaPresetSelect.value === 'tars' ? 'T.A.R.S.' : (personaPresetSelect.value === 'mentor' ? 'MENTOR' : personaPresetSelect.value.toUpperCase());
+            }
+        }
 
         const personaEl = document.getElementById('textarea-persona');
         if (personaEl) {
