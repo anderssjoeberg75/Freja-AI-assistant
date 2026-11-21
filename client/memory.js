@@ -210,6 +210,15 @@ Assistent: "${assistantMsg}"`;
                 const city = userMsg.substring(userMsg.toLowerCase().indexOf("i ") + 2).trim().split(/[ .,!]/)[0];
                 extractedFacts.push(`Anders bor i ${city}.`);
             }
+
+            // Fallback conversational capture: ensure meaningful user stories & shares are always preserved
+            if (extractedFacts.length === 0 && userMsg && userMsg.trim().length > 12) {
+                const trimmed = userMsg.trim();
+                const isCommand = /^(öppna|starta|kör|hjälp|rensa|visa|ta bild|selfie|avsluta|stäng|omstart)\b/i.test(trimmed);
+                if (!isCommand) {
+                    extractedFacts.push(`Anders delade: "${trimmed.replace(/\s+/g, ' ')}"`);
+                }
+            }
         }
 
         // Commit facts to localStorage if newly discovered
