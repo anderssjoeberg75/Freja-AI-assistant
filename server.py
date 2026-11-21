@@ -48,6 +48,7 @@ from backend.routes.projects import router as projects_router
 from backend.routes.web_agent import router as web_agent_router
 from backend.routes.optics import router as optics_router
 from backend.routes.voicestudio_proxy import router as voicestudio_router
+from backend.routes.edge_tts_route import router as edge_tts_router
 
 # Initialize the database schemas
 init_db()
@@ -151,6 +152,7 @@ app.include_router(projects_router)
 app.include_router(web_agent_router)
 app.include_router(optics_router)
 app.include_router(voicestudio_router)
+app.include_router(edge_tts_router)
 
 # Paths
 CLIENT_DIR = os.path.join(PROJECT_ROOT, "client")

@@ -349,6 +349,20 @@ class FrejaSpeechEngine {
         const activePreset = localStorage.getItem("freja_persona_preset");
         const activePersona = window.FREJA_PERSONAS ? window.FREJA_PERSONAS[activePreset] : null;
 
+        // Check if Edge Neural TTS is requested (e.g. edge:sv-SE-SofieNeural or voiceEngine: 'edge')
+        const isEdge = (activePersona && activePersona.voiceEngine === 'edge') ||
+                       (this.elevenVoice && this.elevenVoice.startsWith('edge:')) ||
+                       (activePersona && activePersona.voiceId && activePersona.voiceId.includes('Neural'));
+
+        if (isEdge) {
+            const edgeVoice = (activePersona && activePersona.voiceId && (activePersona.voiceEngine === 'edge' || activePersona.voiceId.includes('Neural')))
+                ? activePersona.voiceId
+                : (this.elevenVoice.startsWith('edge:') ? this.elevenVoice.replace('edge:', '') : 'sv-SE-SofieNeural');
+            const pitch = (activePersona && activePersona.pitch) || '-6Hz';
+            const rate = (activePersona && activePersona.rate) || '-3%';
+            return this.speakEdgeTts(cleanText, wasListening, edgeVoice, pitch, rate);
+        }
+
         // Check if VoiceStudio is requested (either by persona or setting)
         const isVoiceStudio = (activePersona && activePersona.voiceEngine === 'voicestudio') ||
                               this.elevenVoice === 'voicestudio' ||
@@ -488,6 +502,95 @@ class FrejaSpeechEngine {
                 const source = soundSynth.ctx.createBufferSource();
                 source.buffer = audioBuffer;
                 // Connect to visualizer AND main outputs
+                source.connect(soundSynth.analyser);
+                source.connect(soundSynth.ctx.destination);
+                source.onended = () => playClip(index + 1);
+                source.start(0);
+                this.activeElevenNode = source;
+            };
+
+            playClip(0);
+        });
+    }
+
+    /**
+     * Speaks via Microsoft Edge Neural TTS.
+     * High-fidelity, native Swedish neural voices, zero-cost, unlimited characters.
+     */
+    speakEdgeTts(text, wasListening, voice = "sv-SE-SofieNeural", pitch = "-6Hz", rate = "-3%") {
+        return new Promise((resolve) => {
+            console.log(`[EDGE-TTS] Requesting neural speech synthesis (${voice}, pitch: ${pitch})...`);
+            document.getElementById('vocal-status').textContent = "SPEAKING";
+            document.getElementById('vocal-status').classList.add('active');
+            if (window.visualizer) {
+                window.visualizer.state = 'SPEAKING';
+            }
+
+            const token = (this.speechToken = (this.speechToken || 0) + 1);
+            const endpoint = `/api/edge/tts`;
+
+            const fetchClip = (chunk) => fetch(endpoint, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    text: chunk,
+                    voice: voice,
+                    pitch: pitch,
+                    rate: rate
+                })
+            }).then(async (response) => {
+                if (!response.ok) {
+                    const errText = await response.text();
+                    throw new Error(`HTTP ${response.status}: ${errText}`);
+                }
+                return response.arrayBuffer();
+            });
+
+            const chunks = this.splitForSpeech(text);
+            const clips = chunks.map(fetchClip);
+            clips.forEach(c => c.catch(() => {}));
+
+            const finishSpeaking = () => {
+                this.isSpeaking = false;
+                console.log("[EDGE-TTS] Audio playing finished");
+                document.getElementById('vocal-status').textContent = wasListening ? "LISTENING" : "STANDBY";
+                if (!wasListening) {
+                    document.getElementById('vocal-status').classList.remove('active');
+                }
+                if (window.visualizer) {
+                    window.visualizer.state = wasListening ? 'LISTENING' : 'SLEEPING';
+                }
+                if (wasListening && !this.isListening) {
+                    setTimeout(() => this.startListening(), 200);
+                }
+                resolve();
+            };
+
+            const playClip = async (index) => {
+                if (token !== this.speechToken) { resolve(); return; }
+                if (index >= clips.length) { finishSpeaking(); return; }
+                let arrayBuffer;
+                try {
+                    arrayBuffer = await clips[index];
+                } catch (e) {
+                    console.error("[EDGE-TTS] Synthesis failed:", e);
+                    if (window.uiController) {
+                        window.uiController.writeLog(`EDGE-TTS ERROR: ${e.message.substring(0, 45)}...`, 'err');
+                    }
+                    console.log("[EDGE-TTS] Falling back to native browser speech synthesis");
+                    this.speakNative(chunks.slice(index).join(' '), wasListening).then(resolve);
+                    return;
+                }
+                if (token !== this.speechToken) { resolve(); return; }
+
+                if (!soundSynth.initialized) {
+                    soundSynth.init();
+                }
+                soundSynth.resume();
+
+                const audioBuffer = await soundSynth.ctx.decodeAudioData(arrayBuffer);
+                const source = soundSynth.ctx.createBufferSource();
+                source.buffer = audioBuffer;
                 source.connect(soundSynth.analyser);
                 source.connect(soundSynth.ctx.destination);
                 source.onended = () => playClip(index + 1);
