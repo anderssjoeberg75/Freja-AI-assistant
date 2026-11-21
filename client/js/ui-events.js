@@ -417,11 +417,12 @@ FrejaUIController.prototype.bindEvents = function () {
                 if (selectElevenVoiceEl) selectElevenVoiceEl.value = "edge:" + config.voiceId;
             } else if (config.voiceEngine === 'voicestudio') {
                 self.speech.voiceEngine = "voicestudio";
-                self.speech.elevenVoice = "voicestudio:" + config.voiceId;
+                const vId = config.voiceId.startsWith('voicestudio:') ? config.voiceId : ("voicestudio:" + config.voiceId);
+                self.speech.elevenVoice = vId;
                 localStorage.setItem("freja_voice_engine", "voicestudio");
-                localStorage.setItem("freja_eleven_voice", "voicestudio:" + config.voiceId);
+                localStorage.setItem("freja_eleven_voice", vId);
                 const selectElevenVoiceEl = document.getElementById('select-eleven-voice');
-                if (selectElevenVoiceEl) selectElevenVoiceEl.value = "voicestudio:" + config.voiceId;
+                if (selectElevenVoiceEl) selectElevenVoiceEl.value = vId;
             } else {
                 self.speech.voiceEngine = "elevenlabs";
                 self.speech.elevenVoice = config.voiceId;

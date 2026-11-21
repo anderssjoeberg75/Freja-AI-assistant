@@ -30,7 +30,7 @@ FrejaUIController.prototype.initializeUI = function() {
     const personaBadge = document.getElementById('active-persona-badge');
     const personaEl = document.getElementById('textarea-persona');
 
-    const PERSONA_VERSION = "2026-11-21-v19";
+    const PERSONA_VERSION = "2026-11-21-v20";
     const lastPersonaVersion = localStorage.getItem("freja_persona_version");
 
     let currentPreset = localStorage.getItem("freja_persona_preset") || "classic";
@@ -99,7 +99,7 @@ FrejaUIController.prototype.initializeUI = function() {
         localStorage.removeItem("freja_eleven_apikey");
     }
     let elevenVoice = localStorage.getItem("freja_eleven_voice");
-    if (!elevenVoice || elevenVoice === "21m00Tcm4TlvDq8ikWAM" || elevenVoice === "EXAVITQu4vr4xnSDxMaL" || elevenVoice === "aSLKtNoVBZlxQEMsnGL2" || elevenVoice.includes("Gunilla")) {
+    if (!elevenVoice || elevenVoice === "21m00Tcm4TlvDq8ikWAM" || elevenVoice === "EXAVITQu4vr4xnSDxMaL" || elevenVoice === "aSLKtNoVBZlxQEMsnGL2" || elevenVoice.includes("Gunilla") || elevenVoice === "voicestudio:alloy") {
         elevenVoice = "voicestudio:Jarvis";
         localStorage.setItem("freja_eleven_voice", elevenVoice);
     }
