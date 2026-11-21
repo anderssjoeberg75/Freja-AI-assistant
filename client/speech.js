@@ -297,6 +297,8 @@ class FrejaSpeechEngine {
      */
     stopSpeaking(reason = "manual") {
         this.speechToken = (this.speechToken || 0) + 1;
+        this.speechQueue = [];
+        this.isDrainingQueue = false;
         this.isSpeaking = false;
         if (this.activeElevenNode) {
             try {
@@ -322,25 +324,61 @@ class FrejaSpeechEngine {
     }
 
     /**
-     * Master speak trigger. Chooses ElevenLabs if credentialed, or falls back to SpeechSynthesis natively.
+     * Master speak trigger. Queues text chunks so that sequential sentences
+     * from streaming responses play in natural order without cutting each other off.
      */
     speak(text) {
         if (!this.autoSpeak) {
             return Promise.resolve();
         }
 
-        // Cancel any active ElevenLabs stream (and its queued chunks) before speaking anew
-        this.stopSpeaking("new-utterance");
+        const cleanText = this.cleanTextForSpeech(text);
+        if (!cleanText) {
+            return Promise.resolve();
+        }
 
+        this.speechQueue = this.speechQueue || [];
+        return new Promise((resolve) => {
+            this.speechQueue.push({ text: cleanText, resolve });
+            this.drainQueue();
+        });
+    }
+
+    async drainQueue() {
+        if (this.isDrainingQueue) return;
+        this.isDrainingQueue = true;
+
+        while (this.speechQueue && this.speechQueue.length > 0) {
+            const item = this.speechQueue.shift();
+            try {
+                await this.executeUtterance(item.text);
+            } catch (err) {
+                console.warn("[SPEECH] Utterance execution failed:", err);
+            }
+            if (item.resolve) item.resolve();
+        }
+
+        this.isDrainingQueue = false;
+        this.isSpeaking = false;
+        const wasListening = this.isListening;
+        const vocalStatus = document.getElementById('vocal-status');
+        if (vocalStatus) {
+            vocalStatus.textContent = wasListening ? "LISTENING" : "STANDBY";
+            if (!wasListening) vocalStatus.classList.remove('active');
+        }
+        if (window.visualizer) {
+            window.visualizer.state = wasListening ? 'LISTENING' : 'SLEEPING';
+        }
+        if (wasListening && !this.isListening) {
+            setTimeout(() => this.startListening(), 200);
+        }
+    }
+
+    executeUtterance(cleanText) {
         const wasListening = this.isListening;
         // Only suspend recognition while speaking if Barge-In is disabled
         if (wasListening && !this.bargeInEnabled && this.recognition) {
             this.recognition.abort();
-        }
-
-        const cleanText = this.cleanTextForSpeech(text);
-        if (!cleanText) {
-            return Promise.resolve();
         }
 
         this.isSpeaking = true;
@@ -418,8 +456,7 @@ class FrejaSpeechEngine {
                 window.visualizer.state = 'SPEAKING';
             }
 
-            // A newer speak() call bumps the token; stale chains then stop quietly.
-            const token = (this.speechToken = (this.speechToken || 0) + 1);
+            const sessionToken = (this.speechToken = this.speechToken || 1);
             const activePreset = localStorage.getItem("freja_persona_preset");
             const activePersona = window.FREJA_PERSONAS ? window.FREJA_PERSONAS[activePreset] : null;
             const voiceId = (activePersona && activePersona.voiceId)
@@ -459,23 +496,24 @@ class FrejaSpeechEngine {
             clips.forEach(c => c.catch(() => {}));  // errors are handled where each is awaited
 
             const finishSpeaking = () => {
-                this.isSpeaking = false;
-                console.log("[ELEVENLABS] Audio playing finished");
-                document.getElementById('vocal-status').textContent = wasListening ? "LISTENING" : "STANDBY";
-                if (!wasListening) {
-                    document.getElementById('vocal-status').classList.remove('active');
-                }
-                if (window.visualizer) {
-                    window.visualizer.state = wasListening ? 'LISTENING' : 'SLEEPING';
-                }
-                if (wasListening && !this.isListening) {
-                    setTimeout(() => this.startListening(), 200);
+                if (!this.speechQueue || this.speechQueue.length === 0) {
+                    this.isSpeaking = false;
+                    document.getElementById('vocal-status').textContent = wasListening ? "LISTENING" : "STANDBY";
+                    if (!wasListening) {
+                        document.getElementById('vocal-status').classList.remove('active');
+                    }
+                    if (window.visualizer) {
+                        window.visualizer.state = wasListening ? 'LISTENING' : 'SLEEPING';
+                    }
+                    if (wasListening && !this.isListening) {
+                        setTimeout(() => this.startListening(), 200);
+                    }
                 }
                 resolve();
             };
 
             const playClip = async (index) => {
-                if (token !== this.speechToken) { resolve(); return; }
+                if (this.speechToken !== sessionToken) { resolve(); return; }
                 if (index >= clips.length) { finishSpeaking(); return; }
                 let arrayBuffer;
                 try {
@@ -491,7 +529,7 @@ class FrejaSpeechEngine {
                     this.speakNative(chunks.slice(index).join(' '), wasListening).then(resolve);
                     return;
                 }
-                if (token !== this.speechToken) { resolve(); return; }
+                if (this.speechToken !== sessionToken) { resolve(); return; }
 
                 if (!soundSynth.initialized) {
                     soundSynth.init();
@@ -526,7 +564,7 @@ class FrejaSpeechEngine {
                 window.visualizer.state = 'SPEAKING';
             }
 
-            const token = (this.speechToken = (this.speechToken || 0) + 1);
+            const sessionToken = (this.speechToken = this.speechToken || 1);
             const endpoint = `/api/edge/tts`;
 
             const fetchClip = (chunk) => fetch(endpoint, {
@@ -551,23 +589,24 @@ class FrejaSpeechEngine {
             clips.forEach(c => c.catch(() => {}));
 
             const finishSpeaking = () => {
-                this.isSpeaking = false;
-                console.log("[EDGE-TTS] Audio playing finished");
-                document.getElementById('vocal-status').textContent = wasListening ? "LISTENING" : "STANDBY";
-                if (!wasListening) {
-                    document.getElementById('vocal-status').classList.remove('active');
-                }
-                if (window.visualizer) {
-                    window.visualizer.state = wasListening ? 'LISTENING' : 'SLEEPING';
-                }
-                if (wasListening && !this.isListening) {
-                    setTimeout(() => this.startListening(), 200);
+                if (!this.speechQueue || this.speechQueue.length === 0) {
+                    this.isSpeaking = false;
+                    document.getElementById('vocal-status').textContent = wasListening ? "LISTENING" : "STANDBY";
+                    if (!wasListening) {
+                        document.getElementById('vocal-status').classList.remove('active');
+                    }
+                    if (window.visualizer) {
+                        window.visualizer.state = wasListening ? 'LISTENING' : 'SLEEPING';
+                    }
+                    if (wasListening && !this.isListening) {
+                        setTimeout(() => this.startListening(), 200);
+                    }
                 }
                 resolve();
             };
 
             const playClip = async (index) => {
-                if (token !== this.speechToken) { resolve(); return; }
+                if (this.speechToken !== sessionToken) { resolve(); return; }
                 if (index >= clips.length) { finishSpeaking(); return; }
                 let arrayBuffer;
                 try {
@@ -581,7 +620,7 @@ class FrejaSpeechEngine {
                     this.speakNative(chunks.slice(index).join(' '), wasListening).then(resolve);
                     return;
                 }
-                if (token !== this.speechToken) { resolve(); return; }
+                if (this.speechToken !== sessionToken) { resolve(); return; }
 
                 if (!soundSynth.initialized) {
                     soundSynth.init();
@@ -615,7 +654,7 @@ class FrejaSpeechEngine {
                 window.visualizer.state = 'SPEAKING';
             }
 
-            const token = (this.speechToken = (this.speechToken || 0) + 1);
+            const sessionToken = (this.speechToken = this.speechToken || 1);
             const endpoint = `/api/voicestudio/tts`;
 
             const fetchClip = (chunk) => fetch(endpoint, {
@@ -638,23 +677,24 @@ class FrejaSpeechEngine {
             clips.forEach(c => c.catch(() => {}));
 
             const finishSpeaking = () => {
-                this.isSpeaking = false;
-                console.log("[VOICESTUDIO] Audio playing finished");
-                document.getElementById('vocal-status').textContent = wasListening ? "LISTENING" : "STANDBY";
-                if (!wasListening) {
-                    document.getElementById('vocal-status').classList.remove('active');
-                }
-                if (window.visualizer) {
-                    window.visualizer.state = wasListening ? 'LISTENING' : 'SLEEPING';
-                }
-                if (wasListening && !this.isListening) {
-                    setTimeout(() => this.startListening(), 200);
+                if (!this.speechQueue || this.speechQueue.length === 0) {
+                    this.isSpeaking = false;
+                    document.getElementById('vocal-status').textContent = wasListening ? "LISTENING" : "STANDBY";
+                    if (!wasListening) {
+                        document.getElementById('vocal-status').classList.remove('active');
+                    }
+                    if (window.visualizer) {
+                        window.visualizer.state = wasListening ? 'LISTENING' : 'SLEEPING';
+                    }
+                    if (wasListening && !this.isListening) {
+                        setTimeout(() => this.startListening(), 200);
+                    }
                 }
                 resolve();
             };
 
             const playClip = async (index) => {
-                if (token !== this.speechToken) { resolve(); return; }
+                if (this.speechToken !== sessionToken) { resolve(); return; }
                 if (index >= clips.length) { finishSpeaking(); return; }
                 let arrayBuffer;
                 try {
@@ -668,7 +708,7 @@ class FrejaSpeechEngine {
                     this.speakNative(chunks.slice(index).join(' '), wasListening).then(resolve);
                     return;
                 }
-                if (token !== this.speechToken) { resolve(); return; }
+                if (this.speechToken !== sessionToken) { resolve(); return; }
 
                 if (!soundSynth.initialized) {
                     soundSynth.init();

@@ -334,6 +334,9 @@ class FrejaUIController {
      * Executes conversational transactions, drawing replies and managing long-term memory encodes.
      */
     async processUserQuery(text) {
+        if (this.speech) {
+            this.speech.stopSpeaking("new-user-query");
+        }
         const cleanText = text.trim().toLowerCase();
         const cleanTextNoPunct = cleanText.replace(/[.,\/#!$%\^&\*;:{}=\-_`~()?]/g, "");
         // Swedish stop-words the user actually speaks: "avbryt" = cancel, "stoppa"/"sluta" = stop.
@@ -417,13 +420,13 @@ class FrejaUIController {
             }
             if (chunk) {
                 speechBuffer += chunk;
-                // Early audio pipelining: as soon as a complete sentence is ready (.!? followed by space or newline),
-                // speak it immediately so the user hears voice while the rest is being generated.
-                const sentenceMatch = speechBuffer.match(/(.+?[.!?])(?:\s+|\n+|$)/);
-                if (sentenceMatch && sentenceMatch[1] && sentenceMatch[1].trim().length > 6) {
+                // Early audio pipelining: as soon as a complete sentence is ready,
+                // enqueue it immediately so voice playback starts while remaining text generates.
+                let sentenceMatch;
+                while ((sentenceMatch = speechBuffer.match(/^([^.!?…\n]+[.!?…])(?:\s+|\n+)/)) !== null) {
                     const sentence = sentenceMatch[1].trim();
                     speechBuffer = speechBuffer.substring(sentenceMatch[0].length);
-                    if (this.speech && this.speech.autoSpeak) {
+                    if (sentence.length > 3 && this.speech && this.speech.autoSpeak) {
                         this.speech.speak(sentence);
                     }
                 }
