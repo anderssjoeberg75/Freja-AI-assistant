@@ -389,27 +389,34 @@ FrejaUIController.prototype.bindEvents = function () {
 
     const applyPersona = (presetKey) => {
         const presets = window.FREJA_PERSONA_PRESETS || {};
-        const text = presets[presetKey] || presets.tars;
+        const config = window.FREJA_PERSONAS ? window.FREJA_PERSONAS[presetKey] : null;
+        const text = presets[presetKey] || presets.tars || "";
         localStorage.setItem("freja_persona_preset", presetKey);
         localStorage.setItem("freja_speech_persona", text);
         if (selectPersonaPreset) selectPersonaPreset.value = presetKey;
-        if (badgePersona) badgePersona.textContent = presetKey === 'tars' ? 'T.A.R.S.' : (presetKey === 'mentor' ? 'MENTOR' : presetKey.toUpperCase());
+        if (badgePersona) {
+            badgePersona.textContent = config ? config.badge : presetKey.toUpperCase();
+        }
         if (textareaPersona) textareaPersona.value = text;
         if (self.gemini) self.gemini.systemPrompt = text;
 
         // Visual sound & feedback
         if (window.soundSynth) soundSynth.playNotify();
         if (window.visualizer) {
-            window.visualizer.setThemeHue(presetKey === 'tars' ? 188 : 42); // Cyan for TARS, warm amber for Mentor
+            const hues = { tars: 188, mentor: 42, gunilla: 320, classic: 205 };
+            window.visualizer.setThemeHue(hues[presetKey] !== undefined ? hues[presetKey] : 188);
             window.visualizer.triggerReaction();
         }
-        self.writeLog(`PERSONA PROFILE ENGAGED: ${presetKey === 'tars' ? 'T.A.R.S. (KVICK/IRONISK)' : 'VARM MENTOR (OMTÄNKSAM)'}`, "sys");
+        const personaDisplayName = config ? config.name : presetKey.toUpperCase();
+        self.writeLog(`PERSONA PROFILE ENGAGED: ${personaDisplayName}`, "sys");
     };
 
     if (btnPersonaQuick) {
         btnPersonaQuick.addEventListener('click', () => {
+            const available = Object.keys(window.FREJA_PERSONAS || { tars: 1, mentor: 1, gunilla: 1, classic: 1 });
             const current = localStorage.getItem("freja_persona_preset") || "tars";
-            const next = current === "tars" ? "mentor" : "tars";
+            const currentIdx = available.indexOf(current);
+            const next = available[(currentIdx + 1) % available.length] || "tars";
             applyPersona(next);
         });
     }
@@ -856,7 +863,8 @@ FrejaUIController.prototype.bindEvents = function () {
             localStorage.setItem("freja_persona_preset", personaPresetSelect.value);
             const personaBadge = document.getElementById('active-persona-badge');
             if (personaBadge) {
-                personaBadge.textContent = personaPresetSelect.value === 'tars' ? 'T.A.R.S.' : (personaPresetSelect.value === 'mentor' ? 'MENTOR' : personaPresetSelect.value.toUpperCase());
+                const config = window.FREJA_PERSONAS ? window.FREJA_PERSONAS[personaPresetSelect.value] : null;
+                personaBadge.textContent = config ? config.badge : personaPresetSelect.value.toUpperCase();
             }
         }
 

@@ -37,7 +37,8 @@ FrejaUIController.prototype.initializeUI = function() {
         personaPresetSelect.value = currentPreset;
     }
     if (personaBadge) {
-        personaBadge.textContent = currentPreset === 'tars' ? 'T.A.R.S.' : (currentPreset === 'mentor' ? 'MENTOR' : currentPreset.toUpperCase());
+        const config = window.FREJA_PERSONAS ? window.FREJA_PERSONAS[currentPreset] : null;
+        personaBadge.textContent = config ? config.badge : (currentPreset === 'tars' ? 'T.A.R.S.' : (currentPreset === 'mentor' ? 'MENTOR' : currentPreset.toUpperCase()));
     }
     if (personaEl) {
         personaEl.value = persona;
