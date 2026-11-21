@@ -13,6 +13,14 @@ Status: `todo · in-progress · review · blocked · done` · Priority: `P1 · P
 
 ## Active
 
+### [T-118] Persona Rollback: Restore Clean Freja AI Assistant + VoiceStudio Default & Llama LLM
+- Owner: antigravity
+- Status: done
+- Priority: P1
+- Created-by: anders
+- Files: `client/index.html`, `client/app.js`, `client/gemini.js`, `client/speech.js`, `client/memory.js`, `client/js/ui-init.js`, `client/js/ui-events.js`, `client/js/personas/classic.js`, `client/js/personas/tars.js`, `client/js/personas/mentor.js`, `client/js/personas/gunilla.js` (deleted), `backend/services/tool_registry/companion_media.py`
+- Spec: Restored Freja to her clean AI assistant architecture prior to Gunilla companion persona. Kept VoiceStudio (`voicestudio:Jarvis` on `http://192.168.107.15:3900` with graceful Edge TTS fallback) and local Llama (`gemma4:12b` on `http://192.168.107.15:11434` / `keys.db`). Removed Gunilla persona file, Gunilla options from HUD dropdowns, companion/toyboy overrides, and Mmm/question stripping filters. Default persona reset to Classic Freja (`classic`). Passed full test suite (394 passed, 4 skipped) and verified clean UI loading.
+
 ### [T-117] Security Hardening: Workspace / Web Agent / Optics Routes
 - Owner: claude
 - Status: done

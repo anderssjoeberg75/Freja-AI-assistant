@@ -438,8 +438,8 @@ FrejaUIController.prototype.bindEvents = function () {
         // Visual sound & feedback
         if (window.soundSynth) soundSynth.playNotify();
         if (window.visualizer) {
-            const hues = { tars: 188, mentor: 42, gunilla: 320, classic: 205 };
-            window.visualizer.setThemeHue(hues[presetKey] !== undefined ? hues[presetKey] : 188);
+            const hues = { classic: 205, tars: 188, mentor: 42 };
+            window.visualizer.setThemeHue(hues[presetKey] !== undefined ? hues[presetKey] : 205);
             window.visualizer.triggerReaction();
         }
         const personaDisplayName = config ? config.name : presetKey.toUpperCase();
@@ -448,8 +448,8 @@ FrejaUIController.prototype.bindEvents = function () {
 
     if (btnPersonaQuick) {
         btnPersonaQuick.addEventListener('click', () => {
-            const available = Object.keys(window.FREJA_PERSONAS || { tars: 1, mentor: 1, gunilla: 1, classic: 1 });
-            const current = localStorage.getItem("freja_persona_preset") || "tars";
+            const available = Object.keys(window.FREJA_PERSONAS || { classic: 1, tars: 1, mentor: 1 });
+            const current = localStorage.getItem("freja_persona_preset") || "classic";
             const currentIdx = available.indexOf(current);
             const next = available[(currentIdx + 1) % available.length] || "tars";
             applyPersona(next);

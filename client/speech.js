@@ -64,8 +64,8 @@ class FrejaSpeechEngine {
         // ElevenLabs API Configurations
         this.elevenApiKey = localStorage.getItem("freja_eleven_apikey") || "";
         let savedVoice = localStorage.getItem("freja_eleven_voice");
-        if (!savedVoice || savedVoice === "21m00Tcm4TlvDq8ikWAM" || savedVoice === "EXAVITQu4vr4xnSDxMaL") {
-            savedVoice = "edge:sv-SE-SofieNeural";
+        if (!savedVoice || savedVoice === "21m00Tcm4TlvDq8ikWAM" || savedVoice === "EXAVITQu4vr4xnSDxMaL" || savedVoice === "aSLKtNoVBZlxQEMsnGL2" || savedVoice.includes("Gunilla")) {
+            savedVoice = "voicestudio:Jarvis";
             localStorage.setItem("freja_eleven_voice", savedVoice);
         }
         this.elevenVoice = savedVoice;

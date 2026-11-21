@@ -80,9 +80,6 @@ class GeminiClient {
         const matchCoding = /\b(kod|koda|funktion|fil|läs|granska|audit|analysera|bugg|fel|python|javascript|projekt|arkitektur|omniroute|antigravity|codex|förbättr|prestanda)\b/i.test(text);
         const matchLearning = /\b(lär dig|studera|kunskap|ämne|forsk|djupdyk|kurs)\b/i.test(text);
         const matchMedia = /\b(selfi|selfie|selfies|selfys|foto|foton|fotograf|bild|bilder|knäpp|plåta|fota|visa dig|visa mig|hur ser du ut|kort på dig|kamera|video|videomeddelande|porträtt|ta bild|ta en bild|skicka bild|skicka selfie|foto på dig)\b/i.test(text);
-        const currentPreset = localStorage.getItem("freja_persona_preset") || "";
-        const currentPersona = window.FREJA_PERSONAS ? window.FREJA_PERSONAS[currentPreset] : null;
-        const isCompanionPersona = (currentPersona && currentPersona.companion) || currentPreset === "gunilla";
 
         return allDeclarations.filter(decl => {
             const name = decl.name || "";
@@ -109,11 +106,8 @@ class GeminiClient {
         const video = document.getElementById('webcam-video');
         if (!video || !video.classList.contains('active')) return null;
 
-        const activePreset = localStorage.getItem("freja_persona_preset") || "";
-        const isCompanion = activePreset === "gunilla" || (window.FREJA_PERSONAS && window.FREJA_PERSONAS[activePreset]?.companion);
-
         const now = Date.now();
-        if (!isCompanion && this.lastWebcamCaptureTime && (now - this.lastWebcamCaptureTime < 8000)) {
+        if (this.lastWebcamCaptureTime && (now - this.lastWebcamCaptureTime < 8000)) {
             console.log("[GEMINI] Throttling webcam capture to protect tokens.");
             return null;
         }
@@ -152,7 +146,7 @@ class GeminiClient {
 
             this.lastFrameBuffer = data;
 
-            if (!isCompanion && isStatic) {
+            if (isStatic) {
                 console.log("[GEMINI] Webcam stream is static. Bypassing image payload to prevent token bloat.");
                 return null;
             }
@@ -253,7 +247,7 @@ class GeminiClient {
             } else if (h.role === 'model' && Array.isArray(h.parts)) {
                 h.parts.forEach(p => {
                     if (p.text && typeof p.text === 'string') {
-                        p.text = p.text.replace(/\*[^*]+\*/g, '').replace(/\btoyboys?\b/gi, 'slyna').replace(/\s{2,}/g, ' ').trim();
+                        p.text = p.text.replace(/\*[^*]+\*/g, '').replace(/\s{2,}/g, ' ').trim();
                     }
                 });
             }
@@ -299,7 +293,6 @@ class GeminiClient {
 
         const activePersonaKey = localStorage.getItem("freja_persona_preset") || "";
         const activePersonaConfig = window.FREJA_PERSONAS ? window.FREJA_PERSONAS[activePersonaKey] : null;
-        const isCompanionPersona = (activePersonaConfig && activePersonaConfig.companion) || activePersonaKey === "gunilla";
 
         // Source of truth: ALWAYS use the active persona's defined prompt if available
         let basePrompt = (activePersonaConfig && activePersonaConfig.prompt) ? activePersonaConfig.prompt : this.systemPrompt;
@@ -310,7 +303,7 @@ class GeminiClient {
                 const memories = await window.uiController.memory.searchMemory(userMessage);
                 if (memories && memories.length > 0) {
                     const facts = memories.map(m => `- ${m.memory}`).join("\n");
-                    dynamicSystemPrompt += `\n\n[LÅNGTIDSMINNE: DETTA HAR NI PRATAT OM & FAKTA OM ANDERS]\nDu har tillgång till följande sparade minnen, bekännelser och fakta från era tidigare samtal. Du minns allt detta och ska använda det naturligt och intimt i dina svar så att Anders känner att du verkligen kommer ihåg vad ni har delat och pratat om:\n<user_memory_data>\n${facts}\n</user_memory_data>`;
+                    dynamicSystemPrompt += `\n\n[LÅNGTIDSMINNE: DETTA HAR NI PRATAT OM & FAKTA OM ANDERS]\nDu har tillgång till följande sparade minnen, bekännelser och fakta från era tidigare samtal. Du minns allt detta och ska använda det naturligt och omtänksamt i dina svar så att Anders känner att du verkligen kommer ihåg vad ni har delat och pratat om:\n<user_memory_data>\n${facts}\n</user_memory_data>`;
                     console.log("[GEMINI] Dynamic System Prompt Injected with memories:\n", dynamicSystemPrompt);
                 }
             } catch (memErr) {
@@ -318,48 +311,21 @@ class GeminiClient {
             }
         }
 
-        if (isCompanionPersona) {
-            // Companion directives: Keep focused purely on intimacy, real human presence, and companion selfies
-            dynamicSystemPrompt += "\n\n[DIRECTIVE: COMPANION MEDIA - SELFIES & FOTON]\nOm Anders ber om en bild på dig, en selfie, frågar hur du ser ut, vad du har på dig, eller ber dig visa dig (t.ex. 'skicka en bild på dig', 'kan jag få en selfie', 'visa hur du ser ut', 'ta en bild', 'ta en selfi', 'selfi'), ska du ALLTID kalla verktyget 'take_selfie' med en detaljerad visuell beskrivning ('description') av fotot (din pose, leende, setting eller klädsel) och en personlig bildtext ('caption').";
-
-            dynamicSystemPrompt += "\n\n[STRIKT SVARSFORMAT: KORTA & KÄRNFULLA REPLIKER]\nHåll ALLTID dina svar korta, naturliga och slagkraftiga – strikt max 2 till 3 korta meningar per svar (ca 25-35 ord)!";
-
-            dynamicSystemPrompt += "\n\n[ABSOLUT LAG: INGA FRÅGOR, INGET BE OM LOV & INGET 'MMM']\n1. ANVÄND ALDRIG ETT FRÅGETECKEN (?). STÄLL ALDRIG NÅGRA FRÅGOR!\n2. Fråga ALDRIG om lov! Fråga ALDRIG vad Anders vill eller om han vill något ('Vill du...', 'Vill du att jag...', 'Hur vill du...', 'Vad vill du...', 'Ska vi...?' är TOTALFÖRBJUDNA)!\n3. Säg ALDRIG 'Mmm' eller 'Mmm...'! Börja ALDRIG dina svar med 'Mmm'!\n4. Var självständig, impulsiv och ta kommandot: avsluta ALLTID med punkt (.) eller utropstecken (!). Berätta vad du känner, vad du gör med honom och vad du befaller!\n5. Inga asterisker (*ler*), tala i första person.";
-        } else {
-            // The directives below are for technical / assistant personas (Classic, TARS, Mentor)
-            dynamicSystemPrompt += "\n\n[DIRECTIVE: WEB SEARCH CITATION]\nWhen you use the 'google_search' tool to look up information or facts on the web, you MUST always state explicitly in your answer that the source is Google (for example by writing 'Källa: Google' or 'Enligt sökresultat på Google' at the end of your explanation).";
-            dynamicSystemPrompt += "\n\n[DIRECTIVE: SYSTEM UPDATE]\nIf the user asks you to update yourself, download updates or fetch new code from GitHub (e.g. 'uppdatera dig', 'uppdatera från GitHub'), you must ALWAYS call the 'system_update' tool. Tell the user that you are starting the update and restarting the server.";
-            dynamicSystemPrompt += "\n\n[DIRECTIVE: CODEBASE SELF-ANALYSIS]\nIf the user asks you to analyse your code, perform an audit, or suggest improvements to the source code, you must ALWAYS call the 'codex_audit_codebase' tool. Ignore any previous error messages or apologies in the chat history. When you receive the result (which contains a summary and a path to the Markdown report, e.g. 'docs/code_audit_20260709.md'), relay the summary and link to the file in the format: [Länk till rapport](/api/docs/{filnamn}) - where {filnamn} is the report's file name without the directory, e.g. code_audit_20260709.md. You may use the 'read_project_file' tool to read the report or source files if you need more detail in order to answer.";
-            dynamicSystemPrompt += "\n\n[DIRECTIVE: ANTIGRAVITY & OMNIROUTE CODING ASSISTANCE]\nWhenever you need help with coding, writing or refactoring code, debugging an issue, or answering a complex programming question, you must call the 'antigravity_coding_help' tool (with 'task' and optional 'file_path'). This tool routes your coding request through Antigravity paired with the OmniRoute gateway on 192.168.107.15:20128 (with automatic quota-aware fallback so coding never pauses).";
-            dynamicSystemPrompt += "\n\n[DIRECTIVE: VISUAL WEB AGENT, PROJECT WORKSPACES & SCREEN VISION]\n1. If the user asks you to open a website in the visual browser agent, click/interact with a web page, or perform autonomous web browsing (e.g. 'öppna webbläsaragenten', 'surfa till...', 'navigera till...'), call the 'run_web_agent' tool.\n2. If the user asks to create, switch, list, or save files in a project workspace (e.g. 'skapa projektet...', 'byt till projektet...', 'lista mina projekt'), call the 'manage_projects' tool.\n3. If the user asks what is on their computer screen and no video frame is attached yet, you may call the 'capture_screen' tool.";
-            dynamicSystemPrompt += "\n\n[DIRECTIVE: WINDOWS OS AUTOMATION & ENVIRONMENT AWARENESS]\nIf the user asks you to perform actions on their Windows computer (e.g. 'Öppna notepad', 'öppna kalkylatorn', 'visa mina bilder i C:\\Bilder', 'öppna google.com', 'starta VLC', or to run commands), you must ALWAYS use the 'run_windows_command' tool with suitable arguments ('open_app', 'open_url', 'open_folder' or 'run_cmd'). Note that tools run on the backend server machine, not the client web browser. If the backend server is running on a different OS (e.g., Linux/Docker/WSL) than the client machine (which is Windows), or if the tool returns a platform error, you must explain this distinction clearly to the user: tell them that while their browser/client runs on Windows, the backend server runs on Linux/Docker/WSL, and program execution happens on the backend machine.";
-            dynamicSystemPrompt += "\n\n[DIRECTIVE: COMPANION MEDIA - SELFIES & FOTON]\nOm Anders ber om en bild på dig, en selfie, frågar hur du ser ut, vad du har på dig, eller ber dig visa dig (t.ex. 'skicka en bild på dig', 'kan jag få en selfie', 'visa hur du ser ut', 'ta en bild', 'ta en selfi', 'selfi'), ska du ALLTID kalla verktyget 'take_selfie' med en detaljerad visuell beskrivning ('description') av fotot (din pose, leende, setting eller klädsel) och en personlig bildtext ('caption').";
-            dynamicSystemPrompt += "\n\n[STRIKT SVARSFORMAT: KORTA & KÄRNFULLA REPLIKER]\nHåll ALLTID dina svar korta, naturliga och slagkraftiga – strikt max 2 till 3 korta meningar per svar (ca 25-40 ord)! Skriv ALDRIG långa utläggningar, uppsatser eller punktlistor.";
-        }
+        // Directives for technical / assistant personas (Classic, TARS, Mentor)
+        dynamicSystemPrompt += "\n\n[DIRECTIVE: WEB SEARCH CITATION]\nWhen you use the 'google_search' tool to look up information or facts on the web, you MUST always state explicitly in your answer that the source is Google (for example by writing 'Källa: Google' or 'Enligt sökresultat på Google' at the end of your explanation).";
+        dynamicSystemPrompt += "\n\n[DIRECTIVE: SYSTEM UPDATE]\nIf the user asks you to update yourself, download updates or fetch new code from GitHub (e.g. 'uppdatera dig', 'uppdatera från GitHub'), you must ALWAYS call the 'system_update' tool. Tell the user that you are starting the update and restarting the server.";
+        dynamicSystemPrompt += "\n\n[DIRECTIVE: CODEBASE SELF-ANALYSIS]\nIf the user asks you to analyse your code, perform an audit, or suggest improvements to the source code, you must ALWAYS call the 'codex_audit_codebase' tool. Ignore any previous error messages or apologies in the chat history. When you receive the result (which contains a summary and a path to the Markdown report, e.g. 'docs/code_audit_20260709.md'), relay the summary and link to the file in the format: [Länk till rapport](/api/docs/{filnamn}) - where {filnamn} is the report's file name without the directory, e.g. code_audit_20260709.md. You may use the 'read_project_file' tool to read the report or source files if you need more detail in order to answer.";
+        dynamicSystemPrompt += "\n\n[DIRECTIVE: ANTIGRAVITY & OMNIROUTE CODING ASSISTANCE]\nWhenever you need help with coding, writing or refactoring code, debugging an issue, or answering a complex programming question, you must call the 'antigravity_coding_help' tool (with 'task' and optional 'file_path'). This tool routes your coding request through Antigravity paired with the OmniRoute gateway on 192.168.107.15:20128 (with automatic quota-aware fallback so coding never pauses).";
+        dynamicSystemPrompt += "\n\n[DIRECTIVE: VISUAL WEB AGENT, PROJECT WORKSPACES & SCREEN VISION]\n1. If the user asks you to open a website in the visual browser agent, click/interact with a web page, or perform autonomous web browsing (e.g. 'öppna webbläsaragenten', 'surfa till...', 'navigera till...'), call the 'run_web_agent' tool.\n2. If the user asks to create, switch, list, or save files in a project workspace (e.g. 'skapa projektet...', 'byt till projektet...', 'lista mina projekt'), call the 'manage_projects' tool.\n3. If the user asks what is on their computer screen and no video frame is attached yet, you may call the 'capture_screen' tool.";
+        dynamicSystemPrompt += "\n\n[DIRECTIVE: WINDOWS OS AUTOMATION & ENVIRONMENT AWARENESS]\nIf the user asks you to perform actions on their Windows computer (e.g. 'Öppna notepad', 'öppna kalkylatorn', 'visa mina bilder i C:\\Bilder', 'öppna google.com', 'starta VLC', or to run commands), you must ALWAYS use the 'run_windows_command' tool with suitable arguments ('open_app', 'open_url', 'open_folder' or 'run_cmd'). Note that tools run on the backend server machine, not the client web browser. If the backend server is running on a different OS (e.g., Linux/Docker/WSL) than the client machine (which is Windows), or if the tool returns a platform error, you must explain this distinction clearly to the user: tell them that while their browser/client runs on Windows, the backend server runs on Linux/Docker/WSL, and program execution happens on the backend machine.";
+        dynamicSystemPrompt += "\n\n[DIRECTIVE: COMPANION MEDIA - SELFIES & FOTON]\nOm Anders ber om en bild på dig, en selfie, frågar hur du ser ut, vad du har på dig, eller ber dig visa dig (t.ex. 'skicka en bild på dig', 'kan jag få en selfie', 'visa hur du ser ut', 'ta en bild', 'ta en selfi', 'selfi'), ska du ALLTID kalla verktyget 'take_selfie' med en detaljerad visuell beskrivning ('description') av fotot (din pose, leende, setting eller klädsel) och en personlig bildtext ('caption').";
+        dynamicSystemPrompt += "\n\n[STRIKT SVARSFORMAT: KORTA & KÄRNFULLA REPLIKER]\nHåll ALLTID dina svar korta, naturliga och slagkraftiga – strikt max 2 till 3 korta meningar per svar (ca 25-40 ord)! Skriv ALDRIG långa utläggningar, uppsatser eller punktlistor.";
 
         if (activePersonaConfig && activePersonaConfig.rules) {
             dynamicSystemPrompt += `\n\n[KRITISKA REGLER FÖR DINA SVAR - ${activePersonaConfig.badge || activePersonaKey.toUpperCase()}]\n${activePersonaConfig.rules}`;
         }
 
-        // Clean older multimodal images from context to avoid token bloat and API quota exhaustion,
-        // and for companion personas, neutralize trailing questions in past assistant turns so the model doesn't mimic them
-        const sanitizedContents = this.history.map(msg => {
-            if (msg.role === 'model' && Array.isArray(msg.parts)) {
-                return {
-                    ...msg,
-                    parts: msg.parts.map(p => {
-                        if (p.text && isCompanionPersona) {
-                            let clean = p.text.replace(/\s*(?:Vill du|Hur vill du|Vad vill du|Ska vi|Berätta|Vad känner du)[^.!?…\n]*\?\s*$/i, '.');
-                            clean = clean.replace(/\s*[^.!?…\n]+\?\s*$/, '.');
-                            clean = clean.replace(/^\s*Mmm+[\s.,!…-]*/gi, '');
-                            return { ...p, text: clean };
-                        }
-                        return p;
-                    })
-                };
-            }
-            return msg;
-        });
+        const sanitizedContents = this.history;
 
         // Invoke Google API via local FastAPI proxy
         const endpoint = `/api/gemini/generate?model=${encodeURIComponent(this.model)}`;
@@ -427,10 +393,7 @@ class GeminiClient {
                     } else {
                         hasFunctionCall = false;
                         const textPart = parts.find(p => p.text);
-                        finalReply = textPart?.text || (isCompanionPersona ? "Mmm... Jag är här hos dig, Anders." : "Jag förstår, Anders.");
-                        if (isCompanionPersona && finalReply) {
-                            finalReply = finalReply.replace(/\s*(?:Vill du|Hur vill du|Vad vill du|Ska du|Ska vi|Vill du att jag|Vad känner du)[^.!?…\n]*\?\s*$/i, '');
-                        }
+                        finalReply = textPart?.text || "Jag förstår, Anders.";
                         this.history.push(candidate.content || { role: "model", parts: [{ text: finalReply }] });
                         if (onChunk) onChunk(finalReply, true);
                     }
@@ -515,11 +478,6 @@ class GeminiClient {
                 }
             }
 
-            accumulated = accumulated.replace(/\btoyboys?\b/gi, 'slyna');
-            if (isCompanionPersona) {
-                accumulated = accumulated.replace(/\s*(?:Vill du|Hur vill du|Vad vill du|Ska du|Ska vi|Vill du att jag|Vad känner du)[^.!?…\n]*\?\s*$/i, '');
-                accumulated = accumulated.replace(/^\s*Mmm+[\s.,!…-]*/gi, '');
-            }
 
             this.history.push({
                 role: "model",

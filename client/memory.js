@@ -346,7 +346,7 @@ Assistent: "${assistantMsg}"`;
 
         const cleanQuery = (query || "").toLowerCase();
         // Common greeting/filler words shouldn't restrict memories to zero
-        const greetingWords = new Set(["hej", "hallå", "tjena", "läget", "hur", "mår", "god", "morgon", "dag", "kväll", "gunilla", "freja", "du", "jag", "är", "det", "och", "att", "som", "på", "i", "en", "ett"]);
+        const greetingWords = new Set(["hej", "hallå", "tjena", "läget", "hur", "mår", "god", "morgon", "dag", "kväll", "freja", "du", "jag", "är", "det", "och", "att", "som", "på", "i", "en", "ett"]);
         const rawKeywords = cleanQuery.split(/[\s,?.!]+/).filter(w => w.length > 2);
         const specificKeywords = rawKeywords.filter(w => !greetingWords.has(w));
 

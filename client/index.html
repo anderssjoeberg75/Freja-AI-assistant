@@ -399,16 +399,14 @@
                             <div style="display: flex; gap: 8px;">
                                 <select id="select-eleven-voice" class="hud-select" style="flex: 1;">
                                     <optgroup label="Svensk Neural Röst (Gratis &amp; Obegränsad - Ren svenska)">
-                                        <option value="edge:sv-SE-SofieNeural" selected>🇸🇪 Sofie Neural (Varm, mogen &amp; lugn kvinna - Gunilla / Freja)</option>
+                                        <option value="edge:sv-SE-SofieNeural">🇸🇪 Sofie Neural (Varm &amp; lugn kvinna - Freja)</option>
                                         <option value="edge:sv-SE-MattiasNeural">🇸🇪 Mattias Neural (Kvick &amp; naturlig mansröst - T.A.R.S.)</option>
                                     </optgroup>
                                     <optgroup label="VoiceStudio (Lokal server 192.168.107.15)">
-                                        <option value="voicestudio:Jarvis">VoiceStudio: Jarvis (Lokal klon)</option>
-                                        <option value="voicestudio:Gunilla">VoiceStudio: Gunilla (Lokal klon)</option>
+                                        <option value="voicestudio:Jarvis" selected>VoiceStudio: Jarvis (Lokal klon)</option>
                                         <option value="voicestudio:alloy">VoiceStudio: Alloy (Lokal)</option>
                                     </optgroup>
                                     <optgroup label="ElevenLabs (Moln)">
-                                        <option value="aSLKtNoVBZlxQEMsnGL2">Gunilla (Varm, mogen &amp; förförisk - Kvinna)</option>
                                         <option value="EXAVITQu4vr4xnSDxMaL">Sarah / Bella (Klar &amp; Naturlig - Kvinna)</option>
                                         <option value="Xb7hH8MSUJpSbSDYk0k2">Alice (Tydlig &amp; Varm - Kvinna)</option>
                                         <option value="FGY2WhTYpPnrIDTdsKH5">Laura (Livfull &amp; Uttrycksfull - Kvinna)</option>
@@ -471,10 +469,9 @@
                         <div class="settings-group">
                             <label for="select-persona-preset">Freja Personality Profile</label>
                             <select id="select-persona-preset" class="hud-select">
-                                <option value="tars" selected>T.A.R.S. (Kvick, ironisk, skarp med glimten i ögat)</option>
+                                <option value="classic" selected>Klassisk Freja (Professionell, artig och rak)</option>
+                                <option value="tars">T.A.R.S. (Kvick, ironisk, skarp med glimten i ögat)</option>
                                 <option value="mentor">Varm Mentor (Empatisk, stöttande, omtänksam &amp; lugnande)</option>
-                                <option value="gunilla">Gunilla (Mogen, förtrogen &amp; flörtig älskarinna)</option>
-                                <option value="classic">Klassisk Freja (Professionell, artig och rak)</option>
                                 <option value="custom">-- Anpassad egen prompt --</option>
                             </select>
                         </div>
@@ -972,25 +969,23 @@
     <script src="vendor/dust-orb.js?v=45"></script>
     <script src="sound.js?v=44"></script>
     <script src="visualizer.js?v=43"></script>
-    <script src="speech.js?v=56"></script>
-    <script src="memory.js?v=45"></script>
-    <script src="gemini.js?v=64"></script>
+    <script src="speech.js?v=57"></script>
+    <script src="memory.js?v=46"></script>
+    <script src="gemini.js?v=65"></script>
     <script src="theme.js?v=43"></script>
     <script src="markdown.js?v=45"></script>
     <script src="diagnostics.js?v=44"></script>
     <script src="camera.js?v=45"></script>
     <script src="js/event-bus.js?v=43"></script>
     <!-- Freja Modular Personalities -->
-    <script src="js/personas/tars.js?v=2"></script>
-    <script src="js/personas/mentor.js?v=2"></script>
-    <script src="js/personas/gunilla.js?v=17"></script>
-    <script src="js/personas/gunilla.local.js?v=5" onerror="void(0);"></script>
-    <script src="js/personas/classic.js?v=2"></script>
-    <script src="js/personas/index.js?v=2"></script>
+    <script src="js/personas/classic.js?v=3"></script>
+    <script src="js/personas/tars.js?v=3"></script>
+    <script src="js/personas/mentor.js?v=3"></script>
+    <script src="js/personas/index.js?v=3"></script>
 
-    <script src="app.js?v=59"></script>
-    <script src="js/ui-init.js?v=61"></script>
-    <script src="js/ui-events.js?v=53"></script>
+    <script src="app.js?v=60"></script>
+    <script src="js/ui-init.js?v=62"></script>
+    <script src="js/ui-events.js?v=54"></script>
     <script src="js/ui-tools.js?v=45"></script>
     <script src="js/ui-dashboards.js?v=43"></script>
     <script src="js/window-drag.js?v=3"></script>

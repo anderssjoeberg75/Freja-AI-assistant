@@ -48,17 +48,16 @@ os.makedirs(SELFIES_DIR, exist_ok=True)
 async def exec_take_selfie(args: dict) -> dict:
     description = (args.get("description") or "").strip()
     caption = (args.get("caption") or "").strip()
-    persona = (args.get("persona") or "gunilla").strip().lower()
+    persona = (args.get("persona") or "freja").strip().lower()
 
     if not description:
         description = "candid smartphone selfie smiling into the camera"
 
     # Base visual prompt based on persona
-    if persona == "gunilla":
+    if persona in ("freja", "classic"):
         base_prompt = (
-            "candid smartphone selfie photo of Gunilla, an attractive 50-year-old Scandinavian mature woman, "
-            "warm alluring smile, natural silver-blonde wavy hair, Swedish facial features, natural skin texture, "
-            "flattering natural ambient indoor lighting, authentic selfie angle, high resolution, detailed, "
+            "candid smartphone selfie photo of Freja, an attractive Scandinavian woman in her 30s with a smart, witty smile, "
+            "warm Scandinavian facial features, natural skin texture, soft ambient indoor lighting, high resolution, "
         )
     elif persona == "mentor":
         base_prompt = (

@@ -30,12 +30,16 @@ FrejaUIController.prototype.initializeUI = function() {
     const personaBadge = document.getElementById('active-persona-badge');
     const personaEl = document.getElementById('textarea-persona');
 
-    const PERSONA_VERSION = "2026-11-21-v18";
+    const PERSONA_VERSION = "2026-11-21-v19";
     const lastPersonaVersion = localStorage.getItem("freja_persona_version");
 
-    let currentPreset = localStorage.getItem("freja_persona_preset") || "tars";
+    let currentPreset = localStorage.getItem("freja_persona_preset") || "classic";
+    if (currentPreset === "gunilla" || (window.FREJA_PERSONAS && !window.FREJA_PERSONAS[currentPreset])) {
+        currentPreset = "classic";
+        localStorage.setItem("freja_persona_preset", "classic");
+    }
     const currentPersonaConfig = window.FREJA_PERSONAS ? window.FREJA_PERSONAS[currentPreset] : null;
-    let persona = (currentPersonaConfig && currentPersonaConfig.prompt) || PERSONA_PRESETS[currentPreset] || PERSONA_PRESETS.tars;
+    let persona = (currentPersonaConfig && currentPersonaConfig.prompt) || PERSONA_PRESETS[currentPreset] || PERSONA_PRESETS.classic;
 
     // Cache-bust stale persona prompts if definitions updated or version bumped
     if (lastPersonaVersion !== PERSONA_VERSION || !localStorage.getItem("freja_speech_persona")) {
@@ -95,8 +99,8 @@ FrejaUIController.prototype.initializeUI = function() {
         localStorage.removeItem("freja_eleven_apikey");
     }
     let elevenVoice = localStorage.getItem("freja_eleven_voice");
-    if (!elevenVoice || elevenVoice === "21m00Tcm4TlvDq8ikWAM" || elevenVoice === "EXAVITQu4vr4xnSDxMaL") {
-        elevenVoice = "edge:sv-SE-SofieNeural";
+    if (!elevenVoice || elevenVoice === "21m00Tcm4TlvDq8ikWAM" || elevenVoice === "EXAVITQu4vr4xnSDxMaL" || elevenVoice === "aSLKtNoVBZlxQEMsnGL2" || elevenVoice.includes("Gunilla")) {
+        elevenVoice = "voicestudio:Jarvis";
         localStorage.setItem("freja_eleven_voice", elevenVoice);
     }
     const elevenCustomVoice = localStorage.getItem("freja_eleven_custom_voice") || "";
