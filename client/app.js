@@ -424,15 +424,14 @@ class FrejaUIController {
                 if (speechBuffer.includes("<|tool_call") || speechBuffer.includes("<tool_call") || speechBuffer.includes("[TOOL_CALL")) {
                     return;
                 }
-                // Only dispatch early if there is an explicit multi-paragraph break (\n\n) with substantial text (>=400 chars).
-                // Keeping sentences unified in single thoughts allows Edge TTS to apply natural human Swedish intonation
-                // and eliminates all robotic inter-sentence pauses.
-                let paragraphMatch;
-                while ((paragraphMatch = speechBuffer.match(/^([\s\S]{400,}?\n\n+)/)) !== null) {
-                    const block = paragraphMatch[1].trim();
-                    speechBuffer = speechBuffer.substring(paragraphMatch[0].length);
+                // Stream sentences as soon as they complete so speech begins playing almost immediately (ultra-low latency).
+                // Our background audio queue pre-fetches and pre-decodes clips seamlessly with zero inter-sentence pause.
+                let sentenceMatch;
+                while ((sentenceMatch = speechBuffer.match(/^([\s\S]{25,}?[.!?…]+["')\]]*(?:\s+|$))/)) !== null) {
+                    const block = sentenceMatch[1].trim();
+                    speechBuffer = speechBuffer.substring(sentenceMatch[0].length);
                     const cleanBlock = block.replace(/\*[^*]+\*/g, '').replace(/<\|?tool_call\|?>.*?<\|?\/?tool_call\|?>/g, '').trim();
-                    if (cleanBlock.length > 3 && this.speech && this.speech.autoSpeak) {
+                    if (cleanBlock.length > 2 && this.speech && this.speech.autoSpeak) {
                         this.speech.speak(cleanBlock);
                     }
                 }

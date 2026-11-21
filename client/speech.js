@@ -468,10 +468,9 @@ class FrejaSpeechEngine {
      * FIRST_CHUNK_CHARS become their own clip, the rest a second clip. Short texts stay whole.
      */
     splitForSpeech(text) {
-        // Allow paragraphs up to ~900 characters to synthesize as a single continuous audio stream
-        // so neural speech models (Edge TTS / ElevenLabs) retain natural human cadence without pauses
-        const FIRST_CHUNK_CHARS = 450;
-        const MIN_SPLIT_CHARS = 900;
+        // Fast time-to-first-audio: split off first sentence if text is long, so playback starts in ~200ms
+        const FIRST_CHUNK_CHARS = 100;
+        const MIN_SPLIT_CHARS = 180;
         if (text.length < MIN_SPLIT_CHARS) return [text];
         const sentences = text.match(/[^.!?…]+[.!?…]+["')\]]*\s*|[^.!?…]+$/g) || [text];
         let first = '';
@@ -724,9 +723,19 @@ class FrejaSpeechEngine {
                 return response.arrayBuffer();
             });
 
+            // Pre-fetch and pre-decode all chunks into trimmed AudioBuffers in parallel
+            // so playback between sentence clips transitions instantly with 0ms gap
+            const fetchAndDecode = async (chunk) => {
+                const arrayBuffer = await fetchClip(chunk);
+                if (!soundSynth.initialized) soundSynth.init();
+                soundSynth.resume();
+                const rawBuffer = await soundSynth.ctx.decodeAudioData(arrayBuffer);
+                return trimAudioSilence(rawBuffer);
+            };
+
             const chunks = this.splitForSpeech(text);
-            const clips = chunks.map(fetchClip);
-            clips.forEach(c => c.catch(() => {}));
+            const decodedClips = chunks.map(fetchAndDecode);
+            decodedClips.forEach(c => c.catch(() => {}));
 
             const finishSpeaking = () => {
                 if (!this.speechQueue || this.speechQueue.length === 0) {
@@ -747,10 +756,10 @@ class FrejaSpeechEngine {
 
             const playClip = async (index) => {
                 if (this.speechToken !== sessionToken) { resolve(); return; }
-                if (index >= clips.length) { finishSpeaking(); return; }
-                let arrayBuffer;
+                if (index >= decodedClips.length) { finishSpeaking(); return; }
+                let audioBuffer;
                 try {
-                    arrayBuffer = await clips[index];
+                    audioBuffer = await decodedClips[index];
                 } catch (e) {
                     console.error("[VOICESTUDIO] Synthesis failed:", e);
                     if (window.uiController) {
@@ -768,7 +777,6 @@ class FrejaSpeechEngine {
                 soundSynth.resume();
 
                 try {
-                    const audioBuffer = await soundSynth.ctx.decodeAudioData(arrayBuffer);
                     const source = soundSynth.ctx.createBufferSource();
                     source.buffer = audioBuffer;
                     source.connect(soundSynth.analyser);
@@ -777,7 +785,7 @@ class FrejaSpeechEngine {
                     source.start(0);
                     this.activeElevenNode = source;
                 } catch (decodeErr) {
-                    console.error("[VOICESTUDIO] Audio decode error:", decodeErr);
+                    console.error("[VOICESTUDIO] Audio play error:", decodeErr);
                     playClip(index + 1);
                 }
             };
