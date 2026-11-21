@@ -5,11 +5,8 @@
 
 
 FrejaUIController.prototype.initializeUI = function() {
-    let accessToken = localStorage.getItem("freja_access_token") || "";
-    if (!accessToken || accessToken === 'zwyyuyeLUz4h2xBUjyOo3E3ygJldzPq3X-CDOk-XgJ8') {
-        accessToken = "u0SdB1iCnlTb-GYIFMofn1HS2ZuNCAxU-QfXVJiTRTY";
-        localStorage.setItem("freja_access_token", accessToken);
-    }
+    // No baked-in fallback token (see app.js): empty until boot mirrors it from /api/keys.
+    const accessToken = localStorage.getItem("freja_access_token") || "";
     const inputAccessToken = document.getElementById('input-access-token');
     if (inputAccessToken) inputAccessToken.value = accessToken;
 

@@ -5,3 +5,6 @@ graphify-out/graph.json merge=graphify
 # look like "nothing happens" because the console closes before the error shows.
 *.bat text eol=crlf
 *.cmd text eol=crlf
+# Shell scripts and git hooks must keep LF endings or /bin/sh fails on "\r".
+*.sh text eol=lf
+scripts/hooks/* text eol=lf

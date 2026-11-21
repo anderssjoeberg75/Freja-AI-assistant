@@ -236,7 +236,12 @@ def init_db():
 
     with get_db_session() as db:
         # Seed a strong random access token on first start, and rotate away from known weak/legacy defaults.
-        LEGACY_WEAK_TOKENS = ('freja_secret', 'freja1234')
+        # The last two were hard-coded in client/app.js + ui-init.js and are in git history.
+        LEGACY_WEAK_TOKENS = (
+            'freja_secret', 'freja1234',
+            'u0SdB1iCnlTb-GYIFMofn1HS2ZuNCAxU-QfXVJiTRTY',
+            'zwyyuyeLUz4h2xBUjyOo3E3ygJldzPq3X-CDOk-XgJ8',
+        )
         row = db.execute(text("SELECT key_value FROM api_keys WHERE key_name = 'freja_access_token' AND (user_id = 1 OR user_id IS NULL)")).fetchone()
         if row is None or not row[0]:
             new_token = secrets.token_urlsafe(32)

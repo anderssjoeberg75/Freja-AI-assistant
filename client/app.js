@@ -21,17 +21,26 @@ function isMaskedValue(value) {
     return typeof value === "string" && value.startsWith(FREJA_MASK_PREFIX);
 }
 
-const DEFAULT_FREJA_ACCESS_TOKEN = "u0SdB1iCnlTb-GYIFMofn1HS2ZuNCAxU-QfXVJiTRTY";
-
-// Purge legacy multi-user login state and ensure default access token is present before any API call.
+// No access token is baked into the client. On this computer the server's localhost bypass
+// (FREJA_ALLOW_LOCALHOST_BYPASS=true in start-freja.bat) authenticates the HUD, and boot
+// mirrors the real token from /api/keys into localStorage. Another device enters the token
+// in Settings (or scans the token QR). Purge legacy multi-user login state.
 if (localStorage.getItem('freja_jwt_token')) {
     localStorage.removeItem('freja_jwt_token');
 }
 if (localStorage.getItem('freja_user_email')) {
     localStorage.removeItem('freja_user_email');
 }
-if (!localStorage.getItem('freja_access_token') || isMaskedValue(localStorage.getItem('freja_access_token'))) {
-    localStorage.setItem('freja_access_token', DEFAULT_FREJA_ACCESS_TOKEN);
+// Drop the formerly hard-coded tokens: they live in git history and must not be reused.
+const RETIRED_CLIENT_TOKENS = [
+    "u0SdB1iCnlTb-GYIFMofn1HS2ZuNCAxU-QfXVJiTRTY",
+    "zwyyuyeLUz4h2xBUjyOo3E3ygJldzPq3X-CDOk-XgJ8",
+];
+{
+    const stored = localStorage.getItem('freja_access_token');
+    if (stored && (isMaskedValue(stored) || RETIRED_CLIENT_TOKENS.includes(stored))) {
+        localStorage.removeItem('freja_access_token');
+    }
 }
 
 // Intercept all fetch requests to inject X-Freja-Token automatically for F.R.E.J.A. API endpoints.
@@ -56,10 +65,10 @@ window.fetch = async function(url, options = {}) {
     })();
     
     if (isBackendApi) {
-        let token = localStorage.getItem('freja_access_token') || DEFAULT_FREJA_ACCESS_TOKEN;
+        let token = localStorage.getItem('freja_access_token') || '';
         if (isMaskedValue(token)) {
-            token = DEFAULT_FREJA_ACCESS_TOKEN;
-            localStorage.setItem('freja_access_token', token);
+            token = '';
+            localStorage.removeItem('freja_access_token');
         }
         options.headers = options.headers || {};
         
