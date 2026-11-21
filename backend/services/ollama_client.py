@@ -93,16 +93,27 @@ def _to_json_schema(node):
 def _extract_message(resp_json: dict) -> dict:
     """Extracts the assistant message dict from either an OpenAI/llama.cpp
     `/v1/chat/completions` response (`choices[0].message`) or a legacy Ollama `/api/chat`
-    response (`message`)."""
+    response (`message`). Handles LM Studio and reasoning models where answer text may be
+    in `content` or fallback to `reasoning_content`."""
     if not isinstance(resp_json, dict):
         return {}
+    msg = None
     choices = resp_json.get("choices")
     if isinstance(choices, list) and choices:
         first = choices[0]
         if isinstance(first, dict) and isinstance(first.get("message"), dict):
-            return first["message"]
-    msg = resp_json.get("message")
-    return msg if isinstance(msg, dict) else {}
+            msg = dict(first["message"])
+    if msg is None:
+        raw_msg = resp_json.get("message")
+        if isinstance(raw_msg, dict):
+            msg = dict(raw_msg)
+    if not msg:
+        return {}
+
+    # If content is empty or blank, check reasoning_content so LM Studio answers are never empty
+    if not (msg.get("content") or "").strip() and msg.get("reasoning_content"):
+        msg["content"] = msg["reasoning_content"].strip()
+    return msg
 
 
 def _normalize_messages_for_llama(messages: list) -> list:

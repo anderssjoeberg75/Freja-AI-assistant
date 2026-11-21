@@ -237,11 +237,17 @@ async def proxy_gemini_generate(
                     }]
                 }
 
-            # No tool call — return the text reply
+            # No tool call — return the text reply (or fallback to reasoning_content if content was blank)
+            reply_text = (result_msg.get("content") or "").strip()
+            if not reply_text and result_msg.get("reasoning_content"):
+                reply_text = result_msg.get("reasoning_content").strip()
+            if not reply_text:
+                reply_text = "Jag förstår, Anders. Vad vill du att vi gör härnäst?"
+
             return {
                 "candidates": [{
                     "content": {
-                        "parts": [{"text": result_msg.get("content", "")}],
+                        "parts": [{"text": reply_text}],
                         "role": "model"
                     },
                     "finishReason": "STOP"
