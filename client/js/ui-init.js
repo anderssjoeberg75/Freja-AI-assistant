@@ -30,7 +30,7 @@ FrejaUIController.prototype.initializeUI = function() {
     const personaBadge = document.getElementById('active-persona-badge');
     const personaEl = document.getElementById('textarea-persona');
 
-    const PERSONA_VERSION = "2026-11-21-v22";
+    const PERSONA_VERSION = "2026-11-21-v23";
     const lastPersonaVersion = localStorage.getItem("freja_persona_version");
 
     let currentPreset = localStorage.getItem("freja_persona_preset") || "tars";
