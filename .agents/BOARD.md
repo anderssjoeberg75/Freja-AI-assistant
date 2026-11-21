@@ -13,6 +13,14 @@ Status: `todo · in-progress · review · blocked · done` · Priority: `P1 · P
 
 ## Active
 
+### [T-121] ADA V2 Biometric Face Lock & Cyberpunk HUD Scanner
+- Owner: antigravity
+- Status: done
+- Priority: P1
+- Created-by: anders
+- Files: `client/js/face-auth.js`, `client/style.css`, `client/index.html`, `server.py`, `client/vendor/fontawesome-6.4.0/`, `client/vendor/mediapipe-tasks-vision-0.10.14/`
+- Spec: Applied ADA V2's biometric face lock screen architecture to Freja. Upgraded the lock screen overlay with an integrated live camera viewport, animated cybernetic laser scanline (`@keyframes faceScanline`), corner brackets, and dynamic security state transitions (cyan "SYSTEM LOCKED" -> green "SYSTEM UNLOCKED - IDENTITY VERIFIED"). Added automatic camera startup upon locking and face enrollment, header quick-lock button (`#btn-hud-face-lock`), and vendored offline MediaPipe Tasks Vision and FontAwesome assets with proper MIME handling in `server.py`.
+
 ### [T-120] ADA V2 Web Agent Integration & Multimodal Computer Use
 - Owner: antigravity
 - Status: done

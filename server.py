@@ -16,8 +16,17 @@ the user in Swedish, which is enforced by the system prompts (see `client/gemini
 `backend/services/telegram_service.py`), not by the language of the code.
 """
 
+import mimetypes
 import os
 import uvicorn
+
+# Windows' registry maps .mjs to text/plain, and browsers refuse to import an ES module served
+# as text/plain - which broke the vendored MediaPipe bundle (client/vendor/...). Register the
+# types the HUD's static assets need explicitly instead of trusting the OS table.
+mimetypes.add_type("text/javascript", ".mjs")
+mimetypes.add_type("application/wasm", ".wasm")
+mimetypes.add_type("font/woff2", ".woff2")
+mimetypes.add_type("application/octet-stream", ".task")
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, RedirectResponse

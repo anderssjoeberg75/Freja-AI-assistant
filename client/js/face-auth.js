@@ -16,7 +16,8 @@
     'use strict';
 
     const MP_VERSION = '0.10.14';
-    const MP_BASE = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VERSION}`;
+    // Vendored copy first (works offline), CDN as fallback (e.g. a browser without wasm SIMD).
+    const MP_BASES = [`/vendor/mediapipe-tasks-vision-${MP_VERSION}`, `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VERSION}`];
     const LOCAL_FACE_MODEL = '/models/face_landmarker.task';
     const CDN_FACE_MODEL = 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task';
 
@@ -121,8 +122,21 @@
         if (state.loading) return state.loading;
         setStatus('Loading Face ID model…');
         state.loading = (async () => {
-            const vision = await import(`${MP_BASE}/vision_bundle.mjs`);
-            const fileset = await vision.FilesetResolver.forVisionTasks(`${MP_BASE}/wasm`);
+            let vision = null;
+            let fileset = null;
+            let lastLibErr = null;
+            for (const base of MP_BASES) {
+                try {
+                    vision = await import(`${base}/vision_bundle.mjs`);
+                    fileset = await vision.FilesetResolver.forVisionTasks(`${base}/wasm`);
+                    console.log(`[MEDIAPIPE] Tasks Vision loaded from ${base}`);
+                    break;
+                } catch (libErr) {
+                    lastLibErr = libErr;
+                    console.warn(`[MEDIAPIPE] Could not load Tasks Vision from ${base}:`, libErr);
+                }
+            }
+            if (!fileset) throw lastLibErr || new Error('MediaPipe Tasks Vision unavailable');
             const create = (modelAssetPath, delegate) => vision.FaceLandmarker.createFromOptions(fileset, {
                 baseOptions: { modelAssetPath, delegate },
                 runningMode: 'VIDEO',
@@ -150,21 +164,62 @@
         return state.loading;
     };
 
+    const ensureCameraActive = async () => {
+        const video = document.getElementById('webcam-video');
+        if (video && video.srcObject && video.readyState >= 2 && !(window.FrejaCamera && window.FrejaCamera.isScreenShare)) {
+            return video;
+        }
+        if (window.FrejaCamera && typeof window.FrejaCamera.startCamera === 'function') {
+            try {
+                await window.FrejaCamera.startCamera();
+                return video;
+            } catch (e) {
+                console.warn('[FACE-AUTH] FrejaCamera.startCamera failed:', e);
+            }
+        }
+        if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 640 }, height: { ideal: 480 } } });
+                if (video) {
+                    video.srcObject = stream;
+                    await video.play().catch(() => {});
+                }
+                return video;
+            } catch (err) {
+                console.warn('[FACE-AUTH] getUserMedia failed:', err);
+            }
+        }
+        return video;
+    };
+
     const ensureLockOverlay = () => {
         if (state.overlay) return state.overlay;
         const el = document.createElement('div');
         el.id = 'face-auth-overlay';
         el.className = 'face-auth-overlay';
         el.innerHTML = `
-            <div class="face-auth-card glass-morphic">
-                <div class="face-auth-reticle">
-                    <i class="fa-solid fa-user-shield"></i>
+            <div class="face-auth-card glass-morphic" id="face-auth-card">
+                <div class="face-auth-header">
+                    <div class="face-auth-reticle" id="face-auth-lock-icon">
+                        <i class="fa-solid fa-lock"></i>
+                    </div>
+                    <h2 id="face-auth-lock-title">SYSTEM LOCKED</h2>
                 </div>
-                <h2>BIOMETRIC FACE LOCK ACTIVE</h2>
+                
+                <div class="face-auth-viewport">
+                    <video id="face-auth-video-feed" autoplay playsinline muted></video>
+                    <div class="face-auth-scanline"></div>
+                    <div class="face-auth-bracket face-auth-bracket-tl"></div>
+                    <div class="face-auth-bracket face-auth-bracket-tr"></div>
+                    <div class="face-auth-bracket face-auth-bracket-bl"></div>
+                    <div class="face-auth-bracket face-auth-bracket-br"></div>
+                </div>
+
                 <p id="face-auth-lock-msg">Look at the camera to unlock F.R.E.J.A. Neural Interface</p>
-                <div class="face-auth-confidence" id="face-auth-lock-score">SCANNING FOR OPERATOR...</div>
-                <button type="button" id="btn-face-unlock-bypass" class="hud-btn btn-secondary" style="margin-top: 12px;">
-                    <i class="fa-solid fa-unlock"></i> Emergency Manual Unlock
+                <div class="face-auth-confidence" id="face-auth-lock-score">SCANNING FOR BIOMETRIC SIGNATURE...</div>
+                
+                <button type="button" id="btn-face-unlock-bypass" class="hud-btn btn-secondary" style="margin-top: 8px;">
+                    <i class="fa-solid fa-unlock-keyhole"></i> Emergency Manual Unlock
                 </button>
             </div>
         `;
@@ -180,19 +235,48 @@
         return el;
     };
 
-    const lockHud = () => {
+    const lockHud = async () => {
         if (state.isLocked) return;
         state.isLocked = true;
-        ensureLockOverlay().classList.add('active');
+        const overlay = ensureLockOverlay();
+        const card = document.getElementById('face-auth-card');
+        if (card) card.classList.remove('verified');
+        const icon = document.getElementById('face-auth-lock-icon');
+        if (icon) icon.innerHTML = '<i class="fa-solid fa-lock"></i>';
+        const title = document.getElementById('face-auth-lock-title');
+        if (title) title.textContent = 'SYSTEM LOCKED';
+        overlay.classList.add('active');
+
+        // Connect camera stream to lock screen viewport
+        const video = await ensureCameraActive();
+        const feedVideo = document.getElementById('face-auth-video-feed');
+        if (feedVideo && video && video.srcObject) {
+            feedVideo.srcObject = video.srcObject;
+            feedVideo.play().catch(() => {});
+        }
+
         log('HUD locked (awaiting biometric face verification)', 'warn');
     };
 
     const unlockHud = (reason = 'face verified') => {
         if (!state.isLocked) return;
-        state.isLocked = false;
-        if (state.overlay) state.overlay.classList.remove('active');
-        log(`HUD unlocked (${reason})`);
+        const card = document.getElementById('face-auth-card');
+        const icon = document.getElementById('face-auth-lock-icon');
+        const title = document.getElementById('face-auth-lock-title');
+        const score = document.getElementById('face-auth-lock-score');
+
+        if (card) card.classList.add('verified');
+        if (icon) icon.innerHTML = '<i class="fa-solid fa-unlock"></i>';
+        if (title) title.textContent = 'SYSTEM UNLOCKED';
+        if (score) score.textContent = `IDENTITY VERIFIED: ${state.reference?.label || 'ANDERS'} (ACCESS GRANTED)`;
+
         if (window.soundSynth) window.soundSynth.playNotify();
+
+        setTimeout(() => {
+            state.isLocked = false;
+            if (state.overlay) state.overlay.classList.remove('active');
+            log(`HUD unlocked (${reason})`);
+        }, 1200);
     };
 
     const loadStoredReference = async () => {
@@ -226,7 +310,7 @@
     };
 
     const enrollCurrentFace = async () => {
-        const video = document.getElementById('webcam-video');
+        const video = await ensureCameraActive();
         if (!video || !video.srcObject || video.readyState < 2 || (window.FrejaCamera && window.FrejaCamera.isScreenShare)) {
             log('activate a webcam in Neural Optics first to enroll your face', 'warn');
             setStatus('Start webcam first');
@@ -364,6 +448,19 @@
                     log('enroll your face first before locking the HUD', 'warn');
                     setStatus('Enroll face first');
                     return;
+                }
+                lockHud();
+                startLoop();
+            });
+        }
+
+        const btnHudQuickLock = document.getElementById('btn-hud-face-lock');
+        if (btnHudQuickLock) {
+            btnHudQuickLock.addEventListener('click', async () => {
+                if (!state.reference) {
+                    log('enroll your face first before locking the HUD', 'warn');
+                    const ok = await enrollCurrentFace();
+                    if (!ok) return;
                 }
                 lockHud();
                 startLoop();

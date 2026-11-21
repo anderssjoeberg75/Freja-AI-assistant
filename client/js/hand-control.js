@@ -29,7 +29,8 @@
     'use strict';
 
     const MP_VERSION = '0.10.14';
-    const MP_BASE = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VERSION}`;
+    // Vendored copy first (works offline), CDN as fallback (e.g. a browser without wasm SIMD).
+    const MP_BASES = [`/vendor/mediapipe-tasks-vision-${MP_VERSION}`, `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VERSION}`];
     const LOCAL_MODEL_URL = '/models/hand_landmarker.task';
     const CDN_MODEL_URL = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
 
@@ -813,8 +814,21 @@
         if (state.loading) return state.loading;
         setStatus('Loading hand model…');
         state.loading = (async () => {
-            const vision = await import(`${MP_BASE}/vision_bundle.mjs`);
-            const fileset = await vision.FilesetResolver.forVisionTasks(`${MP_BASE}/wasm`);
+            let vision = null;
+            let fileset = null;
+            let lastLibErr = null;
+            for (const base of MP_BASES) {
+                try {
+                    vision = await import(`${base}/vision_bundle.mjs`);
+                    fileset = await vision.FilesetResolver.forVisionTasks(`${base}/wasm`);
+                    console.log(`[MEDIAPIPE] Tasks Vision loaded from ${base}`);
+                    break;
+                } catch (libErr) {
+                    lastLibErr = libErr;
+                    console.warn(`[MEDIAPIPE] Could not load Tasks Vision from ${base}:`, libErr);
+                }
+            }
+            if (!fileset) throw lastLibErr || new Error('MediaPipe Tasks Vision unavailable');
             const create = (modelAssetPath, delegate) => vision.HandLandmarker.createFromOptions(fileset, {
                 baseOptions: { modelAssetPath, delegate },
                 runningMode: 'VIDEO',
