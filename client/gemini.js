@@ -68,24 +68,25 @@ class GeminiClient {
             }
         }
 
-        // Core lightweight tools always available
-        const coreTools = new Set([
-            "google_search",
-            "capture_screen",
-            "manage_projects",
-            "run_web_agent"
-        ]);
-
+        // Intent matches for specialized tools
+        const matchWebSearch = /\b(sök|googla|leta|search|hitta på nätet|leta upp|webb|online|nätet)\b/i.test(text);
+        const matchScreen = /\b(skärm|skärmen|screen|vad ser du|titta på skärm)\b/i.test(text);
+        const matchProjects = /\b(skapa projekt|byt projekt|spara projekt|projekt|workspace)\b/i.test(text);
+        const matchWebAgent = /\b(webbläsaragent|surfa till|navigera till|klicka på|öppna sida)\b/i.test(text);
         const matchFitness = /\b(strava|träna|träning|löpning|cykl|pass|puls|kondition|hälsa|workout|coach|pt|kcal|kalorier|vikt|återhämtning|kilometer|km|tempo)\b/i.test(text);
         const matchCalendar = /\b(kalender|möte|schema|boka|event|händelse|idag|imorgon|vecka|måndag|tisdag|onsdag|torsdag|fredag|lördag|söndag|påminn|tid)\b/i.test(text);
         const matchInstagram = /\b(instagram|insta|inlägg|publicera|flöde|sociala medier|hashtag)\b/i.test(text);
         const matchSystem = /\b(öppna|starta|kör|program|app|mapp|utforskaren|windows|kommando|terminal|uppdatera|github|git|omstart|system)\b/i.test(text);
-        const matchCoding = /\b(kod|koda|funktion|fil|läs|granska|audit|analysera|bugg|fel|python|javascript|projekt|arkitektur|omniroute|antigravity|codex| förbättr|prestanda)\b/i.test(text);
+        const matchCoding = /\b(kod|koda|funktion|fil|läs|granska|audit|analysera|bugg|fel|python|javascript|projekt|arkitektur|omniroute|antigravity|codex|förbättr|prestanda)\b/i.test(text);
         const matchLearning = /\b(lär dig|studera|kunskap|ämne|forsk|djupdyk|kurs)\b/i.test(text);
 
         return allDeclarations.filter(decl => {
             const name = decl.name || "";
-            if (coreTools.has(name) || recentToolNames.has(name)) return true;
+            if (recentToolNames.has(name)) return true;
+            if (matchWebSearch && name === "google_search") return true;
+            if (matchScreen && name === "capture_screen") return true;
+            if (matchProjects && name === "manage_projects") return true;
+            if (matchWebAgent && name === "run_web_agent") return true;
             if (matchFitness && /strava|workout|fitness|health|training|activity|athlete/i.test(name)) return true;
             if (matchCalendar && /calendar|event|schedule/i.test(name)) return true;
             if (matchInstagram && /instagram/i.test(name)) return true;
@@ -393,9 +394,8 @@ class GeminiClient {
                     } else {
                         hasFunctionCall = false;
                         const textPart = parts.find(p => p.text);
-                        finalReply = textPart?.text;
-                        if (!finalReply) throw new Error("Empty candidate response from AI node.");
-                        this.history.push(candidate.content);
+                        finalReply = textPart?.text || "Jag förstår, Anders. Vad vill du att vi gör härnäst?";
+                        this.history.push(candidate.content || { role: "model", parts: [{ text: finalReply }] });
                         if (onChunk) onChunk(finalReply, true);
                     }
                 }

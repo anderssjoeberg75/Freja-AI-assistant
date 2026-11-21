@@ -214,6 +214,7 @@ async def generate_text(prompt: str, system_instruction: str = "",
         "stream": False,
         "temperature": temperature,
         "max_tokens": max_tokens,
+        "reasoning_effort": "none",
         "keep_alive": get_ollama_keep_alive(),
         "options": {
             "temperature": temperature,
@@ -326,7 +327,7 @@ def gemini_tools_to_ollama(declarations: list) -> list:
 
 
 async def chat_with_tools(messages: list, tools: list = None, *, temperature: float = 0.5,
-                          timeout: float = 30.0, max_tokens: int = 2048) -> dict:
+                          timeout: float = 90.0, max_tokens: int = 2048) -> dict:
     """Runs one `/v1/chat/completions` turn (with optional tool calling) and returns the raw
     `message` object (`content` and optional `tool_calls`)."""
     payload = {
@@ -335,6 +336,7 @@ async def chat_with_tools(messages: list, tools: list = None, *, temperature: fl
         "stream": False,
         "temperature": temperature,
         "max_tokens": max_tokens,
+        "reasoning_effort": "none",
         "keep_alive": get_ollama_keep_alive(),
         "options": {
             "temperature": temperature,
@@ -369,6 +371,7 @@ async def stream_text(prompt: str, system_instruction: str = "",
         "stream": True,
         "temperature": temperature,
         "max_tokens": max_tokens,
+        "reasoning_effort": "none",
         "keep_alive": get_ollama_keep_alive(),
         "options": {
             "temperature": temperature,

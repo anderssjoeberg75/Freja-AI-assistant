@@ -201,13 +201,25 @@ async def proxy_gemini_generate(
             logger.debug("Llama chat with %d tools, temp=%.2f, max_tokens=%d",
                          len(ollama_tools) if ollama_tools else 0, temperature, max_output_tokens)
 
-            result_msg = await ollama_client.chat_with_tools(
-                messages=ollama_messages,
-                tools=ollama_tools,
-                temperature=temperature,
-                timeout=60.0,
-                max_tokens=max_output_tokens,
-            )
+            try:
+                result_msg = await ollama_client.chat_with_tools(
+                    messages=ollama_messages,
+                    tools=ollama_tools,
+                    temperature=temperature,
+                    timeout=90.0,
+                    max_tokens=max_output_tokens,
+                )
+            except Exception as tool_err:
+                logger.warning("Tool chat call failed or timed out (%s), attempting text generation fallback...", tool_err)
+                prompt_fallback = ollama_messages[-1]["content"] if ollama_messages and isinstance(ollama_messages[-1].get("content"), str) else "Hej"
+                fallback_text = await ollama_client.generate_text(
+                    prompt=prompt_fallback,
+                    system_instruction=sys_instruction,
+                    temperature=temperature,
+                    timeout=30.0,
+                    max_tokens=max_output_tokens,
+                )
+                result_msg = {"content": fallback_text}
 
             # If the model wants to call a tool, format in Gemini's functionCall shape
             # so the client's existing tool loop in gemini.js handles it transparently
