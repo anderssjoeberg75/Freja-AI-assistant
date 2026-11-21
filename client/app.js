@@ -433,6 +433,7 @@ class FrejaUIController {
                 const isCompanion = currentPreset === "gunilla" || (window.FREJA_PERSONAS && window.FREJA_PERSONAS[currentPreset]?.companion);
                 if (isCompanion) {
                     speechBuffer = speechBuffer.replace(/\s*(?:Vill du|Hur vill du|Vad vill du|Ska du|Ska vi|Vill du att jag|Vad känner du)[^.!?…\n]*\?\s*$/i, '');
+                    speechBuffer = speechBuffer.replace(/^\s*Mmm+[\s.,!…-]*/gi, '');
                 }
 
                 // Early audio pipelining: As soon as a full sentence is ready (ending with punctuation + space/newline),
@@ -444,6 +445,7 @@ class FrejaUIController {
                     let cleanSentence = sentence.replace(/\*[^*]+\*/g, '').trim();
                     if (isCompanion) {
                         cleanSentence = cleanSentence.replace(/\s*(?:Vill du|Hur vill du|Vad vill du|Ska du|Ska vi|Vill du att jag|Vad känner du)[^.!?…\n]*\?\s*$/i, '');
+                        cleanSentence = cleanSentence.replace(/^\s*Mmm+[\s.,!…-]*/gi, '');
                     }
                     if (cleanSentence.length >= 2 && /[a-zA-Z0-9åäöÅÄÖ]/.test(cleanSentence) && this.speech && this.speech.autoSpeak) {
                         this.speech.speak(cleanSentence);
@@ -458,6 +460,7 @@ class FrejaUIController {
         let finalResponseText = response;
         if (isCompanion && finalResponseText) {
             finalResponseText = finalResponseText.replace(/\s*(?:Vill du|Hur vill du|Vad vill du|Ska du|Ska vi|Vill du att jag|Vad känner du)[^.!?…\n]*\?\s*$/i, '');
+            finalResponseText = finalResponseText.replace(/^\s*Mmm+[\s.,!…-]*/gi, '');
         }
 
         if (assistantBubble) {
@@ -473,6 +476,7 @@ class FrejaUIController {
             .trim();
         if (isCompanion && cleanRemaining) {
             cleanRemaining = cleanRemaining.replace(/\s*(?:Vill du|Hur vill du|Vad vill du|Ska du|Ska vi|Vill du att jag|Vad känner du)[^.!?…\n]*\?\s*$/i, '');
+            cleanRemaining = cleanRemaining.replace(/^\s*Mmm+[\s.,!…-]*/gi, '');
         }
         if (cleanRemaining && cleanRemaining.length > 0 && this.speech && this.speech.autoSpeak) {
             await this.speech.speak(cleanRemaining);

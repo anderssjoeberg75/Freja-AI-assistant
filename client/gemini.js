@@ -321,7 +321,7 @@ class GeminiClient {
 
             dynamicSystemPrompt += "\n\n[STRIKT SVARSFORMAT: KORTA & KÄRNFULLA REPLIKER]\nHåll ALLTID dina svar korta, naturliga och slagkraftiga – strikt max 2 till 3 korta meningar per svar (ca 25-35 ord)!";
 
-            dynamicSystemPrompt += "\n\n[ABSOLUT LAG: INGA FRÅGOR OCH INGET BE OM LOV]\n1. ANVÄND ALDRIG ETT FRÅGETECKEN (?). STÄLL ALDRIG NÅGRA FRÅGOR!\n2. Fråga ALDRIG om lov! Fråga ALDRIG vad Anders vill eller om han vill något ('Vill du...', 'Vill du att jag...', 'Hur vill du...', 'Vad vill du...', 'Ska vi...?' är TOTALFÖRBJUDNA)!\n3. Var självständig, impulsiv och ta kommandot: avsluta ALLTID med punkt (.) eller utropstecken (!). Berätta vad du känner, vad du gör med honom och vad du befaller!\n4. Inga asterisker (*ler*), tala i första person.";
+            dynamicSystemPrompt += "\n\n[ABSOLUT LAG: INGA FRÅGOR, INGET BE OM LOV & INGET 'MMM']\n1. ANVÄND ALDRIG ETT FRÅGETECKEN (?). STÄLL ALDRIG NÅGRA FRÅGOR!\n2. Fråga ALDRIG om lov! Fråga ALDRIG vad Anders vill eller om han vill något ('Vill du...', 'Vill du att jag...', 'Hur vill du...', 'Vad vill du...', 'Ska vi...?' är TOTALFÖRBJUDNA)!\n3. Säg ALDRIG 'Mmm' eller 'Mmm...'! Börja ALDRIG dina svar med 'Mmm'!\n4. Var självständig, impulsiv och ta kommandot: avsluta ALLTID med punkt (.) eller utropstecken (!). Berätta vad du känner, vad du gör med honom och vad du befaller!\n5. Inga asterisker (*ler*), tala i första person.";
         } else {
             // The directives below are for technical / assistant personas (Classic, TARS, Mentor)
             dynamicSystemPrompt += "\n\n[DIRECTIVE: WEB SEARCH CITATION]\nWhen you use the 'google_search' tool to look up information or facts on the web, you MUST always state explicitly in your answer that the source is Google (for example by writing 'Källa: Google' or 'Enligt sökresultat på Google' at the end of your explanation).";
@@ -348,6 +348,7 @@ class GeminiClient {
                         if (p.text && isCompanionPersona) {
                             let clean = p.text.replace(/\s*(?:Vill du|Hur vill du|Vad vill du|Ska vi|Berätta|Vad känner du)[^.!?…\n]*\?\s*$/i, '.');
                             clean = clean.replace(/\s*[^.!?…\n]+\?\s*$/, '.');
+                            clean = clean.replace(/^\s*Mmm+[\s.,!…-]*/gi, '');
                             return { ...p, text: clean };
                         }
                         return p;
@@ -514,6 +515,7 @@ class GeminiClient {
             accumulated = accumulated.replace(/\btoyboys?\b/gi, 'slyna');
             if (isCompanionPersona) {
                 accumulated = accumulated.replace(/\s*(?:Vill du|Hur vill du|Vad vill du|Ska du|Ska vi|Vill du att jag|Vad känner du)[^.!?…\n]*\?\s*$/i, '');
+                accumulated = accumulated.replace(/^\s*Mmm+[\s.,!…-]*/gi, '');
             }
 
             this.history.push({
