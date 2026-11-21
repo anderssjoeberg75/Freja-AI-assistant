@@ -250,7 +250,7 @@ class GeminiClient {
             } else if (h.role === 'model' && Array.isArray(h.parts)) {
                 h.parts.forEach(p => {
                     if (p.text && typeof p.text === 'string') {
-                        p.text = p.text.replace(/\*[^*]+\*/g, '').replace(/\s{2,}/g, ' ').trim();
+                        p.text = p.text.replace(/\*[^*]+\*/g, '').replace(/\btoyboys?\b/gi, 'slyna').replace(/\s{2,}/g, ' ').trim();
                     }
                 });
             }
@@ -494,6 +494,8 @@ class GeminiClient {
                     }
                 }
             }
+
+            accumulated = accumulated.replace(/\btoyboys?\b/gi, 'slyna');
 
             this.history.push({
                 role: "model",
