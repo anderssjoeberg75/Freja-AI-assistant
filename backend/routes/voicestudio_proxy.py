@@ -77,13 +77,7 @@ async def proxy_voicestudio_tts(request: Request, _admin: User = Depends(require
         try:
             res = await client.post(f"{base_url}/v1/audio/speech", json=tts_payload, headers=headers, timeout=60.0)
             if res.status_code != 200:
-                # Fallback to kittentts backend which is active and preloaded on VoiceStudio
-                print(f"[VOICESTUDIO] tts-1 failed (status {res.status_code}), attempting fallback to kittentts engine...")
-                fallback_payload = dict(tts_payload)
-                fallback_payload["model"] = "kittentts"
-                res = await client.post(f"{base_url}/v1/audio/speech", json=fallback_payload, headers=headers, timeout=60.0)
-                if res.status_code != 200:
-                    return Response(content=res.content, status_code=res.status_code, media_type="application/json")
+                return Response(content=res.content, status_code=res.status_code, media_type="application/json")
 
             try:
                 with open(cache_path, "wb") as f:

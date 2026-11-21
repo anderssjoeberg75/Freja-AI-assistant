@@ -405,14 +405,28 @@ FrejaUIController.prototype.bindEvents = function () {
             if (config.voiceEngine === 'edge' || !config.voiceEngine) {
                 self.speech.edgeVoice = config.voiceId;
                 self.speech.voiceEngine = "edge";
+                self.speech.elevenVoice = "edge:" + config.voiceId;
                 localStorage.setItem("freja_voice_engine", "edge");
                 localStorage.setItem("freja_edge_voice", config.voiceId);
+                localStorage.setItem("freja_eleven_voice", "edge:" + config.voiceId);
                 const selectVoiceEngine = document.getElementById('select-voice-engine');
                 if (selectVoiceEngine) selectVoiceEngine.value = "edge";
                 const selectEdgeVoice = document.getElementById('select-edge-voice');
                 if (selectEdgeVoice) selectEdgeVoice.value = config.voiceId;
+                const selectElevenVoiceEl = document.getElementById('select-eleven-voice');
+                if (selectElevenVoiceEl) selectElevenVoiceEl.value = "edge:" + config.voiceId;
+            } else if (config.voiceEngine === 'voicestudio') {
+                self.speech.voiceEngine = "voicestudio";
+                self.speech.elevenVoice = "voicestudio:" + config.voiceId;
+                localStorage.setItem("freja_voice_engine", "voicestudio");
+                localStorage.setItem("freja_eleven_voice", "voicestudio:" + config.voiceId);
+                const selectElevenVoiceEl = document.getElementById('select-eleven-voice');
+                if (selectElevenVoiceEl) selectElevenVoiceEl.value = "voicestudio:" + config.voiceId;
             } else {
+                self.speech.voiceEngine = "elevenlabs";
                 self.speech.elevenVoice = config.voiceId;
+                localStorage.setItem("freja_voice_engine", "elevenlabs");
+                localStorage.setItem("freja_eleven_voice", config.voiceId);
                 const selectElevenVoiceEl = document.getElementById('select-eleven-voice');
                 if (selectElevenVoiceEl) {
                     const optExists = Array.from(selectElevenVoiceEl.options).some(o => o.value === config.voiceId);

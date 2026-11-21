@@ -64,8 +64,8 @@ class FrejaSpeechEngine {
         // ElevenLabs API Configurations
         this.elevenApiKey = localStorage.getItem("freja_eleven_apikey") || "";
         let savedVoice = localStorage.getItem("freja_eleven_voice");
-        if (!savedVoice || savedVoice === "21m00Tcm4TlvDq8ikWAM") {
-            savedVoice = "EXAVITQu4vr4xnSDxMaL";
+        if (!savedVoice || savedVoice === "21m00Tcm4TlvDq8ikWAM" || savedVoice === "EXAVITQu4vr4xnSDxMaL") {
+            savedVoice = "edge:sv-SE-SofieNeural";
             localStorage.setItem("freja_eleven_voice", savedVoice);
         }
         this.elevenVoice = savedVoice;
@@ -432,29 +432,37 @@ class FrejaSpeechEngine {
         let engine = null;
         if (activePersona && activePersona.voiceEngine) {
             engine = activePersona.voiceEngine;
-        } else if (this.elevenVoice && this.elevenVoice.startsWith('voicestudio:')) {
+        } else if (this.elevenVoice && (this.elevenVoice.startsWith('voicestudio:') || this.elevenVoice === 'voicestudio')) {
             engine = 'voicestudio';
-        } else if (this.elevenVoice && this.elevenVoice.startsWith('edge:')) {
+        } else if (this.elevenVoice && (this.elevenVoice.startsWith('edge:') || this.elevenVoice.startsWith('sv-SE-') || this.elevenVoice.startsWith('en-GB-') || this.elevenVoice.startsWith('en-US-'))) {
             engine = 'edge';
         } else if (Boolean(this.elevenApiKey) && this.elevenVoice !== 'off') {
             engine = 'elevenlabs';
         } else {
-            engine = 'native';
+            engine = 'edge';
         }
 
         if (engine === 'voicestudio') {
-            const vsVoice = (activePersona && activePersona.voiceEngine === 'voicestudio' && activePersona.voiceId)
-                ? activePersona.voiceId
-                : (this.elevenVoice && this.elevenVoice.startsWith('voicestudio:') ? this.elevenVoice.replace('voicestudio:', '') : (this.elevenCustomVoice || 'Jarvis'));
+            let vsVoice = 'Jarvis';
+            if (activePersona && activePersona.voiceEngine === 'voicestudio' && activePersona.voiceId) {
+                vsVoice = activePersona.voiceId.replace('voicestudio:', '');
+            } else if (this.elevenVoice && this.elevenVoice.startsWith('voicestudio:')) {
+                vsVoice = this.elevenVoice.replace('voicestudio:', '');
+            } else if (this.elevenCustomVoice) {
+                vsVoice = this.elevenCustomVoice;
+            }
             return this.speakVoiceStudio(cleanText, wasListening, vsVoice);
         }
 
         if (engine === 'edge') {
-            const edgeVoice = (activePersona && activePersona.voiceEngine === 'edge' && activePersona.voiceId)
-                ? activePersona.voiceId
-                : (this.elevenVoice && this.elevenVoice.startsWith('edge:') ? this.elevenVoice.replace('edge:', '') : 'sv-SE-SofieNeural');
-            const pitch = (activePersona && activePersona.pitch) || '-6Hz';
-            const rate = (activePersona && activePersona.rate) || '-3%';
+            let edgeVoice = 'sv-SE-SofieNeural';
+            if (activePersona && activePersona.voiceEngine === 'edge' && activePersona.voiceId) {
+                edgeVoice = activePersona.voiceId.replace('edge:', '');
+            } else if (this.elevenVoice) {
+                edgeVoice = this.elevenVoice.replace('edge:', '');
+            }
+            const pitch = (activePersona && activePersona.pitch) || (edgeVoice === 'sv-SE-MattiasNeural' ? '-2Hz' : '-6Hz');
+            const rate = (activePersona && activePersona.rate) || (edgeVoice === 'sv-SE-MattiasNeural' ? '+3%' : '-3%');
             return this.speakEdgeTts(cleanText, wasListening, edgeVoice, pitch, rate);
         }
 
@@ -570,9 +578,14 @@ class FrejaSpeechEngine {
                         const isQuota = e.message.includes("månadskvot");
                         window.uiController.writeLog(isQuota ? `[TTS] ${e.message} — växlar till reservröst` : `ELEVENLABS ERROR: ${e.message.substring(0, 45)}...`, isQuota ? 'warn' : 'err');
                     }
-                    // Fall back to the native voice for whatever has not been spoken yet.
-                    console.log("[ELEVENLABS] Falling back to native browser speech synthesis");
-                    this.speakNative(chunks.slice(index).join(' '), wasListening).then(resolve);
+                    // Fall back to Edge TTS Swedish neural synthesis
+                    console.log("[ELEVENLABS] Falling back to Edge TTS Swedish neural synthesis");
+                    const activePreset = localStorage.getItem("freja_persona_preset");
+                    const activePersona = window.FREJA_PERSONAS ? window.FREJA_PERSONAS[activePreset] : null;
+                    const fbVoice = (activePersona && activePersona.id === 'tars') ? 'sv-SE-MattiasNeural' : 'sv-SE-SofieNeural';
+                    const fbPitch = (activePersona && activePersona.pitch) || (fbVoice === 'sv-SE-MattiasNeural' ? '-2Hz' : '-6Hz');
+                    const fbRate = (activePersona && activePersona.rate) || (fbVoice === 'sv-SE-MattiasNeural' ? '+3%' : '-3%');
+                    this.speakEdgeTts(chunks.slice(index).join(' '), wasListening, fbVoice, fbPitch, fbRate).then(resolve);
                     return;
                 }
                 if (this.speechToken !== sessionToken) { resolve(); return; }
@@ -770,7 +783,12 @@ class FrejaSpeechEngine {
                         window.uiController.writeLog(`VOICESTUDIO ERROR: ${e.message.substring(0, 45)}...`, 'err');
                     }
                     console.log("[VOICESTUDIO] Falling back to Edge TTS Swedish neural synthesis");
-                    this.speakEdgeTts(chunks.slice(index).join(' '), wasListening).then(resolve);
+                    const activePreset = localStorage.getItem("freja_persona_preset");
+                    const activePersona = window.FREJA_PERSONAS ? window.FREJA_PERSONAS[activePreset] : null;
+                    const fbVoice = (activePersona && activePersona.id === 'tars') ? 'sv-SE-MattiasNeural' : 'sv-SE-SofieNeural';
+                    const fbPitch = (activePersona && activePersona.pitch) || (fbVoice === 'sv-SE-MattiasNeural' ? '-2Hz' : '-6Hz');
+                    const fbRate = (activePersona && activePersona.rate) || (fbVoice === 'sv-SE-MattiasNeural' ? '+3%' : '-3%');
+                    this.speakEdgeTts(chunks.slice(index).join(' '), wasListening, fbVoice, fbPitch, fbRate).then(resolve);
                     return;
                 }
                 if (this.speechToken !== sessionToken) { resolve(); return; }
