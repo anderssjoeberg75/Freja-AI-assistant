@@ -404,7 +404,18 @@ class FrejaSpeechEngine {
             }).then(async (response) => {
                 if (!response.ok) {
                     const errText = await response.text();
-                    throw new Error(`HTTP ${response.status}: ${errText}`);
+                    let errMsg = `HTTP ${response.status}`;
+                    try {
+                        const parsed = JSON.parse(errText);
+                        if (parsed.detail?.code === "quota_exceeded" || parsed.detail?.status === "quota_exceeded") {
+                            errMsg = "ElevenLabs månadskvot är slut (endast 6 tecken kvar)";
+                        } else if (parsed.detail?.message) {
+                            errMsg = parsed.detail.message;
+                        }
+                    } catch (_) {
+                        errMsg = errText;
+                    }
+                    throw new Error(errMsg);
                 }
                 return response.arrayBuffer();
             });
@@ -438,7 +449,8 @@ class FrejaSpeechEngine {
                 } catch (e) {
                     console.error("[ELEVENLABS] Synthesis failed:", e);
                     if (window.uiController) {
-                        window.uiController.writeLog(`ELEVENLABS ERROR: ${e.message.substring(0, 45)}...`, 'err');
+                        const isQuota = e.message.includes("månadskvot");
+                        window.uiController.writeLog(isQuota ? `[TTS] ${e.message} — växlar till reservröst` : `ELEVENLABS ERROR: ${e.message.substring(0, 45)}...`, isQuota ? 'warn' : 'err');
                     }
                     // Fall back to the native voice for whatever has not been spoken yet.
                     console.log("[ELEVENLABS] Falling back to native browser speech synthesis");
