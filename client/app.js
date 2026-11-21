@@ -428,13 +428,23 @@ class FrejaUIController {
                 // Strip complete action descriptions in asterisks early so action text doesn't hinder sentence boundary detection
                 speechBuffer = speechBuffer.replace(/\*[^*]+\*/g, '').trimStart();
 
+                // For companion personas (e.g. Gunilla), remove any trailing asking-for-permission question
+                const currentPreset = localStorage.getItem("freja_persona_preset") || "";
+                const isCompanion = currentPreset === "gunilla" || (window.FREJA_PERSONAS && window.FREJA_PERSONAS[currentPreset]?.companion);
+                if (isCompanion) {
+                    speechBuffer = speechBuffer.replace(/\s*(?:Vill du|Hur vill du|Vad vill du|Ska du|Ska vi|Vill du att jag|Vad känner du)[^.!?…\n]*\?\s*$/i, '');
+                }
+
                 // Early audio pipelining: As soon as a full sentence is ready (ending with punctuation + space/newline),
                 // dispatch it immediately to speech synthesis so voice playback begins without waiting for the full response!
                 let sentenceMatch;
                 while ((sentenceMatch = speechBuffer.match(/^([\s\S]+?[.!?…]+["')\]}]*)(?:\s+|\n+)/)) !== null) {
                     const sentence = sentenceMatch[1].trim();
                     speechBuffer = speechBuffer.substring(sentenceMatch[0].length).trimStart();
-                    const cleanSentence = sentence.replace(/\*[^*]+\*/g, '').trim();
+                    let cleanSentence = sentence.replace(/\*[^*]+\*/g, '').trim();
+                    if (isCompanion) {
+                        cleanSentence = cleanSentence.replace(/\s*(?:Vill du|Hur vill du|Vad vill du|Ska du|Ska vi|Vill du att jag|Vad känner du)[^.!?…\n]*\?\s*$/i, '');
+                    }
                     if (cleanSentence.length >= 2 && /[a-zA-Z0-9åäöÅÄÖ]/.test(cleanSentence) && this.speech && this.speech.autoSpeak) {
                         this.speech.speak(cleanSentence);
                     }
@@ -443,17 +453,27 @@ class FrejaUIController {
         });
         
         this.writeLog("RESPONSE SECURED. FINALIZING AUDIO", "gemini");
+        const currentPreset = localStorage.getItem("freja_persona_preset") || "";
+        const isCompanion = currentPreset === "gunilla" || (window.FREJA_PERSONAS && window.FREJA_PERSONAS[currentPreset]?.companion);
+        let finalResponseText = response;
+        if (isCompanion && finalResponseText) {
+            finalResponseText = finalResponseText.replace(/\s*(?:Vill du|Hur vill du|Vad vill du|Ska du|Ska vi|Vill du att jag|Vad känner du)[^.!?…\n]*\?\s*$/i, '');
+        }
+
         if (assistantBubble) {
-            assistantBubble.finalize(response);
+            assistantBubble.finalize(finalResponseText);
         }
         
         // Speak the concise reply in a single unified continuous audio stream
         // This ensures 100% natural Swedish intonation and completely eliminates pauses/gaps between sentences!
-        const cleanRemaining = speechBuffer
+        let cleanRemaining = speechBuffer
             .replace(/\*[^*]+\*/g, '')
             .replace(/<\|?tool_call\|?>.*?<\|?\/?tool_call\|?>/g, '')
             .replace(/!\[.*?\]\(.*?\)/g, '')
             .trim();
+        if (isCompanion && cleanRemaining) {
+            cleanRemaining = cleanRemaining.replace(/\s*(?:Vill du|Hur vill du|Vad vill du|Ska du|Ska vi|Vill du att jag|Vad känner du)[^.!?…\n]*\?\s*$/i, '');
+        }
         if (cleanRemaining && cleanRemaining.length > 0 && this.speech && this.speech.autoSpeak) {
             await this.speech.speak(cleanRemaining);
         } else if (response && response.startsWith('![Selfie]')) {

@@ -277,7 +277,7 @@ async def proxy_gemini_generate(
             if not reply_text and result_msg.get("reasoning_content"):
                 reply_text = result_msg.get("reasoning_content").strip()
             if not reply_text:
-                reply_text = "Jag förstår, Anders. Vad vill du att vi gör härnäst?"
+                reply_text = "Jag förstår, Anders."
 
             return {
                 "candidates": [{

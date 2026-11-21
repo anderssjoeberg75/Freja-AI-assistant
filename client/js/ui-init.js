@@ -30,16 +30,17 @@ FrejaUIController.prototype.initializeUI = function() {
     const personaBadge = document.getElementById('active-persona-badge');
     const personaEl = document.getElementById('textarea-persona');
 
-    const PERSONA_VERSION = "2026-11-21-v12";
+    const PERSONA_VERSION = "2026-11-21-v16";
     const lastPersonaVersion = localStorage.getItem("freja_persona_version");
 
     let currentPreset = localStorage.getItem("freja_persona_preset") || "tars";
-    let persona = localStorage.getItem("freja_speech_persona") || PERSONA_PRESETS[currentPreset] || PERSONA_PRESETS.tars;
+    const currentPersonaConfig = window.FREJA_PERSONAS ? window.FREJA_PERSONAS[currentPreset] : null;
+    let persona = (currentPersonaConfig && currentPersonaConfig.prompt) || PERSONA_PRESETS[currentPreset] || PERSONA_PRESETS.tars;
 
     // Cache-bust stale persona prompts if definitions updated or version bumped
-    if (lastPersonaVersion !== PERSONA_VERSION) {
-        if (currentPreset && PERSONA_PRESETS[currentPreset]) {
-            persona = PERSONA_PRESETS[currentPreset];
+    if (lastPersonaVersion !== PERSONA_VERSION || !localStorage.getItem("freja_speech_persona")) {
+        if (currentPreset && (currentPersonaConfig?.prompt || PERSONA_PRESETS[currentPreset])) {
+            persona = currentPersonaConfig?.prompt || PERSONA_PRESETS[currentPreset];
             localStorage.setItem("freja_speech_persona", persona);
         }
         localStorage.setItem("freja_persona_version", PERSONA_VERSION);
@@ -106,7 +107,6 @@ FrejaUIController.prototype.initializeUI = function() {
         this.speech.elevenApiKey = elevenKey;
     }
 
-    const currentPersonaConfig = window.FREJA_PERSONAS ? window.FREJA_PERSONAS[currentPreset] : null;
     if (currentPersonaConfig && currentPersonaConfig.voiceId) {
         if (currentPersonaConfig.voiceEngine === 'edge' || !currentPersonaConfig.voiceEngine) {
             elevenVoice = currentPersonaConfig.voiceId.startsWith('edge:') ? currentPersonaConfig.voiceId : ("edge:" + currentPersonaConfig.voiceId);
