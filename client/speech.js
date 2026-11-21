@@ -124,7 +124,7 @@ class FrejaSpeechEngine {
         // interim text ourselves and restart the session (abort() discards the late final
         // result for that utterance, so it is never delivered twice). Only armed while Freja
         // is silent, so her own voice picked up by the mic can never be submitted.
-        const EARLY_SUBMIT_MS = 700;
+        const EARLY_SUBMIT_MS = 450;
         this.pendingTranscript = '';
         this.silenceTimer = null;
 
@@ -365,8 +365,81 @@ class FrejaSpeechEngine {
     }
 
     /**
-     * Master speak trigger. Queues text chunks so that sequential sentences
-     * from streaming responses play in natural order without cutting each other off.
+     * Pre-fetches and pre-decodes the audio for a text chunk so it is ready in memory
+     * before the previous clip finishes playing, eliminating network pauses between sentences.
+     */
+    async prepareAudio(text) {
+        const activePreset = localStorage.getItem("freja_persona_preset");
+        const activePersona = window.FREJA_PERSONAS ? window.FREJA_PERSONAS[activePreset] : null;
+
+        let engine = null;
+        if (activePersona && activePersona.voiceEngine) {
+            engine = activePersona.voiceEngine;
+        } else if (this.elevenVoice && (this.elevenVoice.startsWith('voicestudio:') || this.elevenVoice === 'voicestudio')) {
+            engine = 'voicestudio';
+        } else if (this.elevenVoice && (this.elevenVoice.startsWith('edge:') || this.elevenVoice.startsWith('sv-SE-') || this.elevenVoice.startsWith('en-GB-') || this.elevenVoice.startsWith('en-US-'))) {
+            engine = 'edge';
+        } else if (Boolean(this.elevenApiKey) && this.elevenVoice !== 'off') {
+            engine = 'elevenlabs';
+        } else {
+            engine = 'edge';
+        }
+
+        if (engine === 'edge') {
+            let edgeVoice = 'sv-SE-SofieNeural';
+            if (activePersona && activePersona.voiceEngine === 'edge' && activePersona.voiceId) {
+                edgeVoice = activePersona.voiceId.replace('edge:', '');
+            } else if (this.elevenVoice) {
+                edgeVoice = this.elevenVoice.replace('edge:', '');
+            }
+            const pitch = (activePersona && activePersona.pitch) || (edgeVoice === 'sv-SE-MattiasNeural' ? '-2Hz' : '-6Hz');
+            const rate = (activePersona && activePersona.rate) || (edgeVoice === 'sv-SE-MattiasNeural' ? '+3%' : '-3%');
+
+            const res = await fetch('/api/edge/tts', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ text, voice: edgeVoice, pitch, rate })
+            });
+            if (!res.ok) throw new Error(`Edge TTS HTTP ${res.status}`);
+            const arrayBuf = await res.arrayBuffer();
+            if (!soundSynth.initialized) soundSynth.init();
+            soundSynth.resume();
+            const raw = await soundSynth.ctx.decodeAudioData(arrayBuf);
+            return { type: 'audioBuffer', buffer: trimAudioSilence(raw) };
+        }
+
+        return { type: 'text', text };
+    }
+
+    /**
+     * Plays a pre-decoded AudioBuffer immediately via Web Audio API.
+     */
+    playAudioBuffer(audioBuffer) {
+        return new Promise((resolve) => {
+            if (!soundSynth.initialized) soundSynth.init();
+            soundSynth.resume();
+
+            const sessionToken = this.speechToken;
+            document.getElementById('vocal-status').textContent = "SPEAKING";
+            document.getElementById('vocal-status').classList.add('active');
+            if (window.visualizer) window.visualizer.state = 'SPEAKING';
+            this.isSpeaking = true;
+
+            const source = soundSynth.ctx.createBufferSource();
+            source.buffer = audioBuffer;
+            source.connect(soundSynth.analyser);
+            source.connect(soundSynth.ctx.destination);
+            source.onended = () => {
+                if (this.activeElevenNode === source) this.activeElevenNode = null;
+                resolve();
+            };
+            source.start(0);
+            this.activeElevenNode = source;
+        });
+    }
+
+    /**
+     * Master speak trigger. Pre-fetches audio immediately and queues for gapless streaming playback.
      */
     speak(text) {
         if (!this.autoSpeak) {
@@ -379,8 +452,16 @@ class FrejaSpeechEngine {
         }
 
         this.speechQueue = this.speechQueue || [];
+        const sessionToken = (this.speechToken = this.speechToken || 1);
+
+        // Pre-fetch in parallel immediately so audio arrives before previous sentence ends
+        const audioPromise = this.prepareAudio(cleanText).catch(err => {
+            console.warn("[SPEECH] Pre-fetch error, falling back to executeUtterance:", err);
+            return { type: 'text', text: cleanText };
+        });
+
         return new Promise((resolve) => {
-            this.speechQueue.push({ text: cleanText, resolve });
+            this.speechQueue.push({ text: cleanText, audioPromise, sessionToken, resolve });
             this.drainQueue();
         });
     }
@@ -391,8 +472,23 @@ class FrejaSpeechEngine {
 
         while (this.speechQueue && this.speechQueue.length > 0) {
             const item = this.speechQueue.shift();
+            if (item.sessionToken !== this.speechToken) {
+                if (item.resolve) item.resolve();
+                continue;
+            }
+
             try {
-                await this.executeUtterance(item.text);
+                const prepared = await item.audioPromise;
+                if (item.sessionToken !== this.speechToken) {
+                    if (item.resolve) item.resolve();
+                    continue;
+                }
+
+                if (prepared && prepared.type === 'audioBuffer' && prepared.buffer) {
+                    await this.playAudioBuffer(prepared.buffer);
+                } else {
+                    await this.executeUtterance(item.text);
+                }
             } catch (err) {
                 console.warn("[SPEECH] Utterance execution failed:", err);
             }

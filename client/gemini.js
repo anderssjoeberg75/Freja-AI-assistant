@@ -87,7 +87,7 @@ class GeminiClient {
         return allDeclarations.filter(decl => {
             const name = decl.name || "";
             if (recentToolNames.has(name)) return true;
-            if ((isCompanionPersona || matchMedia) && /selfie|video_message|photo/i.test(name)) return true;
+            if (matchMedia && /selfie|video_message|photo/i.test(name)) return true;
             if (matchWebSearch && name === "google_search") return true;
             if (matchScreen && name === "capture_screen") return true;
             if (matchProjects && name === "manage_projects") return true;

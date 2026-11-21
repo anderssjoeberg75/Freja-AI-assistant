@@ -420,6 +420,21 @@ class FrejaUIController {
             }
             if (chunk) {
                 speechBuffer += chunk;
+                // Suppress early speech if the model is outputting tool calls or media markdown
+                if (speechBuffer.includes("<|tool_call") || speechBuffer.includes("<tool_call") || speechBuffer.includes("[TOOL_CALL") || speechBuffer.includes("![Selfie")) {
+                    return;
+                }
+                // Early audio pipelining: As soon as a full sentence is ready (ending with punctuation + space/newline),
+                // dispatch it immediately to speech synthesis so voice playback begins without waiting for the full response!
+                let sentenceMatch;
+                while ((sentenceMatch = speechBuffer.match(/^([^.!?…\n]+[.!?…])(?:\s+|\n+)/)) !== null) {
+                    const sentence = sentenceMatch[1].trim();
+                    speechBuffer = speechBuffer.substring(sentenceMatch[0].length);
+                    const cleanSentence = sentence.replace(/\*[^*]+\*/g, '').trim();
+                    if (cleanSentence.length >= 2 && this.speech && this.speech.autoSpeak) {
+                        this.speech.speak(cleanSentence);
+                    }
+                }
             }
         });
         

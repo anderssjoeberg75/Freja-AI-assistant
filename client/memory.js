@@ -324,7 +324,8 @@ Assistent: "${assistantMsg}"`;
                         query: query,
                         filters: { user_id: this.userId },
                         top_k: 5
-                    })
+                    }),
+                    signal: AbortSignal.timeout ? AbortSignal.timeout(600) : undefined
                 });
                 if (response.ok) {
                     const data = await response.json();
