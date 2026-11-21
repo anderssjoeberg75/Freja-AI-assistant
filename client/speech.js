@@ -428,34 +428,37 @@ class FrejaSpeechEngine {
         const activePreset = localStorage.getItem("freja_persona_preset");
         const activePersona = window.FREJA_PERSONAS ? window.FREJA_PERSONAS[activePreset] : null;
 
-        // Check if Edge Neural TTS is requested (e.g. edge:sv-SE-SofieNeural or voiceEngine: 'edge')
-        const isEdge = (activePersona && activePersona.voiceEngine === 'edge') ||
-                       (this.elevenVoice && this.elevenVoice.startsWith('edge:')) ||
-                       (activePersona && activePersona.voiceId && activePersona.voiceId.includes('Neural'));
+        // Determine voice engine: Active persona configuration takes strict precedence
+        let engine = null;
+        if (activePersona && activePersona.voiceEngine) {
+            engine = activePersona.voiceEngine;
+        } else if (this.elevenVoice && this.elevenVoice.startsWith('voicestudio:')) {
+            engine = 'voicestudio';
+        } else if (this.elevenVoice && this.elevenVoice.startsWith('edge:')) {
+            engine = 'edge';
+        } else if (Boolean(this.elevenApiKey) && this.elevenVoice !== 'off') {
+            engine = 'elevenlabs';
+        } else {
+            engine = 'native';
+        }
 
-        if (isEdge) {
-            const edgeVoice = (activePersona && activePersona.voiceId && (activePersona.voiceEngine === 'edge' || activePersona.voiceId.includes('Neural')))
+        if (engine === 'voicestudio') {
+            const vsVoice = (activePersona && activePersona.voiceEngine === 'voicestudio' && activePersona.voiceId)
                 ? activePersona.voiceId
-                : (this.elevenVoice.startsWith('edge:') ? this.elevenVoice.replace('edge:', '') : 'sv-SE-SofieNeural');
+                : (this.elevenVoice && this.elevenVoice.startsWith('voicestudio:') ? this.elevenVoice.replace('voicestudio:', '') : (this.elevenCustomVoice || 'Jarvis'));
+            return this.speakVoiceStudio(cleanText, wasListening, vsVoice);
+        }
+
+        if (engine === 'edge') {
+            const edgeVoice = (activePersona && activePersona.voiceEngine === 'edge' && activePersona.voiceId)
+                ? activePersona.voiceId
+                : (this.elevenVoice && this.elevenVoice.startsWith('edge:') ? this.elevenVoice.replace('edge:', '') : 'sv-SE-SofieNeural');
             const pitch = (activePersona && activePersona.pitch) || '-6Hz';
             const rate = (activePersona && activePersona.rate) || '-3%';
             return this.speakEdgeTts(cleanText, wasListening, edgeVoice, pitch, rate);
         }
 
-        // Check if VoiceStudio is requested (either by persona or setting)
-        const isVoiceStudio = (activePersona && activePersona.voiceEngine === 'voicestudio') ||
-                              this.elevenVoice === 'voicestudio' ||
-                              (this.elevenVoice && this.elevenVoice.startsWith('voicestudio:'));
-
-        if (isVoiceStudio) {
-            const vsVoice = (activePersona && activePersona.voiceId && activePersona.voiceEngine === 'voicestudio')
-                ? activePersona.voiceId
-                : (this.elevenVoice.startsWith('voicestudio:') ? this.elevenVoice.replace('voicestudio:', '') : (this.elevenCustomVoice || 'alloy'));
-            return this.speakVoiceStudio(cleanText, wasListening, vsVoice);
-        }
-
-        const elevenEnabled = Boolean(this.elevenApiKey) && this.elevenVoice !== 'off';
-        if (elevenEnabled) {
+        if (engine === 'elevenlabs') {
             return this.speakElevenLabs(cleanText, wasListening);
         }
 
