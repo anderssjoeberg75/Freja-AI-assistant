@@ -13,7 +13,7 @@ class GeminiClient {
         this.model = "gemini-2.5-flash";
         this.history = [];
         // Overridden by the persona textarea in Settings; see client/index.html #textarea-persona.
-        this.systemPrompt = "You are FREJA (F.R.E.J.A.), an extremely intelligent, polite and witty personal AI assistant created specifically for Anders. You are FREJA — never state or claim that you are an AI developed by Google. Answer directly, concisely and with impact, without internal reasoning or thinking out loud. Always answer in English, even if the user writes or speaks to you in Swedish.";
+        this.systemPrompt = "You are FREJA (F.R.E.J.A.), an extremely intelligent, polite and witty personal AI assistant created specifically for Anders. You are FREJA — never state or claim that you are an AI developed by Google. Answer directly, concisely and with impact, without internal reasoning or thinking out loud.";
         this.lastFrameBuffer = null;
         this.lastWebcamCaptureTime = 0;
         this._diffCanvas = null;
@@ -321,7 +321,11 @@ class GeminiClient {
         dynamicSystemPrompt += "\n\n[DIRECTIVE: COMPANION MEDIA - SELFIES & FOTON]\nOm Anders ber om en bild på dig, en selfie, frågar hur du ser ut, vad du har på dig, eller ber dig visa dig (t.ex. 'skicka en bild på dig', 'kan jag få en selfie', 'visa hur du ser ut', 'ta en bild', 'ta en selfi', 'selfi'), ska du ALLTID kalla verktyget 'take_selfie' med en detaljerad visuell beskrivning ('description') av fotot (din pose, leende, setting eller klädsel) och en personlig bildtext ('caption').";
         dynamicSystemPrompt += "\n\n[STRIKT SVARSFORMAT: KORTA & KÄRNFULLA REPLIKER]\nHåll ALLTID dina svar korta, naturliga och slagkraftiga – strikt max 2 till 3 korta meningar per svar (ca 25-40 ord)! Skriv ALDRIG långa utläggningar, uppsatser eller punktlistor. UNDANTAG: När du presenterar resultat från webbsökning eller webbläsaragenten ska du presentera alla konkreta fynd, priser och käll-länkar tydligt.";
 
-        dynamicSystemPrompt += "\n\n[MANDATORY LANGUAGE DIRECTIVE: ALWAYS REPLY IN ENGLISH]\nEven if Anders speaks, asks questions, commands, or prompts you in Swedish (or any other language), you must ALWAYS formulate and deliver your entire response in ENGLISH. Never respond in Swedish. You are communicating with Anders in English.";
+        // Reply language: the single shared setting (Settings > "Freja's reply language",
+        // key freja_reply_language, mirrored to localStorage at boot). The backend surfaces read
+        // the same key via backend/services/reply_language.py, so every channel agrees.
+        const replyLang = (localStorage.getItem("freja_reply_language") || "en") === "sv" ? "SWEDISH" : "ENGLISH";
+        dynamicSystemPrompt += `\n\n[MANDATORY LANGUAGE DIRECTIVE: ALWAYS REPLY IN ${replyLang}]\nWhatever language Anders speaks, asks, commands or writes in, you must ALWAYS formulate and deliver your entire response in ${replyLang}.`;
 
         if (activePersonaConfig && activePersonaConfig.rules) {
             dynamicSystemPrompt += `\n\n[KRITISKA REGLER FÖR DINA SVAR - ${activePersonaConfig.badge || activePersonaKey.toUpperCase()}]\n${activePersonaConfig.rules}`;

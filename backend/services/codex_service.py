@@ -64,6 +64,7 @@ def redact_secrets(text: str) -> str:
 
 
 import ast
+from backend.services.reply_language import reply_language_name
 
 def verify_safe_python_code(code: str):
     """Parses the Python code into an AST and throws ValueError if suspicious operations are detected."""
@@ -750,7 +751,7 @@ Structure your answer EXACTLY as follows:
 2. A separator, exactly: {AUDIT_REPORT_SEPARATOR}
 3. The full, detailed Markdown report below the separator.
 
-Write the entire answer in SWEDISH.
+Write the entire answer in {reply_language_name().upper()}.
 Use emojis to make the report more readable (e.g. 🔴 for critical errors, ⚠️ for warnings,
 ✅ for strengths, 💡 for tips).
 """
@@ -1104,12 +1105,12 @@ async def antigravity_coding_help_impl(args: dict) -> dict:
 
     full_prompt = (
         f"You are assisting Freja (Anders' AI assistant) with a coding task in the Freja project.\n"
-        f"Answer clearly in Swedish with concrete, production-ready code and explanation.\n\n"
+        f"Answer clearly in {reply_language_name()} with concrete, production-ready code and explanation.\n\n"
         f"Task:\n{task}{file_context}"
     )
     system_instruction = (
         "You are an expert senior software engineer assisting Freja via Antigravity and OmniRoute. "
-        "Provide accurate, secure, production-ready code and explanations in Swedish."
+        f"Provide accurate, secure, production-ready code and explanations in {reply_language_name()}."
     )
 
     agy_error = None

@@ -22,9 +22,9 @@ HTTP path (`backend/routes/tools.py`) and the Telegram bot (`backend/services/te
 - `execute_tool` is ungated by design and every caller is expected to check first.
 
 Language convention: every string in this file is English, including tool descriptions and
-tool results. Freja still answers the user in Swedish - that is enforced by the system prompts
-(see `client/gemini.js` and `backend/services/telegram_service.py`), which instruct the model to
-translate tool output into Swedish before replying.
+tool results. The language Freja answers the user in is the shared freja_reply_language
+setting (backend/services/reply_language.py), applied by the system prompts, which have the
+model translate tool output into that language before replying.
 """
 
 from ._registry import registry, ToolRegistry, clean_schema, _params_from_pydantic, ToolSpec

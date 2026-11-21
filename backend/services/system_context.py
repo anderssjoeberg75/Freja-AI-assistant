@@ -24,6 +24,7 @@ import logging
 
 from backend.database import get_api_key
 from backend.services import ollama_client
+from backend.services.reply_language import reply_language_name
 
 logger = logging.getLogger("freja")
 
@@ -118,7 +119,7 @@ def build_backend_context_block(provider_status: dict, client_status: dict = Non
         f"- Permanently allowed tools: {', '.join(enabled_tools) if enabled_tools else 'none'}.",
         "- DIRECTIVE: These facts are authoritative - never guess or invent them. If Anders asks which AI "
         "model, provider or machine you are running on, or how the backend is configured, answer from this "
-        "block, in Swedish, and name the engine that is actually serving the reply.",
+        f"block, in {reply_language_name()}, and name the engine that is actually serving the reply.",
     ]
     return "\n".join(lines)
 

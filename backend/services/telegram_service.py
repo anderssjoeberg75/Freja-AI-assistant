@@ -11,6 +11,7 @@ from backend.services.http_client import shared_client
 from backend.database import get_db_connection, get_api_key
 from backend.config import PROJECT_ROOT
 from backend.services.tool_registry import TOOL_DECLARATIONS, execute_tool
+from backend.services.reply_language import reply_language_name
 if os.name == 'nt':
     import msvcrt
 else:
@@ -448,13 +449,13 @@ async def telegram_worker_loop():
                         "parts": [{"text": text}]
                     })
                     
-                    # The prompt is written in English but tells the model to reply in Swedish,
-                    # because the reply is sent verbatim to the user's Telegram chat.
+                    # The prompt is written in English; the reply language comes from the
+                    # shared freja_reply_language setting (backend/services/reply_language.py).
                     # Telegram's HTML parse_mode only accepts a small tag subset - anything else
                     # makes sendMessage fail with HTTP 400, hence the explicit formatting rule.
                     system_prompt = (
                         "You are FREJA, an intelligent and polite AI assistant. "
-                        "You communicate with the user via Telegram. Answer concisely and personally, in Swedish. "
+                        f"You communicate with the user via Telegram. Answer concisely and personally, in {reply_language_name()}. "
                         "Format the answers with Markdown (e.g. **bold**, *italic*, `code`). Do not write raw HTML tags.\n\n"
                         "[DIRECTIVE: SYSTEM UPDATE]\n"
                         "If the user asks you to update yourself, install updates or download new code from GitHub, "

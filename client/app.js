@@ -214,7 +214,8 @@ class FrejaUIController {
                     "freja_google_calendar_client_id",
                     "freja_google_calendar_client_secret",
                     "freja_google_calendar_refresh_token",
-                    "freja_tool_manage_google_calendar_allowed"
+                    "freja_tool_manage_google_calendar_allowed",
+                    "freja_reply_language"
                 ];
 
                 for (const name of MIRRORED_KEYS) {

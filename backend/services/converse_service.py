@@ -17,6 +17,7 @@ import logging
 
 from backend.database import get_db_connection
 from backend.services import gemini_client, llm_client, ollama_client
+from backend.services.reply_language import reply_language_directive
 from backend.services.telegram_service import (
     query_gemini_with_tools,
     _telegram_tool_loop_ollama,
@@ -47,8 +48,8 @@ FREJA_SYSTEM_DIRECTIVES = (
 VOICE_PERSONA_INTRO = (
     "You are FREJA, Anders' intelligent, polite and witty personal AI assistant for health and "
     "training. You are FREJA - never claim to be an AI developed by Google. Answer concisely and "
-    "conversationally in plain spoken English suitable for text-to-speech: no Markdown, no bullet "
-    "lists, no code blocks, no emoji. Always answer in English, even if the user speaks or writes in Swedish.\n\n"
+    "conversationally in plain spoken language suitable for text-to-speech: no Markdown, no bullet "
+    "lists, no code blocks, no emoji.\n\n"
 )
 
 
@@ -97,7 +98,7 @@ def _build_system_prompt(persona_intro: str) -> str:
 VISION_SYSTEM_INSTRUCTION = (
     "You are Freja. Look carefully at the attached image and answer the user's question about "
     "it. Describe what you actually see in the image, briefly and naturally. Do not mention "
-    "training plans, code, or tools unless they are visible in the image. Always reply in Swedish."
+    "training plans, code, or tools unless they are visible in the image."
 )
 
 
@@ -129,7 +130,8 @@ async def generate_freja_reply(
 
     contents = _load_recent_contents()
     contents.append({"role": "user", "parts": user_parts})
-    system_prompt = _build_system_prompt(VOICE_PERSONA_INTRO)
+    # Reply language comes from the shared setting (reply_language.py), read per request.
+    system_prompt = _build_system_prompt(VOICE_PERSONA_INTRO + reply_language_directive() + "\n\n")
 
     async def _gemini_arm():
         return await query_gemini_with_tools(contents, gemini_key, system_prompt)
@@ -148,7 +150,7 @@ async def generate_freja_reply(
             reply = await _gemini_arm()
         else:
             reply = await ollama_client.generate_vision_text(
-                user_text, image_base64, system_instruction=VISION_SYSTEM_INSTRUCTION
+                user_text, image_base64, system_instruction=VISION_SYSTEM_INSTRUCTION + " " + reply_language_directive()
             )
     else:
         reply = await llm_client._dispatch("android converse", _ollama_arm, _gemini_arm)

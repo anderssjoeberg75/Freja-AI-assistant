@@ -7,7 +7,7 @@ hands the next step to the other through a shared, git-synced task board.
 ## Read first
 - **Collaboration protocol** — [`.agents/COLLABORATION.md`](.agents/COLLABORATION.md): roles, the "who is best at what" routing, the board workflow, the handoff matrix, definition of done. This is the single source of truth.
 - **Live task board** — [`.agents/BOARD.md`](.agents/BOARD.md).
-- **Shared project rules** — [`.agents/AGENTS.md`](.agents/AGENTS.md): English-only code/docs (Freja replies to the user in Swedish), descriptive logging, always commit + push, and **never start `server.py` locally** (Freja already runs on Anders' own computer — see *Where Freja runs* below).
+- **Shared project rules** — [`.agents/AGENTS.md`](.agents/AGENTS.md): English-only code/docs (Freja's reply language is the single `freja_reply_language` setting - English by default, Swedish selectable in Settings; see `backend/services/reply_language.py`), descriptive logging, always commit + push, and **one local Freja instance** (Freja runs locally on Anders' computer (`start-freja.bat` -> `server.py` on http://localhost:8888); after a backend change restart that one instance (stop the old `server.py` first, never run two); 192.168.107.15 is only the LLM server).
 
 ## Where Freja runs
 - **Freja itself runs locally on Anders' own computer** (Windows): `start-freja.bat` launches

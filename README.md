@@ -628,9 +628,9 @@ Backend routes are registered centrally but implemented in focused domain module
 
 ### 🌍 Language Convention
 
-**All source text is English. Freja answers the user in Swedish.**
+**All source text is English. Freja's reply language is one setting.**
 
-Comments, docstrings, log lines, exception messages, HTTP error details, Gemini tool descriptions, and every piece of UI copy in the HUD and admin panel are written in English. Freja still replies in Swedish because the *system prompts* say so — never because the surrounding code is Swedish. Those prompts live in [gemini.js](client/gemini.js) (HUD), [telegram_service.py](backend/services/telegram_service.py) (Telegram bot), [trainer.py](backend/routes/trainer.py) (coach), [learning_service.py](backend/services/learning_service.py), and [codex_service.py](backend/services/codex_service.py) (audit report). Each is English prose containing an explicit "answer in Swedish" instruction.
+Comments, docstrings, log lines, exception messages, HTTP error details, Gemini tool descriptions, and every piece of UI copy in the HUD and admin panel are written in English. Which language Freja *answers* in is the `freja_reply_language` setting (Settings → *Freja's reply language*; English by default, Swedish selectable). Every surface reads it: the HUD via [gemini.js](client/gemini.js), and the backend prompts via [reply_language.py](backend/services/reply_language.py) — never via a hard-coded "answer in …" sentence. Those prompts live in [gemini.js](client/gemini.js) (HUD), [telegram_service.py](backend/services/telegram_service.py) (Telegram bot), [trainer.py](backend/routes/trainer.py) (coach), [learning_service.py](backend/services/learning_service.py), and [codex_service.py](backend/services/codex_service.py) (audit report). Each is English prose containing an explicit "answer in Swedish" instruction.
 
 Some Swedish is deliberately kept because translating it would change behavior. It is commented in place; the categories are:
 
