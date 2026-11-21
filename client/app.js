@@ -387,8 +387,10 @@ class FrejaUIController {
         if (selectCam && selectCam.value !== 'off') {
             const chkAutoOptics = document.getElementById('chk-auto-optics');
             const autoOptics = chkAutoOptics ? chkAutoOptics.checked : true;
+            const currentPreset = localStorage.getItem("freja_persona_preset") || "";
+            const isCompanion = currentPreset === "gunilla" || (window.FREJA_PERSONAS && window.FREJA_PERSONAS[currentPreset]?.companion);
             
-            if (autoOptics) {
+            if (isCompanion || autoOptics) {
                 attachImage = true;
             } else {
                 // Heuristic vision keyword check. The user speaks Swedish to Freja, so the

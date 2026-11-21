@@ -389,14 +389,30 @@ async def proxy_gemini_stream(
         if parts and isinstance(parts, list) and "text" in parts[0]:
             sys_instruction = parts[0]["text"]
 
-    prompt_lines = []
+    ollama_messages = []
+    if sys_instruction:
+        ollama_messages.append({"role": "system", "content": sys_instruction})
+
     for turn in contents:
         role = turn.get("role", "user")
-        text = "".join([p.get("text", "") for p in (turn.get("parts") or []) if isinstance(p, dict)])
-        if text:
-            prefix = "User" if role == "user" else "Assistant"
-            prompt_lines.append(f"{prefix}: {text}")
-    prompt = "\n".join(prompt_lines)
+        parts = turn.get("parts") or []
+        text = "".join([p.get("text", "") for p in parts if isinstance(p, dict)])
+        inline_images = [
+            p.get("inlineData") for p in parts
+            if isinstance(p, dict) and isinstance(p.get("inlineData"), dict) and p["inlineData"].get("data")
+        ]
+        if inline_images and role == "user":
+            content_items = []
+            if text:
+                content_items.append({"type": "text", "text": text})
+            for img in inline_images:
+                mime = img.get("mimeType", "image/jpeg")
+                b64 = img.get("data", "")
+                content_items.append({"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}"}})
+            ollama_messages.append({"role": "user", "content": content_items})
+        elif text:
+            ollama_role = "user" if role == "user" else "assistant"
+            ollama_messages.append({"role": ollama_role, "content": text})
 
     gen_config = payload.get("generationConfig") or {}
     temperature = gen_config.get("temperature", 0.65)
@@ -407,8 +423,7 @@ async def proxy_gemini_stream(
     async def _event_generator():
         try:
             async for piece in ollama_client.stream_text(
-                prompt=prompt,
-                system_instruction=sys_instruction,
+                messages=ollama_messages,
                 temperature=temperature,
                 max_tokens=max_tokens,
             ):

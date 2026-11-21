@@ -109,8 +109,11 @@ class GeminiClient {
         const video = document.getElementById('webcam-video');
         if (!video || !video.classList.contains('active')) return null;
 
+        const activePreset = localStorage.getItem("freja_persona_preset") || "";
+        const isCompanion = activePreset === "gunilla" || (window.FREJA_PERSONAS && window.FREJA_PERSONAS[activePreset]?.companion);
+
         const now = Date.now();
-        if (this.lastWebcamCaptureTime && (now - this.lastWebcamCaptureTime < 8000)) {
+        if (!isCompanion && this.lastWebcamCaptureTime && (now - this.lastWebcamCaptureTime < 8000)) {
             console.log("[GEMINI] Throttling webcam capture to protect tokens.");
             return null;
         }
@@ -149,7 +152,7 @@ class GeminiClient {
 
             this.lastFrameBuffer = data;
 
-            if (isStatic) {
+            if (!isCompanion && isStatic) {
                 console.log("[GEMINI] Webcam stream is static. Bypassing image payload to prevent token bloat.");
                 return null;
             }

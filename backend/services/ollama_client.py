@@ -7,6 +7,7 @@ needing to know which one actually answered. Uses the OpenAI-compatible `/v1/mod
 """
 
 import json
+from typing import Optional, List, Dict, Any
 from backend.services.http_client import shared_client
 from backend.services.json_repair import parse_llm_json
 from backend.database import get_api_key
@@ -356,14 +357,17 @@ async def chat_with_tools(messages: list, tools: list = None, *, temperature: fl
     return _extract_message(resp_json)
 
 
-async def stream_text(prompt: str, system_instruction: str = "",
+async def stream_text(prompt: str = "", system_instruction: str = "",
                       temperature: float = 0.2, timeout: float = 60.0,
-                      max_tokens: int = DEFAULT_TEXT_MAX_TOKENS):
+                      max_tokens: int = DEFAULT_TEXT_MAX_TOKENS,
+                      messages: Optional[List[Dict[str, Any]]] = None):
     """Streams token deltas from the Llama/LM Studio server (`/v1/chat/completions` with `stream=True`)."""
-    messages = []
-    if system_instruction:
-        messages.append({"role": "system", "content": system_instruction})
-    messages.append({"role": "user", "content": prompt})
+    if messages is None:
+        messages = []
+        if system_instruction:
+            messages.append({"role": "system", "content": system_instruction})
+        if prompt:
+            messages.append({"role": "user", "content": prompt})
 
     payload = {
         "model": get_ollama_model(),
