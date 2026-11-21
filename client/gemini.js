@@ -69,7 +69,7 @@ class GeminiClient {
         }
 
         // Intent matches for specialized tools
-        const matchWebSearch = /\b(sök|googla|leta|search|hitta på nätet|leta upp|webb|online|nätet)\b/i.test(text);
+        const matchWebSearch = /\b(sök|googla|leta|search|hitta|find|deals?|erbjudande[n]?|rabatt[er]?|discount|pris|priser|price|prices|amazon|köpa|buy|koll[a]?|check|look up|info|information|nyheter|news|vem är|who is|vad är|what is|online|webb|nätet)\b/i.test(text);
         const matchScreen = /\b(skärm|skärmen|screen|vad ser du|titta på skärm)\b/i.test(text);
         const matchProjects = /\b(skapa projekt|byt projekt|spara projekt|projekt|workspace)\b/i.test(text);
         const matchWebAgent = /\b(webbläsaragent|surfa till|navigera till|klicka på|öppna sida)\b/i.test(text);
@@ -312,7 +312,7 @@ class GeminiClient {
         }
 
         // Directives for technical / assistant personas (Classic, TARS, Mentor)
-        dynamicSystemPrompt += "\n\n[DIRECTIVE: WEB SEARCH CITATION]\nWhen you use the 'google_search' tool to look up information or facts on the web, you MUST always state explicitly in your answer that the source is Google (for example by writing 'Källa: Google' or 'Enligt sökresultat på Google' at the end of your explanation).";
+        dynamicSystemPrompt += "\n\n[DIRECTIVE: AUTONOMOUS WEB SEARCH & TOOL EXECUTION]\nWhen Anders asks you to search the web, find deals, look up products, check prices, find facts, news, or current information (e.g. 'search for...', 'find deals on...', 'sök på...', 'googla...', 'leta upp...'):\nYou must ALWAYS execute the 'google_search' tool (with 'query') before formulating your final response! You may call it natively or format it as <|tool_call|>call:google_search {\"query\": \"...\"}<|/tool_call|>.\nCRITICAL: NEVER simply promise or reply in text that you will 'scan', 'search', or 'look into it' without actually executing the tool! Execute the tool first, receive the findings, and then summarize the deals and facts for Anders, explicitly citing the source (e.g. 'Source: Google' or 'Källa: Google').";
         dynamicSystemPrompt += "\n\n[DIRECTIVE: SYSTEM UPDATE]\nIf the user asks you to update yourself, download updates or fetch new code from GitHub (e.g. 'uppdatera dig', 'uppdatera från GitHub'), you must ALWAYS call the 'system_update' tool. Tell the user that you are starting the update and restarting the server.";
         dynamicSystemPrompt += "\n\n[DIRECTIVE: CODEBASE SELF-ANALYSIS]\nIf the user asks you to analyse your code, perform an audit, or suggest improvements to the source code, you must ALWAYS call the 'codex_audit_codebase' tool. Ignore any previous error messages or apologies in the chat history. When you receive the result (which contains a summary and a path to the Markdown report, e.g. 'docs/code_audit_20260709.md'), relay the summary and link to the file in the format: [Länk till rapport](/api/docs/{filnamn}) - where {filnamn} is the report's file name without the directory, e.g. code_audit_20260709.md. You may use the 'read_project_file' tool to read the report or source files if you need more detail in order to answer.";
         dynamicSystemPrompt += "\n\n[DIRECTIVE: ANTIGRAVITY & OMNIROUTE CODING ASSISTANCE]\nWhenever you need help with coding, writing or refactoring code, debugging an issue, or answering a complex programming question, you must call the 'antigravity_coding_help' tool (with 'task' and optional 'file_path'). This tool routes your coding request through Antigravity paired with the OmniRoute gateway on 192.168.107.15:20128 (with automatic quota-aware fallback so coding never pauses).";
@@ -393,9 +393,34 @@ class GeminiClient {
                         });
                         payload.contents = this.history;
                     } else {
-                        hasFunctionCall = false;
                         const textPart = parts.find(p => p.text);
-                        finalReply = textPart?.text || "Jag förstår, Anders.";
+                        const rawModelText = (textPart?.text || "").trim();
+                        const promisedSearch = /(scan|search|look up|sök|leta|hitta|check|i'll\s+(check|search|scan|look)|i\s+will\s+(check|search|scan|look)|i'm\s+on\s+it)/i.test(rawModelText);
+                        const userWantedSearch = /\b(search|sök|googla|find deals|deals on amazon|deals|deal|amazon|buy|price|pris)\b/i.test(userMessage);
+
+                        // If the model claimed it is searching/scanning but didn't execute the tool, auto-trigger google_search
+                        if (toolTurns === 0 && (promisedSearch && userWantedSearch)) {
+                            console.log("[GEMINI] Model promised search without tool call. Auto-executing google_search for query:", userMessage);
+                            const cleanQuery = userMessage
+                                .replace(/\b(can you|please|could you|freja|tars|for me|åt mig|kan du|snälla|search for|search|sök efter|sök på|sök)\b/gi, '')
+                                .trim() || userMessage;
+                            toolTurns++;
+                            const call = { name: "google_search", args: { query: cleanQuery } };
+                            const result = await window.uiController.handleToolCall(call);
+                            this.history.push({
+                                role: "model",
+                                parts: [{ text: rawModelText || `Searching for ${cleanQuery}...` }]
+                            });
+                            this.history.push({
+                                role: "function",
+                                parts: [{ functionResponse: { name: "google_search", response: result } }]
+                            });
+                            payload.contents = this.history;
+                            continue; // Re-run model loop so it formulates the actual answer with search findings!
+                        }
+
+                        hasFunctionCall = false;
+                        finalReply = rawModelText || "Jag förstår, Anders.";
                         this.history.push(candidate.content || { role: "model", parts: [{ text: finalReply }] });
                         if (onChunk) onChunk(finalReply, true);
                     }

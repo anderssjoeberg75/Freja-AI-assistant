@@ -1,5 +1,6 @@
 """VoiceStudio (OmniVoice) API secure proxy route."""
 
+import asyncio
 import hashlib
 import os
 import httpx
@@ -15,6 +16,9 @@ router = APIRouter()
 CACHE_DIR = os.path.join(PROJECT_ROOT, "backend", "cache", "voicestudio")
 os.makedirs(CACHE_DIR, exist_ok=True)
 MAX_CACHE_FILES = 500
+
+
+_vs_lock = asyncio.Lock()
 
 
 def _get_voicestudio_config():
@@ -73,18 +77,24 @@ async def proxy_voicestudio_tts(request: Request, _admin: User = Depends(require
         "model": "tts-1"
     }
 
-    async with shared_client() as client:
-        try:
-            res = await client.post(f"{base_url}/v1/audio/speech", json=tts_payload, headers=headers, timeout=60.0)
-            if res.status_code != 200:
-                return Response(content=res.content, status_code=res.status_code, media_type="application/json")
-
+    async with _vs_lock:
+        async with shared_client() as client:
             try:
-                with open(cache_path, "wb") as f:
-                    f.write(res.content)
-            except Exception:
-                pass
+                res = await client.post(f"{base_url}/v1/audio/speech", json=tts_payload, headers=headers, timeout=60.0)
+                if res.status_code == 429:
+                    # VoiceStudio GPU worker busy - wait 0.8s and retry once
+                    await asyncio.sleep(0.8)
+                    res = await client.post(f"{base_url}/v1/audio/speech", json=tts_payload, headers=headers, timeout=60.0)
 
-            return Response(content=res.content, status_code=200, media_type="audio/mpeg")
-        except httpx.RequestError as e:
-            raise HTTPException(status_code=500, detail=f"VoiceStudio connection failed: {e}")
+                if res.status_code != 200:
+                    return Response(content=res.content, status_code=res.status_code, media_type="application/json")
+
+                try:
+                    with open(cache_path, "wb") as f:
+                        f.write(res.content)
+                except Exception:
+                    pass
+
+                return Response(content=res.content, status_code=200, media_type="audio/mpeg")
+            except httpx.RequestError as e:
+                raise HTTPException(status_code=500, detail=f"VoiceStudio connection failed: {e}")
