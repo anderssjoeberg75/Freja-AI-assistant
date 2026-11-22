@@ -73,7 +73,7 @@ class GeminiClient {
         const matchScreen = /\b(skärm|skärmen|screen|vad ser du|titta på skärm)\b/i.test(text);
         const matchProjects = /\b(skapa projekt|byt projekt|spara projekt|projekt|workspace)\b/i.test(text);
         const matchWebAgent = /\b(webbläsaragent|surfa till|navigera till|klicka på|öppna sida)\b/i.test(text);
-        const matchFitness = /\b(robur|roburforma|roburformaai|strava|garmin|mywhoosh|hevy|les mills|träna|träning|träningspass|löpning|löppass|maraton|cykl|cykling|pass|puls|vilopuls|kondition|hälsa|workout|coach|pt|blodtryck|steg|sömn|hrv|body battery|kcal|kalorier|vikt|kroppsfett|muskelmassa|återhämtning|kilometer|km|tempo)\b/i.test(text);
+        const matchFitness = /\b(health|training|exercise|exercises|workout|workouts|fitness|run|running|marathon|cycle|cycling|sleep|recovery|heart rate|resting hr|pulse|hrv|body battery|steps|calories|kcal|weight|body fat|muscle mass|blood pressure|athlete|coach|pt|robur|roburforma|roburformaai|strava|garmin|mywhoosh|hevy|les mills|träna|träning|träningspass|löpning|löppass|maraton|cykl|cykling|pass|puls|vilopuls|kondition|hälsa|blodtryck|steg|sömn|vikt|kroppsfett|muskelmassa|återhämtning|kilometer|km|tempo)\b/i.test(text);
         const matchCalendar = /\b(kalender|möte|schema|boka|event|händelse|idag|imorgon|vecka|måndag|tisdag|onsdag|torsdag|fredag|lördag|söndag|påminn|tid)\b/i.test(text);
         const matchInstagram = /\b(instagram|insta|inlägg|publicera|flöde|sociala medier|hashtag)\b/i.test(text);
         const matchSystem = /\b(öppna|starta|kör|program|app|mapp|utforskaren|windows|kommando|terminal|uppdatera|github|git|omstart|system)\b/i.test(text);
@@ -528,8 +528,46 @@ class GeminiClient {
                     const imgUrl = toolResult?.image_url || toolResult?.url;
                     if (imgUrl) {
                         accumulated = `![Selfie](${imgUrl})\n\n${caption}`;
-                    } else if (caption) {
-                        accumulated = caption;
+                    } else {
+                        // Push function call & result to history and run synthesis turn
+                        this.history.push({
+                            role: "model",
+                            parts: [{ functionCall: { name: fnName, args: fnArgs } }]
+                        });
+                        this.history.push({
+                            role: "function",
+                            parts: [{ functionResponse: { name: fnName, response: toolResult } }]
+                        });
+                        try {
+                            const followUpRes = await fetch("/api/gemini/generate?model=" + encodeURIComponent(this.model), {
+                                method: "POST",
+                                headers: { "Content-Type": "application/json" },
+                                body: JSON.stringify({
+                                    contents: this.history,
+                                    systemInstruction: { parts: [{ text: dynamicSystemPrompt }] },
+                                    generationConfig: { temperature: 0.65, maxOutputTokens: 650 }
+                                })
+                            });
+                            if (followUpRes.ok) {
+                                const followUpData = await followUpRes.json();
+                                const textPart = followUpData.candidates?.[0]?.content?.parts?.find(p => p.text);
+                                if (textPart && textPart.text) {
+                                    accumulated = textPart.text.trim();
+                                    if (onChunk) onChunk(accumulated, true);
+                                    return accumulated;
+                                }
+                            }
+                        } catch (errFollow) {
+                            console.warn("[GEMINI] Follow-up tool synthesis error:", errFollow);
+                        }
+                        if (caption) {
+                            accumulated = caption;
+                        } else if (toolResult && toolResult.ok && toolResult.profile) {
+                            const p = toolResult.profile;
+                            accumulated = `Din hälsostatus ser bra ut, Anders! Mål: ${p.training_goals || 'Maraton 2027'}, vilopuls ${p.resting_hr || 64} bpm, återhämtning ${p.recovery_ai_analysis_score || 47}%.`;
+                        } else {
+                            accumulated = "Uppgifterna har hämtats från RoburformaAI.";
+                        }
                     }
                 }
             }

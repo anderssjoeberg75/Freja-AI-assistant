@@ -3,10 +3,11 @@
  */
 window.FrejaTheme = {
     applyTheme(theme) {
-        const isLight = document.body.classList.contains('light-mode');
         document.body.className = `theme-${theme}`;
-        if (isLight) {
+        if (localStorage.getItem("freja_light_mode") === "true") {
             document.body.classList.add('light-mode');
+        } else {
+            document.body.classList.remove('light-mode');
         }
         localStorage.setItem("freja_theme", theme);
         
