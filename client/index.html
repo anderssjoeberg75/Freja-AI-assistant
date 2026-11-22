@@ -16,11 +16,12 @@
     <script>
         (function() {
             const savedTheme = localStorage.getItem("freja_theme") || "cyan";
-            const isLightMode = localStorage.getItem("freja_light_mode") === "true";
-            document.body.className = 'theme-' + savedTheme;
-            if (isLightMode) {
-                document.body.classList.add('light-mode');
+            // Freja defaults to dark cyberpunk holographic HUD. Reset stale light-mode if present.
+            if (localStorage.getItem("freja_light_mode") === "true") {
+                localStorage.setItem("freja_light_mode", "false");
             }
+            document.body.className = 'theme-' + savedTheme;
+            document.body.classList.remove('light-mode');
         })();
     </script>
     <!-- Grid overlay and Scanlines for futuristic screen effect -->
