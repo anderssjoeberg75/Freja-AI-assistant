@@ -13,6 +13,14 @@ Status: `todo · in-progress · review · blocked · done` · Priority: `P1 · P
 
 ## Active
 
+### [T-122] RoburformaAI Health & Training MCP Tool Integration
+- Owner: antigravity
+- Status: done
+- Priority: P1
+- Created-by: anders
+- Files: `backend/services/roburformaai_service.py`, `backend/services/tool_registry/roburformaai.py`, `backend/services/tool_registry/__init__.py`, `backend/database.py`, `client/js/ui-tools.js`, `client/gemini.js`, `tests/test_roburformaai.py`
+- Spec: Integrated the RoburformaAI MCP server (`https://mcp.roburformaai.app/mcp`) directly into Freja via JSON-RPC 2.0 over HTTP POST. Added `RoburformaAIService` with automatic Bearer token authentication, sensitive key masking in `keys.db`, parallelized holistic health overview (`get_overview`), and tool registry integrations (`roburformaai_query`, `roburformaai_log_workout`, `roburformaai_log_body_metrics`). Registered tools in `client/js/ui-tools.js` (TOOL_DISPLAY_NAMES and default permissions) and enhanced `client/gemini.js` with Swedish/English intent filters (`robur`, `träning`, `hälsa`, `pass`, `löpning`, `cykling`, `puls`, `hrv`, `sömn`, `vikt`, `blodtryck`) and strict system prompt directives to query RoburformaAI before responding. Added 7 new unit tests in `tests/test_roburformaai.py`. All tests pass.
+
 ### [T-121] ADA V2 Biometric Face Lock & Cyberpunk HUD Scanner
 - Owner: antigravity
 - Status: done

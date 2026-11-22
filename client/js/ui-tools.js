@@ -28,7 +28,13 @@ const TOOL_DISPLAY_NAMES = {
     "read_project_file": "Read project file",
     "take_selfie": "Take selfie / Photo",
     "send_video_message": "Send video message",
-    "run_windows_command": "Windows automation"
+    "run_windows_command": "Windows automation",
+    "run_web_agent": "Autonomous Web Browser",
+    "manage_projects": "Project Workspace",
+    "capture_screen": "Desktop Screen Capture",
+    "roburformaai_query": "RoburformaAI Health & Training",
+    "roburformaai_log_workout": "Log Workout to RoburformaAI",
+    "roburformaai_log_body_metrics": "Log Body Metrics to RoburformaAI"
 };
 
 /** "get_weather" -> "Get weather" - fallback label for unlabelled tools. */
@@ -170,10 +176,11 @@ FrejaUIController.prototype.handleToolCall = async function(call) {
     // check is only a UX convenience, not the authority.
     const isGitPush = call.name === "codex_git_ops" && (call.args?.action || "").toLowerCase() === "push";
 
-    // Check permission (either true/false from localStorage; default allow companion media tools)
+    // Check permission (either true/false from localStorage; default allow companion media and health query tools)
     const storedPerm = localStorage.getItem(tool.permissionKey);
     const isCompanionMedia = tool.name === "take_selfie" || tool.name === "send_video_message";
-    const isAllowed = !isGitPush && (storedPerm === "true" || (storedPerm === null && isCompanionMedia));
+    const isHealthQuery = tool.name === "roburformaai_query";
+    const isAllowed = !isGitPush && (storedPerm === "true" || (storedPerm === null && (isCompanionMedia || isHealthQuery)));
 
     if (isAllowed) {
         this.writeLog(`EXECUTING TOOL: ${tool.displayName}`, "sys");

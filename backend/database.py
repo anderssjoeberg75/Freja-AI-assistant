@@ -270,7 +270,7 @@ def init_db():
                 db.commit()
                 print("[FREJA] Rotated a weak default token to a new random access token.")
 
-    # Default Antigravity + OmniRoute coding assistance, companion media, and workspace/browser/optics tools to enabled if unset.
+    # Default Antigravity + OmniRoute coding assistance, companion media, workspace/browser/optics, and RoburformaAI health tools to enabled if unset.
     for default_tool_key in (
         "freja_tool_antigravity_coding_help_allowed",
         "freja_tool_run_web_agent_allowed",
@@ -278,6 +278,9 @@ def init_db():
         "freja_tool_capture_screen_allowed",
         "freja_tool_take_selfie_allowed",
         "freja_tool_send_video_message_allowed",
+        "freja_tool_roburformaai_query_allowed",
+        "freja_tool_roburformaai_log_workout_allowed",
+        "freja_tool_roburformaai_log_body_metrics_allowed",
     ):
         if get_api_key(default_tool_key) is None:
             set_api_key(default_tool_key, "true")
@@ -285,3 +288,7 @@ def init_db():
         set_api_key("freja_omniroute_base_url", "http://192.168.107.15:20128/v1")
     if get_api_key("freja_omniroute_api_key") is None:
         set_api_key("freja_omniroute_api_key", "sk-bca9004dfeeb3356-f0ffd3-99e0c553")
+    if get_api_key("freja_roburformaai_mcp_url") is None:
+        set_api_key("freja_roburformaai_mcp_url", "https://mcp.roburformaai.app/mcp")
+    if get_api_key("freja_roburformaai_api_key") is None:
+        set_api_key("freja_roburformaai_api_key", "hck_UX4lKrpFmazxp_gfSN9V7pKqGSxtTVPg6eMULWN0Zfo")

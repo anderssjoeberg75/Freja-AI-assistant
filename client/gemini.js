@@ -73,7 +73,7 @@ class GeminiClient {
         const matchScreen = /\b(skärm|skärmen|screen|vad ser du|titta på skärm)\b/i.test(text);
         const matchProjects = /\b(skapa projekt|byt projekt|spara projekt|projekt|workspace)\b/i.test(text);
         const matchWebAgent = /\b(webbläsaragent|surfa till|navigera till|klicka på|öppna sida)\b/i.test(text);
-        const matchFitness = /\b(strava|träna|träning|löpning|cykl|pass|puls|kondition|hälsa|workout|coach|pt|kcal|kalorier|vikt|återhämtning|kilometer|km|tempo)\b/i.test(text);
+        const matchFitness = /\b(robur|roburforma|roburformaai|strava|garmin|mywhoosh|hevy|les mills|träna|träning|träningspass|löpning|löppass|maraton|cykl|cykling|pass|puls|vilopuls|kondition|hälsa|workout|coach|pt|blodtryck|steg|sömn|hrv|body battery|kcal|kalorier|vikt|kroppsfett|muskelmassa|återhämtning|kilometer|km|tempo)\b/i.test(text);
         const matchCalendar = /\b(kalender|möte|schema|boka|event|händelse|idag|imorgon|vecka|måndag|tisdag|onsdag|torsdag|fredag|lördag|söndag|påminn|tid)\b/i.test(text);
         const matchInstagram = /\b(instagram|insta|inlägg|publicera|flöde|sociala medier|hashtag)\b/i.test(text);
         const matchSystem = /\b(öppna|starta|kör|program|app|mapp|utforskaren|windows|kommando|terminal|uppdatera|github|git|omstart|system)\b/i.test(text);
@@ -89,7 +89,7 @@ class GeminiClient {
             if (matchScreen && name === "capture_screen") return true;
             if (matchProjects && name === "manage_projects") return true;
             if (matchWebAgent && name === "run_web_agent") return true;
-            if (matchFitness && /strava|workout|fitness|health|training|activity|athlete/i.test(name)) return true;
+            if (matchFitness && /robur|strava|workout|fitness|health|training|activity|athlete/i.test(name)) return true;
             if (matchCalendar && /calendar|event|schedule/i.test(name)) return true;
             if (matchInstagram && /instagram/i.test(name)) return true;
             if (matchSystem && /windows|system_update|command/i.test(name)) return true;
@@ -319,6 +319,7 @@ class GeminiClient {
         dynamicSystemPrompt += "\n\n[DIRECTIVE: VISUAL WEB AGENT, PROJECT WORKSPACES & SCREEN VISION]\n1. If the user asks you to open a website in the visual browser agent, click/interact with a web page, or perform autonomous web browsing (e.g. 'öppna webbläsaragenten', 'surfa till...', 'navigera till...'), call the 'run_web_agent' tool.\n2. If the user asks to create, switch, list, or save files in a project workspace (e.g. 'skapa projektet...', 'byt till projektet...', 'lista mina projekt'), call the 'manage_projects' tool.\n3. If the user asks what is on their computer screen and no video frame is attached yet, you may call the 'capture_screen' tool.";
         dynamicSystemPrompt += "\n\n[DIRECTIVE: WINDOWS OS AUTOMATION & ENVIRONMENT AWARENESS]\nIf the user asks you to perform actions on their Windows computer (e.g. 'Öppna notepad', 'öppna kalkylatorn', 'visa mina bilder i C:\\Bilder', 'öppna google.com', 'starta VLC', or to run commands), you must ALWAYS use the 'run_windows_command' tool with suitable arguments ('open_app', 'open_url', 'open_folder' or 'run_cmd'). Note that tools run on the backend server machine, not the client web browser. If the backend server is running on a different OS (e.g., Linux/Docker/WSL) than the client machine (which is Windows), or if the tool returns a platform error, you must explain this distinction clearly to the user: tell them that while their browser/client runs on Windows, the backend server runs on Linux/Docker/WSL, and program execution happens on the backend machine.";
         dynamicSystemPrompt += "\n\n[DIRECTIVE: COMPANION MEDIA - SELFIES & FOTON]\nOm Anders ber om en bild på dig, en selfie, frågar hur du ser ut, vad du har på dig, eller ber dig visa dig (t.ex. 'skicka en bild på dig', 'kan jag få en selfie', 'visa hur du ser ut', 'ta en bild', 'ta en selfi', 'selfi'), ska du ALLTID kalla verktyget 'take_selfie' med en detaljerad visuell beskrivning ('description') av fotot (din pose, leende, setting eller klädsel) och en personlig bildtext ('caption').";
+        dynamicSystemPrompt += "\n\n[DIRECTIVE: ROBURFORMAAI HEALTH, FITNESS & WORKOUTS]\nWhen Anders asks questions about his workouts, training, exercises, marathon plan, Garmin/Strava/MyWhoosh activities, health metrics (steps, sleep, HRV, resting HR, Body Battery, recovery), body weight/composition, or nutrition, you must ALWAYS call the 'roburformaai_query' tool (or 'roburformaai_log_workout' when he logs a session). Never guess his fitness numbers or training schedule without querying RoburformaAI first.";
         dynamicSystemPrompt += "\n\n[STRIKT SVARSFORMAT: KORTA & KÄRNFULLA REPLIKER]\nHåll ALLTID dina svar korta, naturliga och slagkraftiga – strikt max 2 till 3 korta meningar per svar (ca 25-40 ord)! Skriv ALDRIG långa utläggningar, uppsatser eller punktlistor. UNDANTAG: När du presenterar resultat från webbsökning eller webbläsaragenten ska du presentera alla konkreta fynd, priser och käll-länkar tydligt.";
 
         // Reply language: the single shared setting (Settings > "Freja's reply language",

@@ -32,7 +32,7 @@ from ._registry import registry, ToolRegistry, clean_schema, _params_from_pydant
 from . import (
     weather_search, calendar, learning, system,
     instagram, codex_aliases, workspace_web_tools,
-    companion_media,
+    companion_media, roburformaai,
 )
 
 # ---------------------------------------------------------------------------
