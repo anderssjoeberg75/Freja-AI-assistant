@@ -89,6 +89,33 @@ def _grant_key(name: str, args: dict) -> str:
     return name
 
 
+# Actions whose permanent "Allow always" is stored per action instead of per tool (#21):
+# allowing run_windows_command open_url once must not also permanently allow run_cmd.
+# The tool-level setting still covers that tool's other actions.
+SEPARATELY_GATED_ACTIONS = {"run_windows_command": {"run_cmd"}}
+
+
+def action_permission_key(name: str, args: dict = None):
+    """Permission key for a separately gated action, else None."""
+    action = str((args or {}).get("action_type") or (args or {}).get("action") or "").strip().lower()
+    if action and action in SEPARATELY_GATED_ACTIONS.get(name, ()):
+        return f"freja_tool_{name}_{action}_allowed"
+    return None
+
+
+def is_call_permanently_allowed(name: str, args: dict = None) -> bool:
+    """Permanent allow for this specific call: the action's own key for a separately gated
+    action, the tool's key otherwise."""
+    action_key = action_permission_key(name, args)
+    if action_key:
+        try:
+            value = get_api_key(action_key)
+            return bool(value and value.strip().lower() == "true")
+        except Exception:
+            return False
+    return is_tool_permanently_allowed(name)
+
+
 def is_tool_execution_authorized(name: str, args: dict = None) -> bool:
     """Server-side authority for whether a tool call may run right now."""
     args = args or {}
@@ -96,7 +123,7 @@ def is_tool_execution_authorized(name: str, args: dict = None) -> bool:
     if _is_git_push(name, args):
         # Never satisfied by the permanent allow-list; always needs a fresh one-time grant.
         return consume_one_time_grant(grant_key)
-    if is_tool_permanently_allowed(name):
+    if is_call_permanently_allowed(name, args):
         return True
     return consume_one_time_grant(grant_key)
 

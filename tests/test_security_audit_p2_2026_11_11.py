@@ -749,3 +749,24 @@ def test_domain_credentials_rendered_as_text():
     js = _client_js("js/ui-dashboards.js")
     assert "${cred.domain}" not in js and "${cred.username}" not in js
     assert ".cred-domain').textContent" in js
+
+
+# --- #21 follow-up: "Allow always" for run_windows_command is per action for run_cmd --------
+
+def test_tool_level_allow_does_not_cover_run_cmd():
+    from backend.routes import tools as tools_route
+    set_api_key("freja_tool_run_windows_command_allowed", "true")
+    set_api_key("freja_tool_run_windows_command_run_cmd_allowed", "false")
+    try:
+        assert tools_route.is_tool_execution_authorized("run_windows_command", {"action_type": "open_url", "target": "https://x"})
+        assert not tools_route.is_tool_execution_authorized("run_windows_command", {"action_type": "run_cmd", "target": "whoami"})
+        set_api_key("freja_tool_run_windows_command_run_cmd_allowed", "true")
+        assert tools_route.is_tool_execution_authorized("run_windows_command", {"action_type": "run_cmd", "target": "whoami"})
+    finally:
+        set_api_key("freja_tool_run_windows_command_allowed", "false")
+        set_api_key("freja_tool_run_windows_command_run_cmd_allowed", "false")
+
+
+def test_hud_uses_separate_run_cmd_permission_key():
+    js = _client_js("js/ui-tools.js")
+    assert "freja_tool_run_windows_command_run_cmd_allowed" in js

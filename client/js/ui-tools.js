@@ -165,8 +165,16 @@ FrejaUIController.prototype.handleToolCall = async function(call) {
     // check is only a UX convenience, not the authority.
     const isGitPush = call.name === "codex_git_ops" && (call.args?.action || "").toLowerCase() === "push";
 
+    // run_windows_command run_cmd has its own "Allow always" key (#21), so permanently
+    // allowing e.g. open_url never also allows arbitrary commands. Mirrors
+    // action_permission_key() in backend/routes/tools.py, which is the authority.
+    const actionName = String(call.args?.action_type || call.args?.action || "").toLowerCase();
+    const permissionKey = (call.name === "run_windows_command" && actionName === "run_cmd")
+        ? "freja_tool_run_windows_command_run_cmd_allowed"
+        : tool.permissionKey;
+
     // Check permission (either true/false from localStorage)
-    const isAllowed = !isGitPush && localStorage.getItem(tool.permissionKey) === "true";
+    const isAllowed = !isGitPush && localStorage.getItem(permissionKey) === "true";
 
     if (isAllowed) {
         this.writeLog(`EXECUTING TOOL: ${tool.displayName}`, "sys");
@@ -184,7 +192,7 @@ FrejaUIController.prototype.handleToolCall = async function(call) {
         
         // We return a Promise that resolves when the user allows or denies
         const allowed = await new Promise((resolve) => {
-            this.appendPermissionRequest(tool, call.args, resolve, isGitPush);
+            this.appendPermissionRequest({ ...tool, permissionKey, toolPermissionKey: tool.permissionKey }, call.args, resolve, isGitPush);
         });
         
         if (allowed) {
@@ -289,9 +297,10 @@ FrejaUIController.prototype.appendPermissionRequest = function(tool, args, resol
         } catch (err) {
             console.error('Failed to persist tool permission to server:', err);
         }
-        // Sync UI checkbox if settings modal is open or loaded
+        // Sync UI checkbox if settings modal is open or loaded - only when the whole tool was
+        // allowed, not a separately gated action such as run_cmd.
         const chk = document.getElementById(`chk-tool-${tool.name}`);
-        if (chk) chk.checked = true;
+        if (chk && tool.permissionKey === (tool.toolPermissionKey || tool.permissionKey)) chk.checked = true;
         
         self.writeLog(`TOOL PERMISSION GRANTED: ${tool.name} (ALWAYS)`, "sys");
         resolvePromise(true);
