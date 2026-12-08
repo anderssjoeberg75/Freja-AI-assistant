@@ -47,12 +47,23 @@ def _get_jwt_secret() -> str:
         row = cur.fetchone()
         if row and row[0]:
             val = decrypt_value(row[0]).strip()
-            conn.close()
             if val:
+                conn.close()
                 return val
+            # The row exists but cannot be decrypted (encryption key changed or missing).
+            # Replace it instead of failing on a duplicate INSERT and falling back to a new
+            # random secret on every start, which silently invalidated all JWTs (#60).
+            import logging
+            logging.getLogger("freja").critical(
+                "[FREJA] The stored JWT secret could not be decrypted (encryption key mismatch). "
+                "A new secret is generated - existing logins must sign in again."
+            )
         new_secret = secrets.token_urlsafe(32)
         encrypted = encrypt_value(new_secret)
-        cur.execute("INSERT INTO api_keys (user_id, key_name, key_value) VALUES (1, 'freja_jwt_secret', ?)", (encrypted,))
+        cur.execute(
+            "INSERT OR REPLACE INTO api_keys (user_id, key_name, key_value) VALUES (1, 'freja_jwt_secret', ?)",
+            (encrypted,),
+        )
         conn.commit()
         conn.close()
         return new_secret

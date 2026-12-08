@@ -11,6 +11,7 @@ debugging anything here:
 """
 
 import datetime
+import logging
 import secrets
 import sqlite3
 import time
@@ -179,12 +180,16 @@ def set_api_key(key_name: str, value: str, user_id: int = 1):
     _API_KEY_CACHE.clear()
 
 
-def find_api_keys_by_prefix(prefix: str) -> list:
-    """(key_name, decrypted value) for every stored key whose name starts with prefix."""
+def find_api_keys_by_prefix(prefix: str, owner_only: bool = False) -> list:
+    """(key_name, decrypted value) for every stored key whose name starts with prefix.
+
+    owner_only limits the search to the administrator's (user 1) and shared rows, so another
+    account cannot plant entries in owner-facing lists (#59)."""
+    sql = "SELECT key_name, key_value FROM api_keys WHERE key_name LIKE :p"
+    if owner_only:
+        sql += " AND (user_id = 1 OR user_id IS NULL)"
     with engine.connect() as conn:
-        rows = conn.execute(
-            text("SELECT key_name, key_value FROM api_keys WHERE key_name LIKE :p"), {"p": prefix + "%"}
-        ).fetchall()
+        rows = conn.execute(text(sql), {"p": prefix + "%"}).fetchall()
     return [(name, decrypt_value(value).strip() if value else "") for name, value in rows]
 
 
@@ -224,10 +229,18 @@ def recent_chat_messages(user_id: int, limit: int) -> list:
 
 def get_all_api_keys(unmask: bool = False, user_id: int = 1) -> dict:
     """Returns every stored key, keyed by key_name for user_id (used by the settings endpoint).
-    Sensitive values (API keys, client secrets, passwords, and tokens) are masked automatically
-    unless unmask is set to True.
+
+    Sensitive values (API keys, client secrets, passwords, refresh tokens, web-login
+    credentials, the database URL) are always masked. `unmask=True` only reveals Freja's own
+    access token, which the HUD needs to pair other devices; third-party secrets never leave
+    the server (#59, #102).
     """
-    sensitive_keywords = {"secret", "token", "password", "apikey", "api_key", "email"}
+    sensitive_keywords = {
+        "secret", "token", "password", "pass", "apikey", "api_key", "email", "credential",
+        "cookie", "private", "database_url", "_dsn",
+    }
+    sensitive_prefixes = ("login_",)
+    unmaskable = {"freja_access_token"}
     non_sensitive_keys = {
         "freja_instagram_business_account_id",
         "freja_instagram_username",
@@ -247,11 +260,11 @@ def get_all_api_keys(unmask: bool = False, user_id: int = 1) -> dict:
         
         name_lower = name.lower()
         is_sensitive = (
-            any(kw in name_lower for kw in sensitive_keywords)
+            (any(kw in name_lower for kw in sensitive_keywords) or name_lower.startswith(sensitive_prefixes))
             and name not in non_sensitive_keys
         )
-        
-        if decrypted and is_sensitive and not unmask:
+
+        if decrypted and is_sensitive and not (unmask and name in unmaskable):
             result[name] = "••••••••"
         else:
             result[name] = decrypted
@@ -366,7 +379,21 @@ def init_db():
             print("[FREJA] Generated a new secure access token.")
         else:
             decrypted_token = decrypt_value(row[0]).strip()
-            if decrypted_token in LEGACY_WEAK_TOKENS or row[0] in LEGACY_WEAK_TOKENS:
+            if not decrypted_token:
+                # Stored but undecryptable (keys.db moved without .freja_secret.key, or
+                # FREJA_ENCRYPTION_KEY changed): every X-Freja-Token client would get 401
+                # forever, so issue a new token and say so loudly (#60).
+                new_token = secrets.token_urlsafe(32)
+                db.execute(
+                    text("UPDATE api_keys SET key_value = :val WHERE key_name = 'freja_access_token' AND (user_id = 1 OR user_id IS NULL)"),
+                    {"val": encrypt_value(new_token)}
+                )
+                db.commit()
+                logging.getLogger("freja").critical(
+                    "[FREJA] The stored access token could not be decrypted (encryption key "
+                    "mismatch). A new access token was generated - see Settings."
+                )
+            elif decrypted_token in LEGACY_WEAK_TOKENS or row[0] in LEGACY_WEAK_TOKENS:
                 new_token = secrets.token_urlsafe(32)
                 db.execute(
                     text("UPDATE api_keys SET key_value = :val WHERE key_name = 'freja_access_token'"),

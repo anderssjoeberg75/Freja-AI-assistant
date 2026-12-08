@@ -106,7 +106,8 @@ async def get_keys(unmask: bool = Query(False, description="Unmask sensitive key
 # itself (sync watermarks, the heartbeat's client identity, the Garmin backfill queue) that a
 # generic "save my settings" call was never meant to touch or corrupt.
 _PROTECTED_KEY_NAMES = {"freja_access_token"}
-_PROTECTED_KEY_PREFIXES = ("last_sync_", "freja_client_")
+# login_* rows are web-login credentials, managed only through /api/learning/credentials (#59).
+_PROTECTED_KEY_PREFIXES = ("last_sync_", "freja_client_", "login_")
 # Global, process-wide settings read at startup by backend/config.py. Only the administrator
 # may write them; the JWT signing secret is managed by the app itself and never written here.
 _ADMIN_ONLY_KEY_NAMES = {"freja_database_url"}

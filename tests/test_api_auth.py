@@ -63,10 +63,11 @@ def test_api_keys_endpoint_supports_unmask(db_token):
     assert response.status_code == 200
     assert response.json().get("freja_gemini_apikey") == "••••••••"
     
-    # With unmask query param set to true
+    # unmask=true only reveals Freja's own access token; third-party secrets stay masked (#102).
     response = client.get("/api/keys?unmask=true", headers={"X-Freja-Token": db_token})
     assert response.status_code == 200
-    assert response.json().get("freja_gemini_apikey") == "test_gemini_key"
+    assert response.json().get("freja_gemini_apikey") == "••••••••"
+    assert response.json().get("freja_access_token") == db_token
 
 
 
