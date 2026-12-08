@@ -24,7 +24,16 @@ logger = logging.getLogger("freja.instagram.router")
 # else stopped that code from being exchanged and silently re-pointing every automated
 # Instagram publish/reply action at an account the admin doesn't control. A single in-memory
 # slot is enough - this app has exactly one admin and one OAuth flow in flight at a time.
-_PENDING_OAUTH_STATE = {"value": None, "expires_at": 0.0, "redirect_uri": None}
+_PENDING_OAUTH_STATE = {"value": None, "expires_at": 0.0, "redirect_uri": None, "client_ip": None}
+
+_LOOPBACK = {"127.0.0.1", "::1", "localhost"}
+
+
+def _same_client(a: str, b: str) -> bool:
+    """True when two client addresses are the same machine (all loopback forms are equal)."""
+    if not a or not b:
+        return False
+    return a == b or (a in _LOOPBACK and b in _LOOPBACK)
 _OAUTH_STATE_TTL_SECONDS = 600
 
 from backend.origins import is_trusted_host
@@ -48,7 +57,10 @@ def get_oauth_config(request: Request):
         port = request.url.port or 8000
         redirect_uri = f"http://localhost:{port}/api/instagram/callback"
     else:
-        redirect_uri = f"{base_url}/api/instagram/callback"
+        # Never build the redirect target from an untrusted Host header (#71): that would let
+        # a crafted Host send Meta's authorization code to another site. A public deployment
+        # must configure freja_instagram_redirect_uri explicitly.
+        redirect_uri = ""
     return client_id, client_secret, redirect_uri
 
 
@@ -73,6 +85,11 @@ async def instagram_auth(request: Request, format: str = Query("redirect"), _adm
             status_code=400,
             detail="Instagram/Facebook Client ID is missing. Configure it in Settings."
         )
+    if not redirect_uri:
+        raise HTTPException(
+            status_code=400,
+            detail="Set freja_instagram_redirect_uri in Settings to connect Instagram from this address."
+        )
 
     scopes = [
         "instagram_basic",
@@ -87,6 +104,10 @@ async def instagram_auth(request: Request, format: str = Query("redirect"), _adm
     _PENDING_OAUTH_STATE["value"] = state
     _PENDING_OAUTH_STATE["expires_at"] = time.time() + _OAUTH_STATE_TTL_SECONDS
     _PENDING_OAUTH_STATE["redirect_uri"] = redirect_uri
+    # Bind the flow to the machine that started it: the callback must come from the same
+    # client, so a state cannot be completed with someone else's code from elsewhere (#55).
+    from backend.middleware.auth import _client_ip
+    _PENDING_OAUTH_STATE["client_ip"] = _client_ip(request)
 
     auth_url = f"https://www.facebook.com/{GRAPH_API_VERSION}/dialog/oauth?" + urllib.parse.urlencode({
         "client_id": client_id,
@@ -105,13 +126,20 @@ async def instagram_callback(request: Request, code: str = Query(None), state: s
     if not code:
         raise HTTPException(status_code=400, detail="Missing authorization code.")
 
+    from backend.middleware.auth import _client_ip
     expected_state = _PENDING_OAUTH_STATE["value"]
     state_expired = time.time() > _PENDING_OAUTH_STATE["expires_at"]
     pinned_redirect_uri = _PENDING_OAUTH_STATE["redirect_uri"]
+    initiator_ip = _PENDING_OAUTH_STATE.get("client_ip")
     _PENDING_OAUTH_STATE["value"] = None  # single-use, regardless of outcome
     _PENDING_OAUTH_STATE["redirect_uri"] = None
-    if not expected_state or state_expired or not secrets.compare_digest(state or "", expected_state):
-        logger.error("Instagram OAuth callback rejected: missing or mismatched state parameter.")
+    _PENDING_OAUTH_STATE["client_ip"] = None
+    if (
+        not expected_state or state_expired
+        or not secrets.compare_digest(state or "", expected_state)
+        or not _same_client(_client_ip(request), initiator_ip or "")
+    ):
+        logger.error("Instagram OAuth callback rejected: missing/mismatched state or a different client.")
         return RedirectResponse("/?error=" + urllib.parse.quote("Invalid or expired OAuth state - please try connecting again."))
 
     client_id, client_secret, redirect_uri = get_oauth_config(request)

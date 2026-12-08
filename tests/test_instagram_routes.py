@@ -48,7 +48,8 @@ def test_instagram_auth_missing_client_id(db_token):
 
 def test_instagram_auth_with_client_id(db_token):
     set_api_key("freja_instagram_client_id", "test_client_id")
-    client = TestClient(app)
+    # The HUD runs on localhost; an untrusted Host never yields a redirect_uri (#71).
+    client = TestClient(app, base_url="http://localhost:8888")
     response = client.get("/api/instagram/auth", headers={"X-Freja-Token": db_token}, follow_redirects=False)
     assert response.status_code == 307
     location = response.headers.get("location")
@@ -59,7 +60,7 @@ def test_instagram_auth_with_client_id(db_token):
 
 def test_instagram_auth_json_format_for_hud(db_token):
     set_api_key("freja_instagram_client_id", "test_client_id")
-    client = TestClient(app)
+    client = TestClient(app, base_url="http://localhost:8888")
     response = client.get("/api/instagram/auth?format=json", headers={"X-Freja-Token": db_token})
     assert response.status_code == 200
     assert "facebook.com/v19.0/dialog/oauth" in response.json()["url"]
@@ -164,3 +165,24 @@ async def test_publish_media_rejects_non_https_url():
     for bad_url in ["http://example.com/x.jpg", "file:///etc/passwd", "javascript:alert(1)", ""]:
         result = await publish_media(bad_url, "caption")
         assert "error" in result
+
+
+def test_instagram_auth_refuses_untrusted_host_without_configured_redirect(db_token):
+    """#71: the redirect_uri is never derived from an attacker-controlled Host header."""
+    set_api_key("freja_instagram_client_id", "test_client_id")
+    client = TestClient(app, base_url="http://evil.example")
+    response = client.get("/api/instagram/auth?format=json", headers={"X-Freja-Token": db_token})
+    assert response.status_code == 400
+
+
+def test_instagram_callback_rejects_a_different_client(db_token):
+    """#55: a state minted for one machine cannot be completed from another."""
+    from backend.routes import instagram as ig
+    import time as _t
+    ig._PENDING_OAUTH_STATE.update({"value": "s1", "expires_at": _t.time() + 60,
+                                     "redirect_uri": "http://localhost:8888/api/instagram/callback",
+                                     "client_ip": "192.168.1.77"})
+    client = TestClient(app, base_url="http://localhost:8888")
+    response = client.get("/api/instagram/callback?code=c&state=s1", follow_redirects=False)
+    assert response.status_code in (302, 307)
+    assert "Invalid" in response.headers.get("location", "")
