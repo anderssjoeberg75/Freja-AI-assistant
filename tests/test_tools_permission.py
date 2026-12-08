@@ -17,21 +17,21 @@ def db_token():
 
 
 @pytest.fixture
-def block_publish_ig():
-    """Ensure the publish_instagram_post tool is NOT permanently allowed for the test."""
-    key = "freja_tool_publish_instagram_post_allowed"
+def block_calendar_tool():
+    """Ensure the manage_google_calendar tool is NOT permanently allowed for the test."""
+    key = "freja_tool_manage_google_calendar_allowed"
     backup = get_api_key(key)
     set_api_key(key, "false")
     yield
     set_api_key(key, backup or "")
 
 
-def test_execute_gated_tool_returns_403(db_token, block_publish_ig):
+def test_execute_gated_tool_returns_403(db_token, block_calendar_tool):
     client = TestClient(app)
     resp = client.post(
         "/api/tools/execute",
         headers={"X-Freja-Token": db_token},
-        json={"name": "publish_instagram_post", "args": {"media_url": "x", "caption": "y"}},
+        json={"name": "manage_google_calendar", "args": {"action": "list"}},
     )
     assert resp.status_code == 403
     assert "Permission is missing" in resp.json()["detail"]
@@ -121,8 +121,7 @@ def test_metadata_endpoint_covers_every_registered_tool(db_token):
 
     The frontend used to hold its own whitelist of tool -> permission key, and any tool
     added to the registry without a matching entry there was refused client-side with
-    "Tool '<name>' not recognized" - which is what made get_trainer_workouts (and the
-    Instagram tools) unusable from the web UI while the backend could run them fine.
+    "Tool '<name>' not recognized" - which is what made get_trainer_workouts unusable from the web UI while the backend could run them fine.
     """
     from backend.services.tool_registry import TOOL_PERMISSION_KEYS
 

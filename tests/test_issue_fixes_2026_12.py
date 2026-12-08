@@ -261,7 +261,7 @@ def test_dispatch_does_not_fail_over_after_tools_ran(monkeypatch):
     calls = []
 
     async def ollama():
-        raise llm_client.ToolsAlreadyExecutedError("timeout after post", ["publish_instagram_post"])
+        raise llm_client.ToolsAlreadyExecutedError("timeout after post", ["manage_google_calendar"])
 
     async def gemini():
         calls.append("gemini")
@@ -497,3 +497,17 @@ def test_roburformaai_has_no_hardcoded_key(monkeypatch):
     monkeypatch.delenv("FREJA_ROBURFORMAAI_API_KEY", raising=False)
     assert not hasattr(rs, "DEFAULT_API_KEY")
     assert rs.RoburformaAIService()._default_key == ""
+
+
+# --- Instagram support removed -------------------------------------------------------------
+
+def test_instagram_support_is_removed():
+    from fastapi.testclient import TestClient
+    from server import app
+    from backend.database import set_api_key, get_api_key, _purge_removed_instagram_keys
+    from backend.services import tool_registry as tr
+    assert not any("instagram" in d["name"] for d in tr.TOOL_DECLARATIONS)
+    assert not any("/api/instagram" in getattr(r, "path", "") for r in app.routes)
+    set_api_key("freja_instagram_access_token", "stale")
+    _purge_removed_instagram_keys()
+    assert not get_api_key("freja_instagram_access_token")

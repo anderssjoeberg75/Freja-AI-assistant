@@ -32,7 +32,6 @@ logger = logging.getLogger("freja")
 _INTEGRATION_KEYS = (
     ("Google Calendar", "freja_google_calendar_client_id"),
     ("Telegram", "freja_telegram_bot_token"),
-    ("Instagram", "freja_instagram_access_token"),
     ("ElevenLabs voice", "freja_eleven_apikey"),
     ("Mem0 memory", "freja_mem0_apikey"),
 )

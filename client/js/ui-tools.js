@@ -7,7 +7,7 @@
  * here just gets a humanized version of its registry name. This map must NOT decide which
  * tools may run - it used to, as a hand-maintained whitelist, and every tool added to the
  * backend registry without a matching entry here was refused client-side as an unknown
- * tool (the Instagram tools died that way).
+ * tool.
  * The set of callable tools now comes from /api/tools/metadata, i.e. the registry itself.
  */
 const TOOL_DISPLAY_NAMES = {
@@ -18,10 +18,6 @@ const TOOL_DISPLAY_NAMES = {
     "codex_git_ops": "Git operations",
     "codex_audit_codebase": "Code audit",
     "codex_run_and_fix": "Automatic code repair",
-    "publish_instagram_post": "Publish Instagram post",
-    "get_instagram_feed": "Instagram feed",
-    "get_instagram_post_comments": "Instagram comments",
-    "reply_to_instagram_comment": "Reply to Instagram comment",
     "learn_topic": "Freja learning",
     "get_learned_knowledge": "Search the knowledge base",
     "system_update": "System update from GitHub",

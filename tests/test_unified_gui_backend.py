@@ -52,8 +52,6 @@ def test_client_hud_contains_unified_backend_settings():
         "key-elevenlabs_api_key",
         "key-mem0_api_key",
         "key-freja_allowed_ips",
-        "key-freja_instagram_client_id",
-        "key-freja_instagram_client_secret",
         "settings-tools-container",
         "val-llm-status",
         "val-db-status",

@@ -13,6 +13,14 @@ Status: `todo · in-progress · review · blocked · done` · Priority: `P1 · P
 
 ## Active
 
+### [T-124] Remove Instagram support
+- Owner: claude
+- Status: done
+- Priority: P2
+- Created-by: anders
+- Files: `backend/routes/instagram.py` (deleted), `backend/services/instagram_service.py` (deleted), `backend/services/tool_registry/instagram.py` (deleted), `server.py`, `backend/config.py`, `backend/database.py`, `backend/middleware/auth.py`, `backend/services/system_context.py`, `client/index.html`, `client/gemini.js`, `client/js/ui-init.js`, `client/js/ui-events.js`, `client/js/ui-tools.js`, `tests/**`, `README.md`
+- Spec: Removed every Instagram route, service, tool, setting and HUD control. `init_db` purges any stored `freja_instagram_*` keys and Instagram tool permissions from keys.db on start. Suite green (561 passed, 6 skipped).
+
 ### [T-123] GitHub issue sweep 2026-12: all open issues (#12-#108) + README rewrite
 - Owner: antigravity
 - Status: review

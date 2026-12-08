@@ -331,13 +331,10 @@ FrejaUIController.prototype.initializeUI = function() {
 
     this.applyTheme(theme);
 
-    // Handle OAuth callback query parameters (e.g. Instagram link redirect)
+    // Handle OAuth callback query parameters (an error from a provider redirect)
     try {
         const params = new URLSearchParams(window.location.search);
-        if (params.get("status") === "instagram_linked") {
-            this.writeLog("INSTAGRAM ACCOUNT LINKED SUCCESSFULLY", "sys");
-            window.history.replaceState({}, document.title, window.location.pathname);
-        } else if (params.get("error")) {
+        if (params.get("error")) {
             this.writeLog(`OAUTH ERROR: ${params.get("error")}`, "err");
             window.history.replaceState({}, document.title, window.location.pathname);
         }
@@ -491,56 +488,6 @@ FrejaUIController.prototype.refreshBackendControlStatus = async function(forceRe
                 const isOnline = tgData.active || tgData.is_active;
                 tgEl.textContent = isOnline ? 'AKTIV' : 'INAKTIV';
                 tgEl.style.color = isOnline ? '#00ff66' : 'var(--color-text-muted)';
-            }
-        }
-    } catch (e) {}
-
-    // 6. Instagram link status
-    try {
-        const igRes = await fetch('/api/instagram/status');
-        if (igRes.ok) {
-            const igData = await igRes.json();
-            const statusEl = document.getElementById('val-instagram-status');
-            const actionsEl = document.getElementById('instagram-actions');
-            if (statusEl && actionsEl) {
-                if (igData.status === 'connected') {
-                    statusEl.textContent = `CONNECTED (@${igData.username})`;
-                    statusEl.style.color = '#00ff66';
-                    actionsEl.innerHTML = `<button type="button" id="btn-disconnect-instagram" class="hud-btn btn-secondary" style="padding: 4px 10px; font-size: 11px; border-color: var(--color-error); color: var(--color-error);"><i class="fa-solid fa-link-slash"></i> Disconnect</button>`;
-                    const btnDisc = document.getElementById('btn-disconnect-instagram');
-                    if (btnDisc) {
-                        btnDisc.addEventListener('click', async () => {
-                            if (!confirm("Disconnect Instagram account?")) return;
-                            await fetch('/api/instagram/status', { method: 'DELETE' });
-                            self.refreshBackendControlStatus();
-                        });
-                    }
-                } else {
-                    statusEl.textContent = 'DISCONNECTED';
-                    statusEl.style.color = 'var(--color-text-muted)';
-                    actionsEl.innerHTML = `<button type="button" id="btn-link-instagram" class="hud-btn btn-primary" style="padding: 4px 10px; font-size: 11px;"><i class="fa-solid fa-link"></i> Link Account</button>`;
-                    const btnLink = document.getElementById('btn-link-instagram');
-                    if (btnLink) {
-                        btnLink.addEventListener('click', async () => {
-                            const cid = document.getElementById('key-freja_instagram_client_id')?.value.trim() || '';
-                            const csec = document.getElementById('key-freja_instagram_client_secret')?.value.trim() || '';
-                            await self.saveKeysToServer({
-                                freja_instagram_client_id: cid,
-                                freja_instagram_client_secret: csec
-                            });
-                            // /auth needs the admin token now (#18): fetch the dialog URL, then navigate.
-                            try {
-                                const res = await fetch('/api/instagram/auth?format=json');
-                                const body = await res.json();
-                                if (!res.ok || !body.url) throw new Error(body.detail || `HTTP ${res.status}`);
-                                window.location.href = body.url;
-                            } catch (err) {
-                                console.error('[INSTAGRAM] Could not start the OAuth flow:', err);
-                                self.writeLog(`INSTAGRAM LINK FAILED: ${err.message}`, 'warn');
-                            }
-                        });
-                    }
-                }
             }
         }
     } catch (e) {}

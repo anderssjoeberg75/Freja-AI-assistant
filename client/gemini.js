@@ -77,7 +77,6 @@ class GeminiClient {
         const matchWebAgent = /\b(webbläsaragent|surfa till|navigera till|klicka på|öppna sida)\b/i.test(text);
         const matchFitness = /\b(health|training|exercise|exercises|workout|workouts|fitness|run|running|marathon|cycle|cycling|sleep|recovery|heart rate|resting hr|pulse|hrv|body battery|steps|calories|kcal|weight|body fat|muscle mass|blood pressure|athlete|coach|pt|robur|roburforma|roburformaai|strava|garmin|mywhoosh|hevy|les mills|träna|träning|träningspass|löpning|löppass|maraton|cykl|cykling|pass|puls|vilopuls|kondition|hälsa|blodtryck|steg|sömn|vikt|kroppsfett|muskelmassa|återhämtning|kilometer|km|tempo)\b/i.test(text);
         const matchCalendar = /\b(kalender|möte|schema|boka|event|händelse|idag|imorgon|vecka|måndag|tisdag|onsdag|torsdag|fredag|lördag|söndag|påminn|tid)\b/i.test(text);
-        const matchInstagram = /\b(instagram|insta|inlägg|publicera|flöde|sociala medier|hashtag)\b/i.test(text);
         const matchSystem = /\b(öppna|starta|kör|program|app|mapp|utforskaren|windows|kommando|terminal|uppdatera|github|git|omstart|system)\b/i.test(text);
         const matchCoding = /\b(kod|koda|funktion|fil|läs|granska|audit|analysera|bugg|fel|python|javascript|projekt|arkitektur|omniroute|antigravity|codex|förbättr|prestanda)\b/i.test(text);
         const matchLearning = /\b(lär dig|studera|kunskap|ämne|forsk|djupdyk|kurs)\b/i.test(text);
@@ -93,7 +92,6 @@ class GeminiClient {
             if (matchWebAgent && name === "run_web_agent") return true;
             if (matchFitness && /robur|strava|workout|fitness|health|training|activity|athlete/i.test(name)) return true;
             if (matchCalendar && /calendar|event|schedule/i.test(name)) return true;
-            if (matchInstagram && /instagram/i.test(name)) return true;
             if (matchSystem && /windows|system_update|command/i.test(name)) return true;
             if (matchCoding && /codex|audit|project_file|antigravity|git/i.test(name)) return true;
             if (matchLearning && /learn|knowledge|topic/i.test(name)) return true;

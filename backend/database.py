@@ -243,8 +243,6 @@ def get_all_api_keys(unmask: bool = False, user_id: int = 1) -> dict:
     sensitive_prefixes = ("login_",)
     unmaskable = {"freja_access_token"}
     non_sensitive_keys = {
-        "freja_instagram_business_account_id",
-        "freja_instagram_username",
         "last_sync_google_calendar"
     }
 
@@ -427,3 +425,20 @@ def init_db():
     if get_api_key("freja_roburformaai_mcp_url") is None:
         set_api_key("freja_roburformaai_mcp_url", "https://mcp.roburformaai.app/mcp")
     _warn_if_leaked_omniroute_key()
+    _purge_removed_instagram_keys()
+
+
+def _purge_removed_instagram_keys() -> None:
+    """Instagram support was removed: delete its stored tokens and settings so no Meta
+    access token lingers in keys.db."""
+    try:
+        with engine.begin() as conn:
+            removed = conn.execute(text(
+                "DELETE FROM api_keys WHERE key_name LIKE 'freja_instagram_%' "
+                "OR key_name LIKE 'freja_tool_%instagram%'"
+            )).rowcount
+        if removed:
+            _API_KEY_CACHE.clear()
+            print(f"[FREJA DB] Removed {removed} stored Instagram setting(s); Instagram support was removed.")
+    except Exception as exc:
+        print(f"[FREJA DB] Could not purge stored Instagram settings: {exc}")
