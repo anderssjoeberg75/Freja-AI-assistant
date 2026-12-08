@@ -53,6 +53,7 @@ Status: `todo · in-progress · review · blocked · done` · Priority: `P1 · P
 - Files: `client/index.html`, `client/app.js`, `client/gemini.js`, `client/speech.js`, `client/memory.js`, `client/js/ui-init.js`, `client/js/ui-events.js`, `client/js/personas/classic.js`, `client/js/personas/tars.js`, `client/js/personas/mentor.js`, `client/js/personas/gunilla.js` (deleted), `backend/services/tool_registry/companion_media.py`
 - Spec: Restored Freja to her clean AI assistant architecture prior to Gunilla companion persona. Kept VoiceStudio (`voicestudio:Jarvis` on `http://192.168.107.15:3900` with graceful Edge TTS fallback) and local Llama (`gemma4:12b` on `http://192.168.107.15:11434` / `keys.db`). Removed Gunilla persona file, Gunilla options from HUD dropdowns, companion/toyboy overrides, and Mmm/question stripping filters. Default persona reset to Classic Freja (`classic`). Passed full test suite (394 passed, 4 skipped) and verified clean UI loading.
 ### [T-118] Security Audit 2026-11-11: P1 fixes + issues
+### [T-118] Nightly Audit 2026-11-13: Markdown XSS + First-User-Admin (P1)
 - Owner: claude
 - Status: review
 - Priority: P1
@@ -66,6 +67,8 @@ Status: `todo · in-progress · review · blocked · done` · Priority: `P1 · P
 - Created-by: scheduled audit
 - Files: `backend/services/web_agent_service.py`, `backend/services/telegram_service.py`, `tests/test_web_agent_ssrf_redirects.py` (new), `tests/test_telegram_provider_routing.py`
 - Spec: Scheduled full-project audit. Fixed the two new P1 bugs: (#39) the web agent SSRF guard only saw the first URL of a redirect chain and never saw WebSockets/service workers - `_guard_route` now fetches with `max_redirects=0` and validates every Location hop, WebSockets are closed, service workers blocked, and the final page URL is re-checked after each action (verified with headless Chromium). (#40) Telegram updates are now acknowledged (`getUpdates offset=last+1, timeout=0`) before any tool runs, so a `system_update` restart no longer re-delivers and re-executes the same message on every start. Remaining findings filed as issues #41-#49 (P2: XFF spoofing, CI red from API-key cache in tests, parallel Gemini function calls, failover re-running tools, HUD query interleaving/self-transcription, Windows restart, codex_run_and_fix secret files; P3 batches).
+- Files: `client/markdown.js`, `client/index.html`, `backend/routes/auth.py`, `tests/test_markdown_xss.py` (new), `tests/test_register_admin_id.py` (new)
+- Spec: Scheduled security/bug audit. P1 fixes: (#51) `markdown.js` restored code placeholders with `String.replace`, so `` $` ``/`$&`/`$'` in code were expanded and, with a placeholder inside a link URL, turned a code block into `<a>` event-handler attributes - zero-click stored XSS from any LLM reply; placeholders are now NUL-delimited, link URLs can't contain them or be protocol-relative, restore uses split/join. (#52) No owner row is seeded, so the first registered account got user id 1 = administrator; `register` now reserves id 1 with a placeholder owner row and refuses to hand out id 1. Documented only (P2/P3): #53-#60. Draft PR from `claude/happy-carson-7ve7nu`; earlier P1 PRs #11/#16/#38/#50 still await merge.
 
 ### [T-117] Security Hardening: Workspace / Web Agent / Optics Routes
 - Owner: claude

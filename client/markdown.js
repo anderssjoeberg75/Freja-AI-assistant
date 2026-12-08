@@ -14,11 +14,13 @@ window.FrejaMarkdown = {
     parseMarkdown(text) {
         const codeBlocks = [];
         const inlineSpans = [];
-        let html = text || "";
+        // Placeholders are wrapped in NUL characters, which are stripped from the input first,
+        // so model/web text can never forge a placeholder or smuggle one into a link URL.
+        let html = String(text || "").replace(/\u0000/g, "");
         
         // 1. Extract and escape code blocks
         html = html.replace(/```([\s\S]*?)```/g, (match, p1) => {
-            const id = `__CODE_BLOCK_${codeBlocks.length}__`;
+            const id = `\u0000CODE_BLOCK_${codeBlocks.length}\u0000`;
             const escaped = this.escapeHTML(p1.trim());
             codeBlocks.push(`<pre><code>${escaped}</code><button class="copy-code-btn" title="Kopiera kod" onclick="window.FrejaMarkdown.copyCode(this)"><i class="fa-solid fa-copy"></i></button></pre>`);
             return id;
@@ -26,7 +28,7 @@ window.FrejaMarkdown = {
         
         // 2. Extract and escape inline code ticks
         html = html.replace(/`([^`]+)`/g, (match, p1) => {
-            const id = `__INLINE_CODE_${inlineSpans.length}__`;
+            const id = `\u0000INLINE_CODE_${inlineSpans.length}\u0000`;
             inlineSpans.push(`<code>${this.escapeHTML(p1)}</code>`);
             return id;
         });
@@ -40,16 +42,18 @@ window.FrejaMarkdown = {
         // 5. Parse italics
         html = html.replace(/\*([^*]+)\*/g, '<em>$1</em>');
 
-        // 5b. Parse images: ![alt](url)
-        html = html.replace(/!\[([^\]]*)\]\(((?:https?:\/\/|\/)[^\s)]+)\)/g, (match, alt, url) => {
+        // 5b. Parse images: ![alt](url). No inline JS handler: the text is already HTML-escaped,
+        //     and the browser decodes entities such as &#039; back inside an onclick attribute,
+        //     so a URL inside onclick="..." could break out into script. A plain link is used.
+        html = html.replace(/!\[([^\]]*)\]\(((?:https?:\/\/|\/(?![\/\\]))[^\s)\u0000]+)\)/g, (match, alt, url) => {
             const safeUrl = url.replace(/"/g, '%22').replace(/</g, '%3C').replace(/>/g, '%3E');
-            return `<div class="chat-image-card" style="margin: 10px 0; text-align: center;"><img src="${safeUrl}" alt="${alt || 'Selfie'}" class="chat-selfie-img" style="max-width: 100%; max-height: 400px; border-radius: 10px; border: 1px solid var(--color-primary-dim, #00f0ff44); box-shadow: 0 4px 20px rgba(0,0,0,0.5); cursor: pointer; transition: transform 0.2s;" onclick="window.open('${safeUrl}', '_blank')" /></div>`;
+            return `<div class="chat-image-card" style="margin: 10px 0; text-align: center;"><a href="${safeUrl}" target="_blank" rel="noopener noreferrer"><img src="${safeUrl}" alt="${alt || 'Image'}" class="chat-selfie-img" style="max-width: 100%; max-height: 400px; border-radius: 10px; border: 1px solid var(--color-primary-dim, #00f0ff44); box-shadow: 0 4px 20px rgba(0,0,0,0.5); cursor: pointer; transition: transform 0.2s;" /></a></div>`;
         });
-        
-        // 6. Parse links: [label](url). Absolute http(s) links open in a new tab. The only
-        //    relative links allowed are report links that pass isSafeDocUrl(); any other
-        //    relative URL (e.g. /api/keys?unmask=true, /api/docs/../x) stays plain text (#27).
-        html = html.replace(/\[([^\]]+)\]\(((?:https?:\/\/|\/)[^\s)]+)\)/g, (match, text, url) => {
+
+        // 6. Parse links: [label](url) - supports both http(s) and same-origin relative URLs
+        //    (e.g. /api/docs/...). Protocol-relative ("//host", "/\\host") URLs are not treated as
+        //    relative, and a URL may never contain a code placeholder (\u0000).
+        html = html.replace(/\[([^\]]+)\]\(((?:https?:\/\/|\/(?![\/\\]))[^\s)\u0000]+)\)/g, (match, text, url) => {
             const safeUrl = url.replace(/"/g, '%22').replace(/</g, '%3C').replace(/>/g, '%3E');
             if (url.startsWith('/')) {
                 if (!this.isSafeDocUrl(url)) return text;
@@ -66,14 +70,15 @@ window.FrejaMarkdown = {
         // 8. Replace newlines with <br>
         html = html.replace(/\n/g, '<br>');
 
-        // 9. Restore inline code spans
+        // 9. Restore inline code spans. split/join instead of String.replace: a replacement
+        //    string would expand `$&`, `$'` and `` $` `` patterns inside the code (XSS).
         inlineSpans.forEach((span, index) => {
-            html = html.replace(`__INLINE_CODE_${index}__`, span);
+            html = html.split(`\u0000INLINE_CODE_${index}\u0000`).join(span);
         });
         
         // 10. Restore code blocks
         codeBlocks.forEach((block, index) => {
-            html = html.replace(`__CODE_BLOCK_${index}__`, block);
+            html = html.split(`\u0000CODE_BLOCK_${index}\u0000`).join(block);
         });
         
         return html;
