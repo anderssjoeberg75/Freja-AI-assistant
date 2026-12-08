@@ -19,6 +19,17 @@ _app = FastAPI()
 _app.include_router(router)
 
 
+def _test_admin():
+    from backend.models import User
+    return User(id=1, email="admin@freja.local", password_hash="", name="Admin", is_active=1)
+
+
+# The router is mounted without the auth middleware, and get_current_user no longer falls
+# back to the admin for unauthenticated calls (#73), so authenticate the test caller here.
+from backend.routes.auth import get_current_user  # noqa: E402
+_app.dependency_overrides[get_current_user] = _test_admin
+
+
 # Common payload shape mirroring what the client (gemini.js) sends
 def _make_payload(*, tools=None, temperature=0.65, max_tokens=2048, user_text="Hej Freja"):
     payload = {

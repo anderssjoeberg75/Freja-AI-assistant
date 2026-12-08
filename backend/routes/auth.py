@@ -100,82 +100,71 @@ def create_access_token(user_id: int, email: str) -> str:
     return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGORITHM)
 
 
-def get_current_user_from_token(request: Request, token: str | None = Depends(oauth2_scheme)) -> User:
-    if token:
-        try:
-            payload = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGORITHM])
-            user_id = int(payload.get("sub"))
-        except (jwt.PyJWTError, ValueError, TypeError):
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Invalid or expired token"
-            )
-
-        with get_db_session() as db:
-            user = db.query(User).filter(User.id == user_id, User.is_active == 1).first()
-            if not user:
-                raise HTTPException(
-                    status_code=status.HTTP_401_UNAUTHORIZED,
-                    detail="User not found"
-                )
-            return user
-
-    # Support master token authentication via X-Freja-Token or localhost bypass for admin user (user_id = 1)
-    if request:
-        from backend.middleware.auth import is_local_bypass
-        if is_local_bypass(request):
-            with get_db_session() as db:
-                user = db.query(User).filter(User.id == 1, User.is_active == 1).first()
-                if not user:
-                    user = User(id=1, email="admin@freja.local", password_hash="", name="Admin", is_active=1)
-                return user
-
-        # Header only: a token in the URL leaks into server/proxy logs, browser history and Referer.
-        freja_token = request.headers.get("X-Freja-Token")
-        if freja_token:
-            try:
-                from backend.database import get_api_key
-                expected = get_api_key("freja_access_token")
-                import secrets
-                if expected and secrets.compare_digest(freja_token.strip(), expected.strip()):
-                    with get_db_session() as db:
-                        user = db.query(User).filter(User.id == 1, User.is_active == 1).first()
-                        if not user:
-                            user = User(id=1, email="admin@freja.local", password_hash="", name="Admin", is_active=1)
-                        return user
-            except Exception:
-                pass
-
-    raise HTTPException(
-        status_code=status.HTTP_401_UNAUTHORIZED,
-        detail="Authentication required"
-    )
+def _decode_jwt_user(token: str) -> User:
+    try:
+        payload = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGORITHM])
+        user_id = int(payload.get("sub"))
+    except (jwt.PyJWTError, ValueError, TypeError):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired token")
+    with get_db_session() as db:
+        user = db.query(User).filter(User.id == user_id, User.is_active == 1).first()
+        if not user:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found")
+        return user
 
 
-def get_current_user(token: str | None = Depends(oauth2_scheme)) -> User:
-    """Dependency that returns the authenticated User from JWT token, or falls back to user_id=1 for single-tenant mode.
+def _owner_user() -> User:
+    """The administrator row (user id 1) for callers authenticated as the owner.
 
-    A token that was supplied but is invalid, expired or belongs to an inactive/unknown user is
-    rejected with 401 rather than silently resolved to the admin account (issue #3). The
-    middleware has already authenticated callers that send no token."""
-    if token:
-        try:
-            payload = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGORITHM])
-            user_id = int(payload.get("sub"))
-        except (jwt.PyJWTError, ValueError, TypeError):
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired token")
-        with get_db_session() as db:
-            user = db.query(User).filter(User.id == user_id, User.is_active == 1).first()
-            if not user:
-                raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found")
-            return user
-
-    # Fallback to default primary user (user_id = 1) for backward compatibility
+    Only used after the master X-Freja-Token or the opt-in loopback bypass has been verified.
+    The row is created persistently (with an unusable random password) instead of handing out
+    an in-memory User, and a deactivated owner is rejected rather than resurrected (#96, #97).
+    """
     with get_db_session() as db:
         user = db.query(User).filter(User.id == 1).first()
-        if not user:
-            user = User(id=1, email="admin@freja.local", password_hash="", name="Admin", is_active=1)
+        if user is None:
+            _reserve_admin_user_id(db)
+            db.commit()
+            user = db.query(User).filter(User.id == 1).first()
+        if user is None or not user.is_active:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required")
         return user
+
+
+def _resolve_user(request: Request | None, token: str | None) -> User:
+    """Authenticates a request: a Bearer JWT, the master X-Freja-Token header, or the opt-in
+    loopback bypass. Anything else is 401 - there is no silent fallback to the admin (#73, #97)."""
+    if token:
+        return _decode_jwt_user(token)
+
+    if request is not None:
+        from backend.middleware.auth import is_local_bypass
+        if is_local_bypass(request):
+            return _owner_user()
+
+        # Header only: a token in the URL leaks into server/proxy logs, browser history and Referer.
+        freja_token = (request.headers.get("X-Freja-Token") or "").strip()
+        if freja_token:
+            import secrets
+            from backend.database import get_api_key
+            expected = (get_api_key("freja_access_token") or "").strip()
+            if expected and secrets.compare_digest(freja_token, expected):
+                return _owner_user()
+
+    raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required")
+
+
+def get_current_user_from_token(request: Request, token: str | None = Depends(oauth2_scheme)) -> User:
+    return _resolve_user(request, token)
+
+
+def get_current_user(request: Request, token: str | None = Depends(oauth2_scheme)) -> User:
+    """Dependency that returns the authenticated User.
+
+    A token that was supplied but is invalid, expired or belongs to an inactive/unknown user is
+    rejected with 401. Without a token only the master X-Freja-Token or the explicitly enabled
+    loopback bypass resolve to the administrator; there is no unauthenticated fallback (#73)."""
+    return _resolve_user(request, token)
 
 
 def require_admin(user: User = Depends(get_current_user)) -> User:

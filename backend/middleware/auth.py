@@ -38,6 +38,9 @@ LOCKOUT_SECONDS = 300
 
 _failed_attempts = defaultdict(list)  # ip -> [failure timestamps]
 _locked_until = {}  # ip -> unix timestamp when the lockout lifts
+# Hard cap on tracked addresses so a flood of one-off failures from many addresses cannot grow
+# these maps without bound (#78, #92). Oldest entries are evicted first.
+MAX_TRACKED_ADDRESSES = 5000
 
 
 def reset_auth_lockout():
@@ -55,12 +58,17 @@ def _client_ip(request: Request) -> str:
     host = request.client.host if request.client else "unknown"
     if host.startswith("::ffff:"):
         host = host[7:]
-    if host in _trusted_proxies():
+    trusted = _trusted_proxies()
+    if host in trusted:
+        # Proxies such as nginx APPEND the address they saw, so the leftmost entries are
+        # whatever the client sent. Walk from the right and take the first hop that is not
+        # one of our own proxies (#41).
         xff = (request.headers.get("x-forwarded-for") or "").strip()
         if xff:
-            first_ip = xff.split(",")[0].strip()
-            if first_ip:
-                return first_ip
+            hops = [h.strip() for h in xff.split(",") if h.strip()]
+            for hop in reversed(hops):
+                if hop not in trusted:
+                    return hop
         xri = (request.headers.get("x-real-ip") or "").strip()
         if xri:
             return xri
@@ -124,15 +132,30 @@ def _is_locked_out(ip: str) -> bool:
     return True
 
 
-def _record_failure(ip: str, path: str):
-    now = time.time()
-    # Periodically prune stale entries to prevent memory accumulation over long uptime
+def _prune_tracking(now: float) -> None:
+    """Drops expired entries and, if still over the cap, the oldest ones (#78, #92)."""
     for tracked_ip in list(_failed_attempts.keys()):
         valid = [t for t in _failed_attempts[tracked_ip] if now - t < FAILED_ATTEMPT_WINDOW_SECONDS]
         if valid:
             _failed_attempts[tracked_ip] = valid
         else:
             _failed_attempts.pop(tracked_ip, None)
+    for locked_ip, unlock_at in list(_locked_until.items()):
+        if unlock_at <= now:
+            _locked_until.pop(locked_ip, None)
+    if len(_failed_attempts) > MAX_TRACKED_ADDRESSES:
+        by_age = sorted(_failed_attempts, key=lambda k: _failed_attempts[k][-1])
+        for stale_ip in by_age[: len(_failed_attempts) - MAX_TRACKED_ADDRESSES]:
+            _failed_attempts.pop(stale_ip, None)
+    if len(_locked_until) > MAX_TRACKED_ADDRESSES:
+        by_unlock = sorted(_locked_until, key=_locked_until.get)
+        for stale_ip in by_unlock[: len(_locked_until) - MAX_TRACKED_ADDRESSES]:
+            _locked_until.pop(stale_ip, None)
+
+
+def _record_failure(ip: str, path: str):
+    now = time.time()
+    _prune_tracking(now)
 
     attempts = _failed_attempts[ip]
     attempts.append(now)

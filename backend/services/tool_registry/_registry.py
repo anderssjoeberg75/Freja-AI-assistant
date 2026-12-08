@@ -88,6 +88,85 @@ def _short_validation_error(exc: ValidationError) -> str:
     return "; ".join(parts[:5])
 
 
+def _check_value(prop: dict, value, path: str):
+    """Validates/coerces one value against a Gemini-style property schema.
+
+    Returns (ok, coerced_value_or_error). Lenient where LLMs are sloppy (numbers sent as
+    strings, a number for a string field) but rejects wrong shapes outright (#91)."""
+    if not isinstance(prop, dict):
+        return True, value
+    kind = str(prop.get("type", "")).upper()
+    if kind == "STRING":
+        if isinstance(value, bool) or isinstance(value, (dict, list)):
+            return False, f"{path}: expected a string"
+        if isinstance(value, (int, float)):
+            value = str(value)
+        if not isinstance(value, str):
+            return False, f"{path}: expected a string"
+        enum = prop.get("enum")
+        if enum and value.strip().lower() not in {str(e).lower() for e in enum}:
+            return False, f"{path}: must be one of {', '.join(map(str, enum))}"
+        return True, value
+    if kind in ("INTEGER", "NUMBER"):
+        if isinstance(value, bool):
+            return False, f"{path}: expected a number"
+        if isinstance(value, str):
+            try:
+                value = float(value) if kind == "NUMBER" else int(value.strip())
+            except ValueError:
+                return False, f"{path}: expected a number"
+        if kind == "INTEGER" and isinstance(value, float):
+            if not value.is_integer():
+                return False, f"{path}: expected an integer"
+            value = int(value)
+        if not isinstance(value, (int, float)):
+            return False, f"{path}: expected a number"
+        return True, value
+    if kind == "BOOLEAN":
+        if isinstance(value, str) and value.strip().lower() in ("true", "false"):
+            return True, value.strip().lower() == "true"
+        if not isinstance(value, bool):
+            return False, f"{path}: expected true or false"
+        return True, value
+    if kind == "ARRAY":
+        if not isinstance(value, list):
+            return False, f"{path}: expected an array"
+        items = prop.get("items")
+        out = []
+        for i, item in enumerate(value):
+            ok, res = _check_value(items, item, f"{path}[{i}]")
+            if not ok:
+                return False, res
+            out.append(res)
+        return True, out
+    if kind == "OBJECT":
+        if not isinstance(value, dict):
+            return False, f"{path}: expected an object"
+        return True, value
+    return True, value
+
+
+def validate_dict_schema_args(parameters: dict, args: dict):
+    """Validates args against a dict (Gemini-style) declaration: required fields and types.
+
+    Returns (cleaned_args, error_or_None). Undeclared keys are kept because some executors
+    read them as aliases, but every declared key must match its declared type (#91)."""
+    props = (parameters or {}).get("properties") or {}
+    cleaned = dict(args)
+    errors = []
+    for key, value in args.items():
+        if key in props:
+            ok, res = _check_value(props[key], value, key)
+            if ok:
+                cleaned[key] = res
+            else:
+                errors.append(res)
+    for key in (parameters or {}).get("required") or []:
+        if key not in cleaned:
+            errors.append(f"{key}: field required")
+    return cleaned, ("; ".join(errors[:5]) if errors else None)
+
+
 class ToolRegistry:
     """Holds the single source of truth for every tool and derives the legacy structures."""
 
@@ -135,7 +214,13 @@ class ToolRegistry:
         if not spec:
             return {"error": f"Tool '{name}' is not registered in the system registry."}
 
+        if args is not None and not isinstance(args, dict):
+            return {"error": f"Invalid arguments for '{name}': args must be an object."}
         call_args = self._hygiene(spec, args)
+        if spec.args_schema is None:
+            call_args, problem = validate_dict_schema_args(spec.parameters, call_args)
+            if problem:
+                return {"error": f"Invalid arguments for '{name}': {problem}"}
         if spec.args_schema is not None:
             try:
                 model = spec.args_schema(**call_args)
