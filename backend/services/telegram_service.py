@@ -8,10 +8,11 @@ import re
 import datetime
 import httpx
 from backend.services.http_client import shared_client
-from backend.database import get_db_connection, get_api_key
+from backend.database import append_chat_message, get_api_key
 from backend.config import PROJECT_ROOT
-from backend.services.tool_registry import TOOL_DECLARATIONS, execute_tool
+
 from backend.services.reply_language import reply_language_name
+from backend.services.tool_registry import TOOL_DECLARATIONS, execute_tool, split_attached_image
 if os.name == 'nt':
     import msvcrt
 else:
@@ -177,7 +178,7 @@ async def query_gemini_with_tools(contents, api_key, system_prompt):
     tools = [{"functionDeclarations": TOOL_DECLARATIONS}]
     
     from backend.services import gemini_client
-    url = gemini_client.build_generate_url(gemini_client.get_gemini_model(), api_key)
+    url = gemini_client.build_generate_url(gemini_client.get_gemini_model())
     
     # Copy contents so we don't pollute the long-term cache memory with raw function payloads
     local_contents = list(contents)
@@ -196,9 +197,9 @@ async def query_gemini_with_tools(contents, api_key, system_prompt):
     
     async with shared_client() as client:
         for iteration in range(5):
-            res = await client.post(url, json=payload, timeout=30.0)
+            res = await client.post(url, json=payload, headers=gemini_client.gemini_headers(api_key), timeout=30.0)
             if res.status_code != 200:
-                raise Exception(f"Gemini API error (HTTP {res.status_code}): {res.text}")
+                raise Exception(f"Gemini API error (HTTP {res.status_code}): {gemini_client.scrub_secrets(res.text)}")
                 
             res_json = res.json()
             candidates = res_json.get("candidates", [])
@@ -231,16 +232,18 @@ async def query_gemini_with_tools(contents, api_key, system_prompt):
             else:
                 result = await execute_tool(func_name, func_args)
                 
-            # Append function response to payload contents
-            payload["contents"].append({
-                "role": "function",
-                "parts": [{
-                    "functionResponse": {
-                        "name": func_name,
-                        "response": {"result": result}
-                    }
-                }]
-            })
+            # Append function response to payload contents. An image a tool returns (e.g.
+            # capture_screen) goes in as an inlineData part next to it, so the model sees it.
+            result, image = split_attached_image(result)
+            response_parts = [{
+                "functionResponse": {
+                    "name": func_name,
+                    "response": {"result": result}
+                }
+            }]
+            if image:
+                response_parts.append({"inlineData": image})
+            payload["contents"].append({"role": "function", "parts": response_parts})
             
     # Swedish: delivered straight to the user's Telegram chat (matches Freja's persona).
     return "F.R.E.J.A. avbröt konversationen: för många funktionsanrop (loop limit nådd)."
@@ -304,11 +307,17 @@ async def _telegram_tool_loop_ollama(contents, system_prompt):
             else:
                 result = await execute_tool(func_name, func_args)
 
+            result, image = split_attached_image(result)
             messages.append({
                 "role": "tool",
                 "tool_name": func_name,
                 "content": json.dumps(result),
             })
+            if image:
+                messages.append({"role": "user", "content": [
+                    {"type": "text", "text": f"Image returned by the {func_name} tool:"},
+                    {"type": "image_url", "image_url": {"url": f"data:{image['mimeType']};base64,{image['data']}"}},
+                ]})
 
     # Swedish: delivered straight to the user's Telegram chat (matches the Gemini arm).
     return "F.R.E.J.A. avbröt konversationen: för många funktionsanrop (loop limit nådd)."
@@ -407,13 +416,7 @@ async def telegram_worker_loop():
                         
                     # Save user message to persistent DB history
                     try:
-                        with get_db_connection() as conn:
-                            cursor = conn.cursor()
-                            cursor.execute('''
-                                INSERT INTO chat_history (user_id, sender, content, timestamp, channel)
-                                VALUES (?, ?, ?, ?, ?)
-                            ''', (1, "user", text, datetime.datetime.now().isoformat(), "telegram"))
-                            conn.commit()
+                        append_chat_message(1, "user", text, "telegram")
                     except Exception as db_err:
                         print(f"[TELEGRAM] Error saving user message to database: {db_err}")
 
@@ -550,13 +553,7 @@ async def telegram_worker_loop():
                     
                     # Save assistant response to persistent DB history
                     try:
-                        with get_db_connection() as conn:
-                            cursor = conn.cursor()
-                            cursor.execute('''
-                                INSERT INTO chat_history (user_id, sender, content, timestamp, channel)
-                                VALUES (?, ?, ?, ?, ?)
-                            ''', (1, "assistant", reply_text, datetime.datetime.now().isoformat(), "telegram"))
-                            conn.commit()
+                        append_chat_message(1, "assistant", reply_text, "telegram")
                     except Exception as db_err:
                         print(f"[TELEGRAM] Error saving assistant response to database: {db_err}")
 

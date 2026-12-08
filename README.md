@@ -657,9 +657,11 @@ pytest -v tests
 
 F.R.E.J.A.'s Codex tools can run AI-generated Python code and shell commands. How isolated that execution is depends on the `FREJA_CODEX_SANDBOX` environment variable:
 
-* **`auto`** (default): Runs code inside a throwaway Docker container (no network, read-only root filesystem, capped memory/CPU/processes) if Docker is installed — otherwise falls back to local execution.
+* **`auto`** (default): Runs code inside a throwaway Docker container (no network, read-only root filesystem, capped memory/CPU/processes) if Docker is installed. Without Docker, only Python runs locally (imports limited to an allowlist of computation/text modules); shell commands are refused.
 * **`docker`**: Always requires Docker; execution fails if the Docker daemon is unavailable.
-* **`local`**: Runs directly on the host. Isolation then relies solely on AST/blocklist validation plus POSIX resource limits — **notably weaker**, and on Windows the resource limits are unavailable entirely. Installing Docker is strongly recommended.
+* **`local`**: Runs Python and shell commands directly on the host. Isolation then relies solely on AST/blocklist validation plus POSIX resource limits — **notably weaker**, and on Windows the resource limits are unavailable entirely. Installing Docker is strongly recommended.
+
+`codex_run_and_fix` only accepts `pytest ...`, `python -m pytest ...` or `python <file.py>` (paths inside the project, a fixed set of safe pytest flags), and runs it without a shell. The OmniRoute coding fallback needs `freja_omniroute_api_key` in Settings or the `OMNIROUTE_API_KEY` environment variable; there is no built-in key.
 
 The container image defaults to `python:3.12-alpine` and can be overridden with `FREJA_CODEX_DOCKER_IMAGE`. Every Codex execution (code, git operations, auto-fixes) is recorded in the `codex_audit_log` table in the SQLite database. The `codex_run_and_fix` tool always writes a `.codex_backup` copy of the target file before letting the AI rewrite it, and `git push` always requires a fresh confirmation in the UI — it can never be permanently allowed.
 

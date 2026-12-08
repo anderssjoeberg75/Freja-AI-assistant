@@ -581,10 +581,13 @@ FrejaUIController.prototype.bindEvents = function () {
 
             self.memory.saveSettings(mem0Key, mem0Enabled);
 
-            // Save keys to secure SQLite database
-            await self.saveKeysToServer({
-                freja_mem0_apikey: mem0Key
-            });
+            // Only send the key when one was typed. After a reload the field is empty (the key
+            // stays on the server), and posting "" here used to wipe the stored key (#32).
+            // Clearing keys on purpose goes through the explicit reset button instead.
+            if (mem0Key) {
+                await self.saveKeysToServer({ freja_mem0_apikey: mem0Key });
+                self.memory.setServerConfigured(true);
+            }
 
             self.writeLog("NEURAL MEMORY CONFIGURATION SECURED", "sys");
             soundSynth.playNotify();
@@ -606,8 +609,9 @@ FrejaUIController.prototype.bindEvents = function () {
             const googleRefreshToken = document.getElementById('input-google-calendar-refresh-token').value;
 
             localStorage.setItem("freja_google_calendar_client_id", googleClientId);
-            localStorage.setItem("freja_google_calendar_client_secret", googleClientSecret);
-            localStorage.setItem("freja_google_calendar_refresh_token", googleRefreshToken);
+            // Secrets are saved on the server only, never in localStorage (#37).
+            localStorage.removeItem("freja_google_calendar_client_secret");
+            localStorage.removeItem("freja_google_calendar_refresh_token");
 
             const chkGoogleCalendar = document.getElementById('chk-tool-manage_google_calendar');
             if (chkGoogleCalendar) {
@@ -990,6 +994,7 @@ FrejaUIController.prototype.bindEvents = function () {
                         freja_mem0_apikey: ""
                     })
                 });
+                self.memory?.setServerConfigured?.(false);
             } catch (e) {
                 console.error("Failed to reset keys on server:", e);
             }

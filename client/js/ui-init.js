@@ -157,16 +157,21 @@ FrejaUIController.prototype.initializeUI = function() {
             const res = await fetch('/api/keys?unmask=true', { headers });
             if (res.ok) {
                 const keys = await res.json();
-                const setKey = (id, keyName) => {
+                // Secrets only go into the (admin-only) settings inputs, never into
+                // localStorage, where any script on the origin could read them (#37). app.js
+                // purges them from localStorage on load for the same reason.
+                const setKey = (id, keyName, persist) => {
                     if (keys[keyName]) {
-                        localStorage.setItem(keyName, keys[keyName]);
+                        if (persist) localStorage.setItem(keyName, keys[keyName]);
                         const input = document.getElementById(id);
                         if (input) input.value = keys[keyName];
                     }
                 };
-                setKey('input-google-calendar-client-id', 'freja_google_calendar_client_id');
-                setKey('input-google-calendar-client-secret', 'freja_google_calendar_client_secret');
-                setKey('input-google-calendar-refresh-token', 'freja_google_calendar_refresh_token');
+                setKey('input-google-calendar-client-id', 'freja_google_calendar_client_id', true);
+                setKey('input-google-calendar-client-secret', 'freja_google_calendar_client_secret', false);
+                setKey('input-google-calendar-refresh-token', 'freja_google_calendar_refresh_token', false);
+                localStorage.removeItem('freja_google_calendar_client_secret');
+                localStorage.removeItem('freja_google_calendar_refresh_token');
             }
         } catch(e) {
             console.warn("Could not sync keys from server:", e);
@@ -527,7 +532,16 @@ FrejaUIController.prototype.refreshBackendControlStatus = async function(forceRe
                                 freja_instagram_client_id: cid,
                                 freja_instagram_client_secret: csec
                             });
-                            window.location.href = '/api/instagram/auth';
+                            // /auth needs the admin token now (#18): fetch the dialog URL, then navigate.
+                            try {
+                                const res = await fetch('/api/instagram/auth?format=json');
+                                const body = await res.json();
+                                if (!res.ok || !body.url) throw new Error(body.detail || `HTTP ${res.status}`);
+                                window.location.href = body.url;
+                            } catch (err) {
+                                console.error('[INSTAGRAM] Could not start the OAuth flow:', err);
+                                self.writeLog(`INSTAGRAM LINK FAILED: ${err.message}`, 'warn');
+                            }
                         });
                     }
                 }

@@ -101,8 +101,16 @@ async def _learn_topic(topic: str, run: "LearningRun", progress_callback=None) -
     sources = []
     
     # 2. Scrape top results using Playwright
+    from backend.services.web_agent_service import assert_public_url, chromium_launch_args, guard_route
+
     async with async_playwright() as p:
-        browser = await p.chromium.launch(headless=True)
+        browser = await p.chromium.launch(headless=True, args=chromium_launch_args())
+        # Every request - the result link, its redirects and sub-resources - must go to a public
+        # host. A page that ranks for a topic could otherwise redirect the scraper to the LLM
+        # server, the router or localhost:8888 and have the response stored and re-prompted (#25).
+        context = await browser.new_context()
+        await context.route("**/*", lambda route: guard_route(
+            route, on_block=lambda msg: print(f"[Learning Service] {msg}")))
         
         for idx, res in enumerate(top_results):
             if run.aborted:
@@ -121,7 +129,14 @@ async def _learn_topic(topic: str, run: "LearningRun", progress_callback=None) -
                 progress_callback(20 + idx * 20, 100, f"Reading: {domain}...")
                 
             try:
-                page = await browser.new_page()
+                await assert_public_url(link)
+            except ValueError as blocked:
+                print(f"[Learning Service] Skipping {link}: {blocked}")
+                sources.pop()  # never cite a source that was not read
+                continue
+
+            try:
+                page = await context.new_page()
                 run.page = page
                 
                 await page.goto(link, timeout=25000, wait_until="domcontentloaded")

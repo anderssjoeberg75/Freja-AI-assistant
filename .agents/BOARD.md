@@ -52,6 +52,13 @@ Status: `todo · in-progress · review · blocked · done` · Priority: `P1 · P
 - Created-by: anders
 - Files: `client/index.html`, `client/app.js`, `client/gemini.js`, `client/speech.js`, `client/memory.js`, `client/js/ui-init.js`, `client/js/ui-events.js`, `client/js/personas/classic.js`, `client/js/personas/tars.js`, `client/js/personas/mentor.js`, `client/js/personas/gunilla.js` (deleted), `backend/services/tool_registry/companion_media.py`
 - Spec: Restored Freja to her clean AI assistant architecture prior to Gunilla companion persona. Kept VoiceStudio (`voicestudio:Jarvis` on `http://192.168.107.15:3900` with graceful Edge TTS fallback) and local Llama (`gemma4:12b` on `http://192.168.107.15:11434` / `keys.db`). Removed Gunilla persona file, Gunilla options from HUD dropdowns, companion/toyboy overrides, and Mmm/question stripping filters. Default persona reset to Classic Freja (`classic`). Passed full test suite (394 passed, 4 skipped) and verified clean UI loading.
+### [T-118] Security Audit 2026-11-11: P1 fixes + issues
+- Owner: claude
+- Status: review
+- Priority: P1
+- Created-by: anders (scheduled audit)
+- Files: `backend/config.py`, `backend/routes/settings.py`, `backend/routes/chat.py`, `backend/services/tool_registry/system.py`, `tests/test_security_audit_2026_11_11.py` (new)
+- Spec: Automated audit. P1 fixes: (#19) the config loader reads `freja_database_url` / `freja_jwt_secret` only from user 1, and `/api/keys` refuses those keys from non-admins (the JWT secret from everyone); (#20) `/api/chat/converse` is admin-only; (#21) `run_cmd` git is limited to status/log/diff/show and a bare `git branch` (`git config core.fsmonitor` gave persistent code execution). The other findings are documented as issues #22-#37. #12 is still open; its fix sits in draft PR #16. 378 tests pass; the remaining failure is the known #17.
 
 ### [T-117] Security Hardening: Workspace / Web Agent / Optics Routes
 - Owner: claude

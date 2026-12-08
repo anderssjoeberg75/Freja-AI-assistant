@@ -11,6 +11,7 @@ Design notes:
     reported as {"error": "..."} so the calling tool can explain the problem to the user.
 """
 
+import re
 import logging
 import asyncio
 import time
@@ -230,8 +231,22 @@ async def publish_photo(image_url: str, caption: str) -> dict:
     return await publish_media(image_url, caption, media_type="IMAGE")
 
 
+# Graph API object IDs are numeric. They are spliced into the request path, so anything else
+# ("123/../me/accounts", "123?fields=...") could steer the call at another endpoint (#37).
+_GRAPH_ID = re.compile(r"^\d{1,32}$")
+MAX_MEDIA_LIMIT = 50
+
+
+def _valid_graph_id(value) -> bool:
+    return isinstance(value, str) and bool(_GRAPH_ID.match(value.strip()))
+
+
 async def get_recent_media(limit: int = 5) -> dict:
     """Fetches the user's latest published media items."""
+    try:
+        limit = max(1, min(int(limit), MAX_MEDIA_LIMIT))
+    except (TypeError, ValueError):
+        limit = 5
     token, ig_id, cfg_err = _require_config()
     if cfg_err:
         return cfg_err
@@ -258,6 +273,9 @@ async def get_comments(media_id: str) -> dict:
     """Retrieves comments on a specific Instagram media post."""
     if not media_id:
         return {"error": "A media ID is required."}
+    if not _valid_graph_id(media_id):
+        return {"error": "The media ID must be numeric."}
+    media_id = media_id.strip()
 
     token, _, cfg_err = _require_config(need_account=False)
     if cfg_err:
@@ -282,6 +300,9 @@ async def post_comment_reply(comment_id: str, text: str) -> dict:
     """Posts a reply to a specific comment."""
     if not comment_id:
         return {"error": "A comment ID is required."}
+    if not _valid_graph_id(comment_id):
+        return {"error": "The comment ID must be numeric."}
+    comment_id = comment_id.strip()
     if not text:
         return {"error": "Reply text cannot be empty."}
 

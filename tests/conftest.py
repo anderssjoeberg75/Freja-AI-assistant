@@ -1,8 +1,23 @@
 """Global pytest configuration and fixtures for Freja test suite."""
 
-import pytest
-from backend.database import clear_api_key_cache
-from backend.middleware.auth import reset_auth_lockout
+import os
+import tempfile
+
+# Point the whole suite at a throwaway database BEFORE any backend module is imported.
+# backend.config reads FREJA_DB_FILE at import time; without this the tests read and write the
+# real keys.db - on Anders' machine that is the live Freja database (tokens, API keys, chat).
+# A fresh database per run also makes results independent of whatever state keys.db is in.
+_TEST_DB_DIR = tempfile.mkdtemp(prefix="freja-tests-")
+os.environ["FREJA_DB_FILE"] = os.path.join(_TEST_DB_DIR, "keys.db")
+os.environ.pop("DATABASE_URL", None)
+
+import pytest  # noqa: E402
+from backend.database import clear_api_key_cache, init_db  # noqa: E402
+from backend.middleware.auth import reset_auth_lockout  # noqa: E402
+
+# Tests that mount a single router (e.g. test_gemini_proxy.py) never import server.py, so make
+# sure the schema exists for them too.
+init_db()
 
 
 @pytest.fixture(autouse=True)

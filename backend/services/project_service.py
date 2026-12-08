@@ -16,6 +16,15 @@ from typing import Any, Dict, List, Optional
 from backend.config import PROJECT_ROOT
 
 
+# Caps for get_project_context(): the web agent adds a screenshot per navigation and a note
+# per run, so an uncapped dump grew every prompt and every GET /api/projects (#36).
+CONTEXT_MAX_FILES = 40
+CONTEXT_MAX_TOTAL_CHARS = 60_000
+# How many web-agent artifacts are kept per project before the oldest are deleted.
+MAX_BROWSER_SCREENSHOTS = 30
+MAX_BROWSER_NOTES = 50
+
+
 def _sanitize_name(name: str, fallback: str = "default") -> str:
     """Sanitize a project or file name so it is safe for filesystem paths."""
     cleaned = re.sub(r"[^a-zA-Z0-9_\-\såäöÅÄÖ.]", "", (name or "").strip())
@@ -222,29 +231,70 @@ class ProjectManager:
         except Exception as e:
             print(f"[PROJECT-MANAGER] Chat log write warning: {e}")
 
-    def get_project_context(self, project_name: Optional[str] = None, max_file_size: int = 8000) -> str:
+    def prune_artifacts(self, folder: Path, pattern: str, keep: int) -> int:
+        """Deletes all but the `keep` newest files matching `pattern` in `folder` (#36)."""
+        try:
+            files = sorted(folder.glob(pattern), key=lambda f: f.stat().st_mtime, reverse=True)
+        except OSError:
+            return 0
+        removed = 0
+        for old in files[keep:]:
+            try:
+                old.unlink()
+                removed += 1
+            except OSError as e:
+                print(f"[PROJECT-MANAGER] Could not remove old artifact {old.name}: {e}")
+        return removed
+
+    def get_project_context(
+        self,
+        project_name: Optional[str] = None,
+        max_file_size: int = 8000,
+        max_files: int = CONTEXT_MAX_FILES,
+        max_total_chars: int = CONTEXT_MAX_TOTAL_CHARS,
+    ) -> str:
+        """Text dump of the workspace for the LLM, newest files first, with hard caps on the
+        number of files and total size so the prompt can't grow without bound (#36)."""
         try:
             project_path = self.get_project_path(project_name, create=False)
         except FileNotFoundError:
             return ""
         context_lines = [f"=== Active Project Workspace: '{project_path.name}' ==="]
         text_exts = {".md", ".txt", ".json", ".py", ".js", ".html", ".css", ".csv", ".jsonl"}
+        all_files = []
         for root, _, files in os.walk(project_path):
-            for file in sorted(files):
+            for file in files:
                 if file == "project.json":
                     continue
                 fpath = Path(root) / file
-                rel_path = fpath.relative_to(project_path).as_posix()
-                if fpath.suffix.lower() in text_exts:
-                    try:
-                        raw = fpath.read_text(encoding="utf-8", errors="replace")
-                        if len(raw) > max_file_size:
-                            raw = raw[:max_file_size] + "\n... (truncated)"
-                        context_lines.append(f"\n--- File: {rel_path} ---\n{raw}")
-                    except Exception:
-                        context_lines.append(f"\n--- File: {rel_path} (unreadable) ---")
-                else:
-                    context_lines.append(f"\n--- Binary Artifact: {rel_path} ---")
+                try:
+                    all_files.append((fpath.stat().st_mtime, fpath))
+                except OSError:
+                    continue
+        all_files.sort(key=lambda item: item[0], reverse=True)
+
+        total = 0
+        shown = 0
+        for _, fpath in all_files:
+            if shown >= max_files or total >= max_total_chars:
+                break
+            rel_path = fpath.relative_to(project_path).as_posix()
+            if fpath.suffix.lower() in text_exts:
+                try:
+                    raw = fpath.read_text(encoding="utf-8", errors="replace")
+                    limit = min(max_file_size, max_total_chars - total)
+                    if len(raw) > limit:
+                        raw = raw[:limit] + "\n... (truncated)"
+                    entry = f"\n--- File: {rel_path} ---\n{raw}"
+                except Exception:
+                    entry = f"\n--- File: {rel_path} (unreadable) ---"
+            else:
+                entry = f"\n--- Binary Artifact: {rel_path} ---"
+            context_lines.append(entry)
+            total += len(entry)
+            shown += 1
+        if shown < len(all_files):
+            context_lines.append(f"\n... ({len(all_files) - shown} older files not shown)")
         return "\n".join(context_lines)
 
 

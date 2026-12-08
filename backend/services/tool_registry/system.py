@@ -1,5 +1,7 @@
 """system_update, read_project_file and run_windows_command tools."""
 
+import re
+
 from ._registry import registry
 
 @registry.register(
@@ -94,6 +96,21 @@ async def exec_read_project_file(args):
         return {"error": f"Failed to read the file: {str(e)}"}
 
 
+# A path that makes Windows open an SMB/WebDAV connection: \\host\share, //host/share,
+# \\?\UNC\host\share, \\host@SSL\x ... Touching one (even os.path.exists) sends the user's
+# NTLMv2 hash to that host (#24).
+def _is_network_path(target: str) -> bool:
+    return target.replace("/", "\\").startswith("\\\\")
+
+
+_URI_SCHEME = re.compile(r"^[a-z][a-z0-9+.-]*:", re.IGNORECASE)
+_DRIVE_PATH = re.compile(r"^[a-z]:[\\/]", re.IGNORECASE)
+
+# Wall-clock limit for run_cmd: `ping -t` and friends never exit on their own, and a hung
+# tool task would stay "processing" forever (#36).
+RUN_CMD_TIMEOUT_SECONDS = 30
+
+
 @registry.register(
     name="run_windows_command",
     description="Performs system actions on the user's Windows computer, such as launching applications (open_app), opening web addresses (open_url), opening folders in Explorer (open_folder) or running Windows commands (run_cmd).",
@@ -133,6 +150,17 @@ async def exec_run_windows_command(args):
 
     if not action_type or not target:
         return {"error": "The 'action_type' and 'target' parameters are required."}
+
+    if action_type in ("open_app", "open_folder"):
+        if _is_network_path(target):
+            return {"error": "Security error: UNC network paths are not allowed."}
+        target_lower = target.lower()
+        is_web = target_lower.startswith(("http://", "https://", "mailto:"))
+        # Any other `scheme:` target (search-ms:, ms-msdt:, ms-settings:, file:, ...) would be
+        # handed to a registered protocol handler by os.startfile. Only drive paths
+        # (C:\...) are allowed, and web/mail links only for open_app (#24).
+        if _URI_SCHEME.match(target) and not _DRIVE_PATH.match(target) and not (is_web and action_type == "open_app"):
+            return {"error": "Security error: Protocol handlers are not allowed; only http://, https:// and mailto: links (open_app) or local paths."}
 
     if action_type == "open_app":
         # os.startfile launches files, executables AND registered protocol handlers (URLs of
@@ -221,7 +249,8 @@ async def exec_run_windows_command(args):
             base_cmd_name = base_cmd_name[:-4]
 
         # Strict allowlist of safe executables to prevent arbitrary command execution
-        SAFE_EXECUTABLES = {"ping", "ipconfig", "systeminfo", "hostname", "whoami", "tasklist", "netstat", "git", "echo"}
+        # `echo` is not listed: it is a cmd.exe builtin, so exec'ing it always failed (#36).
+        SAFE_EXECUTABLES = {"ping", "ipconfig", "systeminfo", "hostname", "whoami", "tasklist", "netstat", "git"}
         if base_cmd_name not in SAFE_EXECUTABLES:
             return {"error": f"Security error: The executable '{base_cmd_name}' is not in the list of approved commands."}
 
@@ -236,6 +265,18 @@ async def exec_run_windows_command(args):
         # git through this free-form channel.
         if base_cmd_name == "git" and any(a.startswith("-") for a in cmd_args[1:]):
             return {"error": "Security error: git arguments starting with '-' are not allowed here."}
+        # Flags alone are not enough: `git config core.fsmonitor <cmd>` / `git config
+        # alias.x "!<cmd>"` persist a command in Freja's own .git/config that every later
+        # git call runs, and `git push origin :main` would skip the push confirmation that
+        # codex_git_ops enforces. Only read-only subcommands are allowed here; everything
+        # else goes through codex_git_ops.
+        GIT_READONLY_SUBCOMMANDS = {"status", "log", "diff", "show"}
+        if base_cmd_name == "git":
+            sub = cmd_args[1].lower() if len(cmd_args) > 1 else ""
+            if sub == "branch" and len(cmd_args) == 2:
+                pass  # bare `git branch` only lists branches
+            elif sub not in GIT_READONLY_SUBCOMMANDS:
+                return {"error": "Security error: only read-only git commands (status, log, diff, show, branch) are allowed here. Use codex_git_ops for anything else."}
 
         if not is_windows:
             return windows_only_error
@@ -247,7 +288,12 @@ async def exec_run_windows_command(args):
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE
             )
-            stdout, stderr = await proc.communicate()
+            try:
+                stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=RUN_CMD_TIMEOUT_SECONDS)
+            except asyncio.TimeoutError:
+                proc.kill()
+                await proc.communicate()
+                return {"error": f"The command did not finish within {RUN_CMD_TIMEOUT_SECONDS} seconds and was stopped."}
             out_str = stdout.decode('utf-8', errors='ignore').strip()
             err_str = stderr.decode('utf-8', errors='ignore').strip()
 

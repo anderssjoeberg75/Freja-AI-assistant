@@ -401,13 +401,18 @@ FrejaUIController.prototype.loadCredentialsUI = async function () {
             item.style.border = '1px solid rgba(255,255,255,0.05)';
             item.style.marginBottom = '2px';
 
+            // Domain and username are stored data: insert them as text, never as HTML (#37).
             item.innerHTML = `
-                <span style="color: var(--color-primary); flex: 1;">${cred.domain}</span>
-                <span style="color: var(--color-text-muted); margin-right: 10px;">${cred.username}</span>
-                <button class="btn-delete-cred hud-btn-icon" data-clean="${cred.clean_domain}" style="height: 18px; width: 18px; font-size: 9px; line-height: 18px; display: inline-flex; justify-content: center; align-items: center; border-color: rgba(255, 59, 48, 0.3); color: #ff3b30;" title="Delete login" aria-label="Delete login">
+                <span class="cred-domain" style="color: var(--color-primary); flex: 1;"></span>
+                <span class="cred-username" style="color: var(--color-text-muted); margin-right: 10px;"></span>
+                <button class="btn-delete-cred hud-btn-icon" style="height: 18px; width: 18px; font-size: 9px; line-height: 18px; display: inline-flex; justify-content: center; align-items: center; border-color: rgba(255, 59, 48, 0.3); color: #ff3b30;" title="Delete login" aria-label="Delete login">
                     <i class="fa-solid fa-trash-can"></i>
                 </button>
             `;
+
+            item.querySelector('.cred-domain').textContent = cred.domain ?? '';
+            item.querySelector('.cred-username').textContent = cred.username ?? '';
+            item.querySelector('.btn-delete-cred').setAttribute('data-clean', cred.clean_domain ?? '');
 
             item.querySelector('.btn-delete-cred').addEventListener('click', async (e) => {
                 const btn = e.currentTarget;

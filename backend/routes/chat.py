@@ -1,10 +1,10 @@
 import datetime
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import text
+from sqlalchemy import or_, text
 from backend.database import get_db_session
 from backend.models import User, ChatHistory
-from backend.routes.auth import get_current_user
+from backend.routes.auth import get_current_user, require_admin
 from backend.services import converse_service
 
 router = APIRouter()
@@ -73,11 +73,13 @@ def save_chat_message(
 @router.post("/api/chat/converse")
 async def converse(
     req: ConverseRequest,
-    current_user: User = Depends(get_current_user)
+    # Admin only: the turn runs the full tool loop (screen capture, web agent, projects,
+    # coding helpers) and reads the shared chat history, exactly like /api/tools/execute.
+    current_user: User = Depends(require_admin)
 ):
     try:
         reply = await converse_service.generate_freja_reply(
-            req.text, channel=req.channel, image_base64=req.image_base64
+            req.text, channel=req.channel, image_base64=req.image_base64, user_id=current_user.id
         )
         return {"reply": reply}
     except converse_service.ProviderUnavailable as e:
@@ -96,9 +98,12 @@ async def converse(
 def clear_chat_history(current_user: User = Depends(get_current_user)):
     try:
         with get_db_session() as db:
-            db.query(ChatHistory).filter(
-                (ChatHistory.user_id == current_user.id) | (ChatHistory.user_id.is_(None)) | (ChatHistory.user_id == 1)
-            ).delete()
+            owned = ChatHistory.user_id == current_user.id
+            if current_user.id == 1:
+                # The admin also owns legacy rows stored without a user_id (old converse turns),
+                # so "clear" must remove those too (#30).
+                owned = or_(owned, ChatHistory.user_id.is_(None))
+            db.query(ChatHistory).filter(owned).delete(synchronize_session=False)
             db.commit()
         return {"status": "success", "message": "Chat history cleared."}
     except Exception as e:
