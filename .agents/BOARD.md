@@ -59,6 +59,13 @@ Status: `todo · in-progress · review · blocked · done` · Priority: `P1 · P
 - Created-by: anders (scheduled audit)
 - Files: `backend/config.py`, `backend/routes/settings.py`, `backend/routes/chat.py`, `backend/services/tool_registry/system.py`, `tests/test_security_audit_2026_11_11.py` (new)
 - Spec: Automated audit. P1 fixes: (#19) the config loader reads `freja_database_url` / `freja_jwt_secret` only from user 1, and `/api/keys` refuses those keys from non-admins (the JWT secret from everyone); (#20) `/api/chat/converse` is admin-only; (#21) `run_cmd` git is limited to status/log/diff/show and a bare `git branch` (`git config core.fsmonitor` gave persistent code execution). The other findings are documented as issues #22-#37. #12 is still open; its fix sits in draft PR #16. 378 tests pass; the remaining failure is the known #17.
+### [T-119] Security Audit 2026-11-12: Web Agent Redirect SSRF + Telegram Restart Loop (P1)
+- Owner: claude
+- Status: done
+- Priority: P1
+- Created-by: scheduled audit
+- Files: `backend/services/web_agent_service.py`, `backend/services/telegram_service.py`, `tests/test_web_agent_ssrf_redirects.py` (new), `tests/test_telegram_provider_routing.py`
+- Spec: Scheduled full-project audit. Fixed the two new P1 bugs: (#39) the web agent SSRF guard only saw the first URL of a redirect chain and never saw WebSockets/service workers - `_guard_route` now fetches with `max_redirects=0` and validates every Location hop, WebSockets are closed, service workers blocked, and the final page URL is re-checked after each action (verified with headless Chromium). (#40) Telegram updates are now acknowledged (`getUpdates offset=last+1, timeout=0`) before any tool runs, so a `system_update` restart no longer re-delivers and re-executes the same message on every start. Remaining findings filed as issues #41-#49 (P2: XFF spoofing, CI red from API-key cache in tests, parallel Gemini function calls, failover re-running tools, HUD query interleaving/self-transcription, Windows restart, codex_run_and_fix secret files; P3 batches).
 
 ### [T-117] Security Hardening: Workspace / Web Agent / Optics Routes
 - Owner: claude

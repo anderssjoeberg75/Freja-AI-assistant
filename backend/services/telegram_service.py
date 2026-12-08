@@ -325,6 +325,20 @@ async def _telegram_tool_loop_ollama(contents, system_prompt):
 
 telegram_lock_file = None
 
+async def acknowledge_telegram_updates(client, get_updates_url, updates):
+    """Confirms a batch of updates with Telegram so they are never re-delivered.
+
+    Returns the next offset. Failure is logged but not fatal: the in-memory offset still
+    advances, so the worst case is the old behaviour (re-delivery only after a restart).
+    """
+    next_offset = max(u.get("update_id", 0) for u in updates) + 1
+    try:
+        await client.get(get_updates_url, params={"offset": next_offset, "timeout": 0}, timeout=10.0)
+    except Exception as e:
+        print(f"[TELEGRAM] Could not acknowledge updates up to offset {next_offset}: {e}")
+    return next_offset
+
+
 async def telegram_worker_loop():
     """Asynchronous Telegram Bot update polling loop."""
     global telegram_lock_file
@@ -373,7 +387,15 @@ async def telegram_worker_loop():
                     
                 res_json = response.json()
                 updates = res_json.get("result", [])
-                
+
+                if updates:
+                    # Acknowledge the batch with Telegram BEFORE running any tools. Telegram only
+                    # marks updates as delivered when a later getUpdates sends a higher offset;
+                    # if a tool restarts the process (system_update) before the next poll, the
+                    # in-memory offset is lost and the same message would be re-delivered and
+                    # re-executed on every start. At-most-once is the safe choice for tools.
+                    await acknowledge_telegram_updates(client, url, updates)
+
                 for update in updates:
                     update_id = update.get("update_id")
                     offset = update_id + 1

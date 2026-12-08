@@ -186,3 +186,56 @@ async def test_ollama_loop_accepts_json_string_arguments(monkeypatch):
     await tg._telegram_tool_loop_ollama([{"role": "user", "parts": [{"text": "x"}]}], "SYS")
 
     assert seen == [{"days": 7}]
+
+
+# Regression: updates must be acknowledged with Telegram before any tool runs, otherwise a
+# tool that restarts Freja (system_update) gets the same message re-delivered on every start.
+
+def test_worker_acknowledges_updates_before_processing(monkeypatch):
+    import asyncio
+    import contextlib
+
+    calls = []
+
+    class FakeResp:
+        status_code = 200
+
+        def __init__(self, payload):
+            self._payload = payload
+
+        def json(self):
+            return self._payload
+
+    class FakeClient:
+        async def get(self, url, params=None, timeout=None):
+            calls.append(dict(params or {}))
+            if len(calls) == 1:
+                return FakeResp({"result": [
+                    {"update_id": 41, "message": {"chat": {"id": 999}, "text": "uppdatera dig"}},
+                    {"update_id": 42, "message": {"chat": {"id": 999}, "text": "hej"}},
+                ]})
+            if len(calls) == 2:
+                return FakeResp({"result": []})
+            raise asyncio.CancelledError()
+
+    @contextlib.asynccontextmanager
+    async def fake_shared_client():
+        yield FakeClient()
+
+    processed_after_ack = []
+    monkeypatch.setattr(tg, "shared_client", fake_shared_client)
+    monkeypatch.setattr(tg, "get_telegram_config", lambda: ("TOKEN", "12345"))
+    monkeypatch.setattr(
+        tg, "recent_messages",
+        type("L", (list,), {"append": lambda self, m: processed_after_ack.append(len(calls))})(),
+    )
+
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(tg.telegram_worker_loop())
+
+    # Call 1 = long poll, call 2 = acknowledgement with offset past the last update.
+    assert calls[1] == {"offset": 43, "timeout": 0}
+    # Messages are only handled after the acknowledgement went out.
+    assert processed_after_ack and all(n >= 2 for n in processed_after_ack)
+    # The next long poll continues after the batch.
+    assert calls[2]["offset"] == 43
