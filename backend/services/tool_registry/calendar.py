@@ -58,7 +58,11 @@ async def exec_manage_google_calendar(args):
 
     try:
         if action == "list":
-            days = int(args.get("days", 30) or 30)
+            try:
+                days = int(args.get("days", 30) or 30)
+            except (TypeError, ValueError):
+                return {"error": "'days' must be an integer."}
+            days = max(1, min(days, 365))
             events = core_get_calendar_data(days=days)
             return {
                 "message": f"Found {len(events)} calendar events.",
@@ -70,7 +74,11 @@ async def exec_manage_google_calendar(args):
             end_time = args.get("end_time", "")
             description = args.get("description", "")
             location = args.get("location", "")
-            db_id = args.get("event_id")
+            # 'create' must never edit an existing event: a one-time grant for create would
+            # otherwise let the model overwrite an event the user never approved (#49.7).
+            db_id = args.get("event_id") if action == "edit" else None
+            if action == "edit" and not db_id:
+                return {"error": "The event ID (event_id) is required in order to edit."}
 
             if not summary or not start_time or not end_time:
                 return {"error": "Title (summary), start_time and end_time are required."}

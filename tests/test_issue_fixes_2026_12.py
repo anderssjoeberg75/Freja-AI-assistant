@@ -318,3 +318,182 @@ def test_run_and_fix_refuses_secret_files():
     from backend.services.codex_service import codex_run_and_fix_impl
     res = asyncio.run(codex_run_and_fix_impl({"command": "pytest nope", "file_path": "facebook_state.json"}))
     assert "error" in res and "Security" in res["error"]
+
+
+# --- #56: calendar times are parsed, not string-appended ---------------------------------
+
+@pytest.mark.parametrize("raw,expected", [
+    ("2026-06-12T14:00:00", "2026-06-12T14:00:00"),
+    ("2026-06-12T14:00", "2026-06-12T14:00:00"),
+    ("2026-06-12 14:00", "2026-06-12T14:00:00"),
+    ("2026-06-12T14:00:00.123", "2026-06-12T14:00:00"),
+    ("2026-06-12T12:00:00Z", "2026-06-12T14:00:00"),
+    ("2026-06-12T14:00:00+02:00", "2026-06-12T14:00:00"),
+    ("2026-06-12", "2026-06-12T00:00:00"),
+])
+def test_normalize_event_time(raw, expected):
+    from backend.routes.google_calendar import normalize_event_time
+    assert normalize_event_time(raw) == expected
+
+
+def test_normalize_event_time_rejects_garbage():
+    from backend.routes.google_calendar import normalize_event_time
+    with pytest.raises(ValueError):
+        normalize_event_time("tomorrow at two")
+
+
+def test_calendar_save_sends_valid_rfc3339_to_google(monkeypatch):
+    from backend.routes import google_calendar as gc
+    sent = {}
+
+    class _Res:
+        status_code = 200
+        text = ""
+        def json(self):
+            return {"id": "g1"}
+
+    class _Client:
+        async def __aenter__(self):
+            return self
+        async def __aexit__(self, *a):
+            return False
+        async def post(self, url, headers=None, json=None, timeout=None):
+            sent.update(json)
+            return _Res()
+
+    async def _token(user_id=1):
+        return "real-token"
+
+    monkeypatch.setattr(gc, "get_google_access_token", _token)
+    monkeypatch.setattr(gc, "shared_client", lambda: _Client())
+    result = asyncio.run(gc.core_save_calendar_event(
+        summary="PT", start_time="2026-06-12T14:00:00", end_time="2026-06-12T15:00:00"))
+    assert sent["start"]["dateTime"] == "2026-06-12T14:00:00"
+    assert sent["end"]["dateTime"] == "2026-06-12T15:00:00"
+    assert result["event"]["google_event_id"] == "g1"
+
+
+# --- #49.7: create never edits ------------------------------------------------------------
+
+def test_calendar_tool_create_ignores_event_id(monkeypatch):
+    from backend.services.tool_registry import calendar as cal
+    seen = {}
+
+    async def _save(**kwargs):
+        seen.update(kwargs)
+        return {"status": "success"}
+
+    monkeypatch.setattr(cal, "core_save_calendar_event", _save)
+    asyncio.run(cal.exec_manage_google_calendar({
+        "action": "create", "event_id": 7, "summary": "x",
+        "start_time": "2026-06-12T14:00:00", "end_time": "2026-06-12T15:00:00"}))
+    assert seen["db_id"] is None
+    out = asyncio.run(cal.exec_manage_google_calendar({
+        "action": "edit", "summary": "x",
+        "start_time": "2026-06-12T14:00:00", "end_time": "2026-06-12T15:00:00"}))
+    assert "error" in out
+
+
+# --- #49.6: Telegram chunking -------------------------------------------------------------
+
+def test_telegram_long_and_empty_replies_are_sent(monkeypatch):
+    from backend.services import telegram_service as ts
+    sent = []
+
+    async def _chunk(token, chat_id, text, fallback=None, use_html=True, retries=3):
+        sent.append((text, use_html))
+        return True
+
+    monkeypatch.setattr(ts, "_send_telegram_chunk", _chunk)
+    assert asyncio.run(ts.send_telegram_message("t", "1", "")) is True
+    assert sent[-1][0] == ts.EMPTY_REPLY_PLACEHOLDER
+    sent.clear()
+    long_text = ("word " * 2000).strip()
+    asyncio.run(ts.send_telegram_message("t", "1", f"<b>{long_text}</b>", _plain_text_fallback=long_text))
+    assert len(sent) >= 3
+    assert all(len(text) <= 4096 and use_html is False for text, use_html in sent)
+    assert " ".join(t for t, _ in sent).split() == long_text.split()
+
+
+# --- #49.8: learned knowledge is bounded --------------------------------------------------
+
+def test_get_learned_knowledge_is_limited():
+    from backend.database import get_db_connection
+    from backend.services.tool_registry import learning as lt
+    with get_db_connection() as conn:
+        cur = conn.cursor()
+        for i in range(lt.MAX_LISTING_RESULTS + 5):
+            cur.execute("INSERT INTO learned_knowledge (topic, summary, detailed_notes, sources) VALUES (?, ?, ?, ?)",
+                        (f"limit-topic-{i}", "s", "long notes", "[]"))
+        conn.commit()
+    try:
+        out = asyncio.run(lt.exec_get_learned_knowledge({}))
+        assert len(out["learned_knowledge"]) == lt.MAX_LISTING_RESULTS
+        assert all(e["detailed_notes"] is None for e in out["learned_knowledge"])
+        out = asyncio.run(lt.exec_get_learned_knowledge({"query": "limit-topic"}))
+        assert len(out["learned_knowledge"]) == lt.MAX_QUERY_RESULTS
+    finally:
+        with get_db_connection() as conn:
+            conn.execute("DELETE FROM learned_knowledge WHERE topic LIKE 'limit-topic-%'")
+            conn.commit()
+
+
+# --- #57: migrate_db ----------------------------------------------------------------------
+
+def test_migrate_db_refuses_same_database(tmp_path):
+    from scripts.migrate_db import _same_database, migrate_database
+    db = tmp_path / "x.db"
+    url = f"sqlite:///{db}"
+    assert _same_database(url, url)
+    assert not _same_database(url, f"sqlite:///{tmp_path / 'y.db'}")
+    with pytest.raises(SystemExit):
+        migrate_database(url, url)
+
+
+# --- #60.4: web agent tasks are serialized ------------------------------------------------
+
+def test_web_agent_tasks_do_not_overlap(monkeypatch):
+    from backend.services.web_agent_service import WebAgentService
+    agent = WebAgentService()
+    active = {"n": 0, "max": 0}
+
+    async def _locked(prompt, start_url, max_steps):
+        active["n"] += 1
+        active["max"] = max(active["max"], active["n"])
+        await asyncio.sleep(0.01)
+        active["n"] -= 1
+        return {"ok": True}
+
+    monkeypatch.setattr(agent, "_run_autonomous_task_locked", _locked)
+
+    async def _both():
+        await asyncio.gather(agent.run_autonomous_task("a"), agent.run_autonomous_task("b"))
+
+    asyncio.run(_both())
+    assert active["max"] == 1
+
+
+# --- #80: client proxy path validation ----------------------------------------------------
+
+@pytest.mark.parametrize("path", [
+    "/api/../secret", "/api/..%2f..%2fetc", "/api/%2e%2e/x", "/api/a\\b", "/api/x%0d%0aHost:evil",
+    "/static/x",
+])
+def test_client_proxy_rejects_unsafe_paths(path):
+    import run_client
+    assert run_client.build_backend_url(path) is None
+
+
+def test_client_proxy_accepts_normal_paths():
+    import run_client
+    url = run_client.build_backend_url("/api/keys?unmask=true")
+    assert url == f"{run_client.BACKEND_TARGET.rstrip('/')}/api/keys?unmask=true"
+
+
+# --- no shipped third-party API keys -----------------------------------------------------
+
+def test_roburformaai_has_no_hardcoded_key(monkeypatch):
+    from backend.services import roburformaai_service as rs
+    monkeypatch.delenv("FREJA_ROBURFORMAAI_API_KEY", raising=False)
+    assert not hasattr(rs, "DEFAULT_API_KEY")
+    assert rs.RoburformaAIService()._default_key == ""

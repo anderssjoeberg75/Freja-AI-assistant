@@ -12,6 +12,7 @@ import socketserver
 import webbrowser
 import urllib.request
 import urllib.error
+import urllib.parse
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent
@@ -92,6 +93,28 @@ def probe_backend() -> bool:
         print( "                 and check the two machines can reach each other (subnet/firewall).")
         return False
 
+def build_backend_url(path: str):
+    """Return the backend URL for an /api/ request path, or None if the path is unsafe (#80).
+
+    The path is appended to BACKEND_TARGET, so it must stay an /api/ path on that same
+    backend: no dot segments (also percent-encoded), backslashes, control characters or
+    anything that changes the host after parsing.
+    """
+    if not path.startswith("/api/"):
+        return None
+    raw_path = path.split("?", 1)[0]
+    decoded = urllib.parse.unquote(urllib.parse.unquote(raw_path))
+    if "\\" in decoded or any(ord(c) < 0x20 or ord(c) == 0x7f for c in decoded):
+        return None
+    if any(segment in ("..", ".") for segment in decoded.split("/")):
+        return None
+    base = BACKEND_TARGET.rstrip("/")
+    target = f"{base}{path}"
+    if urllib.parse.urlsplit(target).netloc != urllib.parse.urlsplit(base).netloc:
+        return None
+    return target
+
+
 class ProxyHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(CLIENT_DIR), **kwargs)
@@ -101,7 +124,11 @@ class ProxyHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
 
     def do_PROXY(self, method):
         if self.path.startswith("/api/"):
-            target_url = f"{BACKEND_TARGET.rstrip('/')}{self.path}"
+            target_url = build_backend_url(self.path)
+            if target_url is None:
+                print(f"[FREJA CLIENT] Rejected unsafe proxy path: {self.path!r}")
+                self.send_json_error(400, "Invalid API path.")
+                return
             content_length = int(self.headers.get("Content-Length", 0))
             body = self.rfile.read(content_length) if content_length > 0 else None
 

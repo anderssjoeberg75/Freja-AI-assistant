@@ -439,7 +439,12 @@ class FrejaUIController {
                     'screen', 'desktop', 'window', 'scanna', 'scan', 'analysera bild', 'analyze picture'
                 ];
                 const cleanText = text.toLowerCase();
-                attachImage = visionKeywords.some(keyword => cleanText.includes(keyword));
+                // Whole-word match (Unicode-aware) so 'se' doesn't fire on "sen" or
+                // 'see' on "kurser"/"use" (#60.6).
+                const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+                attachImage = visionKeywords.some(keyword =>
+                    new RegExp(`(?<![\\p{L}\\p{N}])${escapeRe(keyword)}(?![\\p{L}\\p{N}])`, 'u').test(cleanText)
+                );
                 if (attachImage) {
                     this.writeLog("OPTICS KEYWORD DETECTED. ATTACHING CAMERA FRAME", "sys");
                 }
@@ -825,6 +830,8 @@ class FrejaUIController {
 
 // Instantiates the UI controller once all DOM elements and scripts have loaded
 const startFrejaUI = () => {
+    // Only boot on the HUD page itself; helper pages that include this script have no HUD DOM.
+    if (!document.getElementById('chat-history')) return;
     if (!window.uiController) {
         window.uiController = new FrejaUIController();
     }

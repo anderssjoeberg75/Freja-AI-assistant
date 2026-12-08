@@ -48,7 +48,51 @@ def get_gemini_api_key():
     except Exception:
         return ""
 
+TELEGRAM_MAX_MESSAGE_CHARS = 4096
+EMPTY_REPLY_PLACEHOLDER = "(Freja had no text reply.)"
+
+
+def split_telegram_text(text, limit=TELEGRAM_MAX_MESSAGE_CHARS):
+    """Split text into chunks of at most `limit` characters, preferring line/word breaks."""
+    chunks = []
+    remaining = text
+    while len(remaining) > limit:
+        cut = remaining.rfind("\n", 0, limit)
+        if cut < limit // 2:
+            cut = remaining.rfind(" ", 0, limit)
+        if cut < limit // 2:
+            cut = limit
+        chunks.append(remaining[:cut])
+        remaining = remaining[cut:].lstrip("\n")
+    if remaining:
+        chunks.append(remaining)
+    return chunks
+
+
 async def send_telegram_message(token, chat_id, text, _plain_text_fallback=None, _use_html=True, _max_retries=3):
+    """Send a message, splitting it to Telegram's 4096-character limit (#49.6).
+
+    Telegram rejects empty text and text over 4096 characters with HTTP 400, which used to
+    drop the reply silently. Empty text becomes a placeholder; long text is sent in several
+    messages. HTML can't be split safely (a cut can land inside a tag), so a long reply is
+    sent as plain text - the plain fallback when one is given.
+    """
+    if not text or not str(text).strip():
+        print("[TELEGRAM] Reply text was empty; sending a placeholder instead.")
+        return await _send_telegram_chunk(token, chat_id, EMPTY_REPLY_PLACEHOLDER, None, False, _max_retries)
+    if len(text) <= TELEGRAM_MAX_MESSAGE_CHARS:
+        return await _send_telegram_chunk(token, chat_id, text, _plain_text_fallback, _use_html, _max_retries)
+
+    source = _plain_text_fallback if _plain_text_fallback else text
+    chunks = split_telegram_text(source)
+    print(f"[TELEGRAM] Reply is {len(source)} characters; sending it in {len(chunks)} messages.")
+    ok = True
+    for chunk in chunks:
+        ok = await _send_telegram_chunk(token, chat_id, chunk, None, False, _max_retries) and ok
+    return ok
+
+
+async def _send_telegram_chunk(token, chat_id, text, _plain_text_fallback=None, _use_html=True, _max_retries=3):
     """Sends a message to the specified Telegram Chat ID (HTML-formatted by default).
 
     Returns True if Telegram accepted the message. Handles HTTP 429 rate limiting by
@@ -430,6 +474,8 @@ async def telegram_worker_loop():
                         
                     chat = message.get("chat", {})
                     chat_id = str(chat.get("id"))
+                    sender_id = str((message.get("from") or {}).get("id", ""))
+                    chat_type = chat.get("type", "private")
                     text = message.get("text", "")
                     
                     if not text:
@@ -448,7 +494,15 @@ async def telegram_worker_loop():
                     if len(recent_messages) > 10:
                         recent_messages.pop(0)
                     
-                    # Enforce chat ID authorization check
+                    # Enforce chat ID authorization check. In a group chat the chat id alone
+                    # would let every member drive tools, so the sender must also be the
+                    # owner (freja_telegram_user_id, defaulting to the configured chat id) (#59.3).
+                    if chat_id == auth_chat_id and chat_type != "private":
+                        allowed_sender = (get_api_key('freja_telegram_user_id') or "").strip()
+                        if not allowed_sender or sender_id != allowed_sender:
+                            print(f"[TELEGRAM] Ignoring group message from sender {sender_id or 'unknown'}: "
+                                  "set 'freja_telegram_user_id' to the owner's Telegram user id to allow it.")
+                            continue
                     if chat_id != auth_chat_id:
                         print(f"[TELEGRAM] Unauthorized access attempt from chat_id {chat_id} (Configured: {auth_chat_id})")
                         if chat_id not in _warned_unauthorized_chats:

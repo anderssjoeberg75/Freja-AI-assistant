@@ -180,14 +180,10 @@ FrejaUIController.prototype.initializeUI = function() {
     window.syncKeysFromServer();
 
     const googleClientId = localStorage.getItem("freja_google_calendar_client_id") || "";
-    const googleClientSecret = localStorage.getItem("freja_google_calendar_client_secret") || "";
-    const googleRefreshToken = localStorage.getItem("freja_google_calendar_refresh_token") || "";
     const inputGoogleClientId = document.getElementById('input-google-calendar-client-id');
     if (inputGoogleClientId) inputGoogleClientId.value = googleClientId;
-    const inputGoogleClientSecret = document.getElementById('input-google-calendar-client-secret');
-    if (inputGoogleClientSecret) inputGoogleClientSecret.value = googleClientSecret;
-    const inputGoogleRefreshToken = document.getElementById('input-google-calendar-refresh-token');
-    if (inputGoogleRefreshToken) inputGoogleRefreshToken.value = googleRefreshToken;
+    // The client secret and refresh token are never read from localStorage (#101); the
+    // settings inputs are filled from the server by syncKeysFromServer above.
     
     // Dynamically build and update Google Calendar authorize link
     const updateGoogleLink = () => {

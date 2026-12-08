@@ -156,6 +156,9 @@ class WebAgentService:
         self._context = None
         self._page = None
         self._lock = asyncio.Lock()
+        # Held for a whole autonomous task: two overlapping tasks (e.g. HUD + Telegram) share
+        # one page, so without it clicks meant for one site landed on another (#60.4).
+        self._task_lock = asyncio.Lock()
         self.last_screenshot_b64: Optional[str] = None
         self.current_url: str = "about:blank"
         self.current_title: str = "F.R.E.J.A. Visual Web Agent"
@@ -654,7 +657,21 @@ class WebAgentService:
         start_url: Optional[str] = None,
         max_steps: int = 5,
     ) -> Dict[str, Any]:
-        """Runs an autonomous multimodal visual browser task adhering to ADA V2's loop."""
+        """Runs an autonomous multimodal visual browser task adhering to ADA V2's loop.
+
+        Tasks are serialized: a second task waits until the first has finished.
+        """
+        if self._task_lock.locked():
+            self._log_action("TASK_QUEUED", "Another autonomous task is running; waiting for it to finish.")
+        async with self._task_lock:
+            return await self._run_autonomous_task_locked(prompt, start_url, max_steps)
+
+    async def _run_autonomous_task_locked(
+        self,
+        prompt: str,
+        start_url: Optional[str],
+        max_steps: int,
+    ) -> Dict[str, Any]:
         prompt = (prompt or "").strip()[:MAX_TASK_PROMPT_CHARS]
         self._log_action("TASK_START", prompt)
         initial_url = start_url

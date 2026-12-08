@@ -271,6 +271,33 @@ def sqlite3_row_factory(cursor, row):
         d[col[0]] = row[idx]
     return d
 
+def _clean_text(value) -> str:
+    """Coerce an optional body field to a stripped string (null -> "")."""
+    if value is None:
+        return ""
+    if not isinstance(value, str):
+        raise ValueError("Calendar fields must be strings.")
+    return value.strip()
+
+
+def normalize_event_time(value) -> str:
+    """Parse an ISO date/datetime and return naive 'YYYY-MM-DDTHH:MM:SS' local time.
+
+    Accepts 'YYYY-MM-DD', 'YYYY-MM-DDTHH:MM', with seconds, fractional seconds, 'Z' or an
+    offset. An offset is converted to local time before being dropped (#56).
+    """
+    text = _clean_text(value).replace(" ", "T", 1)
+    if text.endswith("Z") or text.endswith("z"):
+        text = text[:-1] + "+00:00"
+    try:
+        parsed = datetime.datetime.fromisoformat(text)
+    except ValueError as exc:
+        raise ValueError(f"Invalid date/time: {value!r}. Use YYYY-MM-DDTHH:MM:SS.") from exc
+    if parsed.tzinfo is not None:
+        parsed = parsed.astimezone(ZoneInfo("Europe/Stockholm")).replace(tzinfo=None)
+    return parsed.replace(microsecond=0).strftime("%Y-%m-%dT%H:%M:%S")
+
+
 async def core_save_calendar_event(
     summary: str,
     start_time: str,
@@ -281,20 +308,19 @@ async def core_save_calendar_event(
     user_id: int = 1
 ) -> dict:
     """Saves (inserts or updates) a calendar event, pushing to Google API if authorized."""
-    summary = summary.strip()
-    description = description.strip()
-    start_time = start_time.strip()
-    end_time = end_time.strip()
-    location = location.strip()
+    summary = _clean_text(summary)
+    description = _clean_text(description)
+    location = _clean_text(location)
 
-    if not summary or not start_time or not end_time:
+    if not summary or not _clean_text(start_time) or not _clean_text(end_time):
         raise ValueError("A title, start time and end time are required.")
 
-    # Clean ISO timezone offset if present
-    if len(start_time) > 19:
-        start_time = start_time[:19]
-    if len(end_time) > 19:
-        end_time = end_time[:19]
+    # Normalize to a naive local 'YYYY-MM-DDTHH:MM:SS' (#56). Inputs may or may not carry
+    # seconds or an offset; appending ':00' to the raw string produced invalid RFC3339.
+    start_time = normalize_event_time(start_time)
+    end_time = normalize_event_time(end_time)
+    if end_time < start_time:
+        raise ValueError("The end time must not be before the start time.")
 
     # The caller's own Google account, never the admin's (#29).
     access_token = await get_google_access_token(user_id=user_id)
@@ -330,8 +356,8 @@ async def core_save_calendar_event(
                 "summary": summary,
                 "description": description,
                 "location": location,
-                "start": {"dateTime": f"{start_time}:00", "timeZone": "Europe/Stockholm"},
-                "end": {"dateTime": f"{end_time}:00", "timeZone": "Europe/Stockholm"}
+                "start": {"dateTime": start_time, "timeZone": "Europe/Stockholm"},
+                "end": {"dateTime": end_time, "timeZone": "Europe/Stockholm"}
             }
             
             # A failed push here must not fall through to the "success" return below - a
@@ -438,7 +464,7 @@ async def core_delete_calendar_event(db_id: int, user_id: int = 1) -> dict:
 
 @router.get("/api/google_calendar/data")
 async def get_google_calendar_data(
-    days: int = Query(30, description="Range of days to retrieve events for"),
+    days: int = Query(30, ge=1, le=365, description="Range of days to retrieve events for"),
     current_user: User = Depends(get_current_user)
 ):
     """Retrieves cached calendar events from the local SQLite database."""
@@ -454,8 +480,15 @@ async def post_google_calendar_data(
 ):
     """Saves (inserts or updates) a calendar event, pushing to Google API if authorized."""
     try:
-        body = await request.json()
+        try:
+            body = await request.json()
+        except Exception:
+            raise HTTPException(status_code=400, detail="The request body must be valid JSON.")
+        if not isinstance(body, dict):
+            raise HTTPException(status_code=400, detail="The request body must be a JSON object.")
         db_id = body.get("id")
+        if db_id is not None and (isinstance(db_id, bool) or not isinstance(db_id, int)):
+            raise HTTPException(status_code=400, detail="'id' must be an integer.")
         summary = body.get("summary", "")
         description = body.get("description", "")
         start_time = body.get("start_time", "")

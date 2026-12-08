@@ -111,8 +111,10 @@ FrejaUIController.prototype.handleToolCall = async function(call) {
             body: JSON.stringify({ name, args })
         });
         if (!res.ok) {
-            const err = await res.json();
-            throw new Error(err.detail || `HTTP ${res.status}`);
+            const err = await res.json().catch(() => ({}));
+            const error = new Error(err.detail || `HTTP ${res.status}`);
+            error.status = res.status;
+            throw error;
         }
         const responseData = await res.json();
         
@@ -195,6 +197,9 @@ FrejaUIController.prototype.handleToolCall = async function(call) {
     const isDefaultAllowed = tool.name === "take_selfie" || tool.name === "send_video_message" || tool.name === "roburformaai_query";
     const isAllowed = !isGitPush && (storedPerm === "true" || (storedPerm === null && isDefaultAllowed));
 
+    // The local "Allow always" flag is only a cache. If the backend (the authority) refuses
+    // with 403, the cached flag is stale: drop it and ask the user again (#49.10).
+    let needsPrompt = !isAllowed;
     if (isAllowed) {
         this.writeLog(`EXECUTING TOOL: ${tool.displayName}`, "sys");
         try {
@@ -209,13 +214,20 @@ FrejaUIController.prototype.handleToolCall = async function(call) {
             }
             return result;
         } catch (err) {
-            this.writeLog(`TOOL EXECUTION ERROR: ${err.message}`, "err");
-            if (window.FrejaIntelScanner) {
-                window.FrejaIntelScanner.notifyToolError(call.name, call.args, err.message);
+            if (err.status === 403) {
+                this.writeLog(`SERVER REFUSED CACHED PERMISSION FOR ${tool.displayName}. ASKING AGAIN.`, "warn");
+                if (storedPerm === "true") localStorage.removeItem(permissionKey);
+                needsPrompt = true;
+            } else {
+                this.writeLog(`TOOL EXECUTION ERROR: ${err.message}`, "err");
+                if (window.FrejaIntelScanner) {
+                    window.FrejaIntelScanner.notifyToolError(call.name, call.args, err.message);
+                }
+                return { error: `Execution failed: ${err.message}` };
             }
-            return { error: `Execution failed: ${err.message}` };
         }
-    } else {
+    }
+    if (needsPrompt) {
         // Permission is not granted, ask the user!
         this.writeLog(`PERMISSION REQUIRED FOR TOOL: ${tool.displayName}`, "warn");
         
@@ -327,17 +339,36 @@ FrejaUIController.prototype.appendPermissionRequest = function(tool, args, resol
     if (btnAllowAlways) btnAllowAlways.addEventListener('click', async () => {
         soundSynth.playClick();
         msgDiv.remove();
-        // Save always allowed locally (fast UI read) and persist server-side, since the
-        // backend is the authoritative enforcement point for /api/tools/execute.
-        localStorage.setItem(tool.permissionKey, "true");
+        // Persist server-side first: the backend is the authoritative enforcement point for
+        // /api/tools/execute. Cache the flag locally only once the server saved it (#49.10).
+        let saved = false;
         try {
-            await fetch('/api/keys', {
+            const res = await fetch('/api/keys', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ [tool.permissionKey]: "true" })
             });
+            saved = res.ok;
+            if (!res.ok) console.error(`Failed to persist tool permission to server: HTTP ${res.status}`);
         } catch (err) {
             console.error('Failed to persist tool permission to server:', err);
+        }
+        if (saved) {
+            localStorage.setItem(tool.permissionKey, "true");
+        } else {
+            // Still honour the user's approval for this one call.
+            self.writeLog(`COULD NOT SAVE "ALLOW ALWAYS" FOR ${tool.name}. ALLOWING THIS CALL ONLY.`, "warn");
+            try {
+                await fetch('/api/tools/grant_once', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ name: tool.name, args })
+                });
+            } catch (err) {
+                console.error('Failed to register one-time tool grant:', err);
+            }
+            resolvePromise(true);
+            return;
         }
         // Sync UI checkbox if settings modal is open or loaded - only when the whole tool was
         // allowed, not a separately gated action such as run_cmd.
