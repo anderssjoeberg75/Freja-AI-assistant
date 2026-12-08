@@ -16,7 +16,7 @@ def _get_database_url():
             from backend.crypto_utils import decrypt_value
             conn = sqlite3.connect(DB_FILE)
             cur = conn.cursor()
-            cur.execute("SELECT key_value FROM api_keys WHERE key_name = 'freja_database_url'")
+            cur.execute("SELECT key_value FROM api_keys WHERE key_name = 'freja_database_url' AND user_id = 1")
             row = cur.fetchone()
             conn.close()
             if row and row[0]:
@@ -27,7 +27,14 @@ def _get_database_url():
             pass
     return f"sqlite:///{DB_FILE}"
 
+# True when JWT_SECRET below had to be generated before the api_keys table existed (fresh
+# install: this module is imported before init_db() creates the schema). init_db() then
+# persists that same secret, so tokens issued during the first run survive a restart (#35).
+JWT_SECRET_NEEDS_PERSIST = False
+
+
 def _get_jwt_secret() -> str:
+    global JWT_SECRET_NEEDS_PERSIST
     env_secret = os.environ.get("JWT_SECRET")
     if env_secret:
         return env_secret
@@ -36,23 +43,37 @@ def _get_jwt_secret() -> str:
         from backend.crypto_utils import decrypt_value, encrypt_value
         conn = sqlite3.connect(DB_FILE)
         cur = conn.cursor()
-        cur.execute("SELECT key_value FROM api_keys WHERE key_name = 'freja_jwt_secret'")
+        cur.execute("SELECT key_value FROM api_keys WHERE key_name = 'freja_jwt_secret' AND user_id = 1")
         row = cur.fetchone()
         if row and row[0]:
             val = decrypt_value(row[0]).strip()
-            conn.close()
             if val:
+                conn.close()
                 return val
+            # The row exists but cannot be decrypted (encryption key changed or missing).
+            # Replace it instead of failing on a duplicate INSERT and falling back to a new
+            # random secret on every start, which silently invalidated all JWTs (#60).
+            import logging
+            logging.getLogger("freja").critical(
+                "[FREJA] The stored JWT secret could not be decrypted (encryption key mismatch). "
+                "A new secret is generated - existing logins must sign in again."
+            )
         new_secret = secrets.token_urlsafe(32)
         encrypted = encrypt_value(new_secret)
-        cur.execute("INSERT INTO api_keys (user_id, key_name, key_value) VALUES (1, 'freja_jwt_secret', ?)", (encrypted,))
+        cur.execute(
+            "INSERT OR REPLACE INTO api_keys (user_id, key_name, key_value) VALUES (1, 'freja_jwt_secret', ?)",
+            (encrypted,),
+        )
         conn.commit()
         conn.close()
         return new_secret
     except Exception as e:
         import logging
-        logging.getLogger("freja").critical(f"Could not load or generate JWT_SECRET from DB: {e}")
+        logging.getLogger("freja").warning(
+            f"JWT_SECRET not in the database yet ({e}); generated one that init_db() will persist."
+        )
     import secrets
+    JWT_SECRET_NEEDS_PERSIST = True
     return secrets.token_urlsafe(32)
 
 DATABASE_URL = _get_database_url()

@@ -17,7 +17,7 @@ async def test_read_project_file_valid():
     result = await execute_tool("read_project_file", {"file_path": "README.md"})
     assert "error" not in result
     assert result["file_path"] == "README.md"
-    assert "# 🌌 F.R.E.J.A." in result["content"]
+    assert result["content"].startswith("# F.R.E.J.A.")
 
 @pytest.mark.anyio
 async def test_read_project_file_blocked_sensitive():

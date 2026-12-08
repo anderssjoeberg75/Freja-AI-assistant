@@ -19,6 +19,17 @@ _app = FastAPI()
 _app.include_router(router)
 
 
+def _test_admin():
+    from backend.models import User
+    return User(id=1, email="admin@freja.local", password_hash="", name="Admin", is_active=1)
+
+
+# The router is mounted without the auth middleware, and get_current_user no longer falls
+# back to the admin for unauthenticated calls (#73), so authenticate the test caller here.
+from backend.routes.auth import get_current_user  # noqa: E402
+_app.dependency_overrides[get_current_user] = _test_admin
+
+
 # Common payload shape mirroring what the client (gemini.js) sends
 def _make_payload(*, tools=None, temperature=0.65, max_tokens=2048, user_text="Hej Freja"):
     payload = {
@@ -293,3 +304,39 @@ def test_ollama_generate_text_raw_tool_call_extracted(client):
         assert fc["name"] == "take_selfie"
         assert fc["args"]["description"] == "Gunilla i sängen"
         assert fc["args"]["caption"] == "Varsågod Anders!"
+
+
+def test_ollama_conversion_forwards_tool_image_as_user_image(client):
+    """#34: an image a tool returned rides next to the functionResponse; the Ollama arm must
+    hand it to the model as a user image message after the tool message."""
+    seen = {}
+
+    async def fake_chat_with_tools(messages, tools, *, temperature=0.5, timeout=30.0, max_tokens=2048):
+        seen["messages"] = messages
+        return {"content": "Jag ser skärmen.", "role": "assistant"}
+
+    payload = _make_payload(tools=SAMPLE_GEMINI_TOOLS)
+    payload["contents"] += [
+        {"role": "model", "parts": [{"functionCall": {"name": "capture_screen", "args": {}}}]},
+        {"role": "function", "parts": [
+            {"functionResponse": {"name": "capture_screen", "response": {"ok": True}}},
+            {"inlineData": {"mimeType": "image/jpeg", "data": "SU1H"}},
+        ]},
+    ]
+    with patch("backend.services.llm_client.get_provider_status",
+               new_callable=AsyncMock, return_value=_mock_provider_status()), \
+         patch("backend.services.ollama_client.chat_with_tools", side_effect=fake_chat_with_tools), \
+         patch("backend.services.ollama_client.get_ollama_model", return_value="gemma4:12b"), \
+         patch("backend.services.llm_client._dispatch", side_effect=_mock_dispatch_ollama_first), \
+         patch("backend.services.gemini_client.get_gemini_api_key", return_value="fake-key"), \
+         patch("backend.services.system_context.build_backend_context_block", return_value=""), \
+         patch("backend.services.system_context.build_runtime_provider_line", return_value=""):
+        resp = client.post("/api/gemini/generate", json=payload)
+
+    assert resp.status_code == 200, resp.text
+    roles = [m["role"] for m in seen["messages"]]
+    # Tool results are handed to the local model as a user text message (it reads them more
+    # reliably than OpenAI tool messages), followed by the image as a user image message.
+    assert roles[-2:] == ["user", "user"]
+    assert "[TOOL EXECUTION RESULT FOR capture_screen]" in seen["messages"][-2]["content"]
+    assert seen["messages"][-1]["content"][1]["image_url"]["url"] == "data:image/jpeg;base64,SU1H"

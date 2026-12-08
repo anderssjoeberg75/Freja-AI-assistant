@@ -179,11 +179,16 @@ class TestDatabaseKeys:
         allkeys = get_all_api_keys()
         assert allkeys.get("freja_qa_probe_secret") == "••••••••"
 
-    def test_sensitive_values_can_be_unmasked(self):
+    def test_third_party_secrets_stay_masked_even_with_unmask(self):
+        # #59 / #102: only Freja's own access token can be unmasked for the HUD.
         from backend.database import set_api_key, get_all_api_keys
         set_api_key("freja_qa_probe_secret", "supersecret123")
+        set_api_key("login_pass_example_com", "hunter2")
+        set_api_key("freja_database_url", "postgresql://u:pw@h/db")
         allkeys = get_all_api_keys(unmask=True)
-        assert allkeys.get("freja_qa_probe_secret") == "supersecret123"
+        assert allkeys.get("freja_qa_probe_secret") == "••••••••"
+        assert allkeys.get("login_pass_example_com") == "••••••••"
+        assert allkeys.get("freja_database_url") == "••••••••"
 
     def test_access_token_is_masked_by_get_all_api_keys(self):
         # Documents the root cause behind the corrupt-token bug: the access token the HUD

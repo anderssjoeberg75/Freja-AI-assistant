@@ -36,13 +36,13 @@
             color: #0b0f19;
         }
     </style>
-    <!-- Include app.js to have the fetch interceptor rewrite API calls and add token -->
-    <script src="app.js"></script>
+    <!-- app.js is deliberately NOT loaded here: it boots the whole HUD controller, which throws
+         on a page without the HUD DOM (#49.11, #60.7). This page sets its own auth headers. -->
 </head>
 <body>
     <div class="container">
-        <h1>[GOOGLE KALENDER AUKTORISERING]</h1>
-        <p id="info">Utbyter auktoriseringskod mot tokens...</p>
+        <h1>[GOOGLE CALENDAR AUTHORIZATION]</h1>
+        <p id="info">Exchanging the authorization code for tokens...</p>
         <div id="status" class="status">Please wait...</div>
         <button id="close-btn" style="display:none;" onclick="window.close()">CLOSE WINDOW</button>
     </div>
@@ -81,7 +81,9 @@
                         redirect_uri: redirectUri
                     })
                 });
-                const resData = await response.json();
+                const resData = await response.json().catch(() => ({}));
+                // The PKCE verifier is single-use; never leave it behind in storage.
+                localStorage.removeItem('google_code_verifier');
                 if (response.ok && resData.status === 'success') {
                     statusDiv.innerHTML = '<span style="color: #00ff66;">AUTHORIZATION SUCCEEDED</span>';
                     infoP.innerText = 'Your Google account has been connected. The refresh token was saved to the database.';

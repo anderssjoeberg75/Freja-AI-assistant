@@ -133,9 +133,10 @@ FrejaUIController.prototype.bindEvents = function () {
 
     // Speech transcript callback trigger
     this.speech.transcriptCallback = (text) => {
+        if (window.FrejaFaceAuth && window.FrejaFaceAuth.state && window.FrejaFaceAuth.state.isLocked) return;
         self.writeLog(`HEARD: "${text}"`, "user");
         self.appendChatMessage("user", text, true);
-        self.processUserQuery(text);
+        self.enqueueUserQuery(text);
     };
 
     // Text query send form actions
@@ -151,7 +152,7 @@ FrejaUIController.prototype.bindEvents = function () {
 
         self.writeLog(`QUERY SUBMITTED: "${query}"`, "user");
         self.appendChatMessage("user", query, true);
-        self.processUserQuery(query);
+        self.enqueueUserQuery(query);
     };
 
     btnSendText.addEventListener('click', submitTextQuery);
@@ -581,10 +582,13 @@ FrejaUIController.prototype.bindEvents = function () {
 
             self.memory.saveSettings(mem0Key, mem0Enabled);
 
-            // Save keys to secure SQLite database
-            await self.saveKeysToServer({
-                freja_mem0_apikey: mem0Key
-            });
+            // Only send the key when one was typed. After a reload the field is empty (the key
+            // stays on the server), and posting "" here used to wipe the stored key (#32).
+            // Clearing keys on purpose goes through the explicit reset button instead.
+            if (mem0Key) {
+                await self.saveKeysToServer({ freja_mem0_apikey: mem0Key });
+                self.memory.setServerConfigured(true);
+            }
 
             self.writeLog("NEURAL MEMORY CONFIGURATION SECURED", "sys");
             soundSynth.playNotify();
@@ -606,8 +610,9 @@ FrejaUIController.prototype.bindEvents = function () {
             const googleRefreshToken = document.getElementById('input-google-calendar-refresh-token').value;
 
             localStorage.setItem("freja_google_calendar_client_id", googleClientId);
-            localStorage.setItem("freja_google_calendar_client_secret", googleClientSecret);
-            localStorage.setItem("freja_google_calendar_refresh_token", googleRefreshToken);
+            // Secrets are saved on the server only, never in localStorage (#37).
+            localStorage.removeItem("freja_google_calendar_client_secret");
+            localStorage.removeItem("freja_google_calendar_refresh_token");
 
             const chkGoogleCalendar = document.getElementById('chk-tool-manage_google_calendar');
             if (chkGoogleCalendar) {
@@ -990,6 +995,7 @@ FrejaUIController.prototype.bindEvents = function () {
                         freja_mem0_apikey: ""
                     })
                 });
+                self.memory?.setServerConfigured?.(false);
             } catch (e) {
                 console.error("Failed to reset keys on server:", e);
             }
@@ -1252,28 +1258,37 @@ FrejaUIController.prototype.bindEvents = function () {
     // go to the main chat, which now has the live program in its system prompt.
 };
 
-FrejaUIController.prototype.pollClientRestart = function() {
-    let attempts = 0;
+FrejaUIController.prototype.pollClientRestart = async function() {
+    // Reload only once a NEW server process answers: the old one keeps answering for a moment
+    // after the update response, so a plain "is it up?" poll reloaded too early (#46, #60).
     const self = this;
+    const readBootId = async () => {
+        const res = await fetch('/api/system/boot-id', { cache: 'no-store' });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return (await res.json()).boot_id;
+    };
+    let oldBootId = null;
+    try { oldBootId = await readBootId(); } catch (e) { /* already going down */ }
+
+    let attempts = 0;
+    const MAX_ATTEMPTS = 60; // ~90 s
     const interval = setInterval(async () => {
         attempts++;
         try {
-            const token = localStorage.getItem('freja_access_token') || "";
-            const headers = {};
-            if (token) headers['X-Freja-Token'] = token;
-
-            const res = await fetch('/api/keys', { headers: headers });
-            if (res.ok || res.status === 401) {
+            const bootId = await readBootId();
+            if (bootId && bootId !== oldBootId) {
                 clearInterval(interval);
-                self.writeLog("SERVERN OMSTARTAD. LADDAR OM KLIENTEN...", "sys");
+                self.writeLog("SERVER RESTARTED. RELOADING THE CLIENT...", "sys");
                 setTimeout(() => location.reload(), 1000);
+                return;
             }
         } catch (e) {
-            if (attempts > 35) {
-                clearInterval(interval);
-                self.writeLog("KUNDE INTE BEKRÄFTA OMSTART AUTOMATISKT. LADDA OM MANUELLT.", "warn");
-                alert("Kunde inte bekräfta omstart automatiskt. Ladda om sidan manuellt.");
-            }
+            // Server down or answering 5xx while restarting - keep polling until the cap.
+        }
+        if (attempts >= MAX_ATTEMPTS) {
+            clearInterval(interval);
+            self.writeLog("COULD NOT CONFIRM THE RESTART AUTOMATICALLY. RELOAD MANUALLY.", "warn");
+            alert("Could not confirm the restart automatically. Please reload the page manually.");
         }
     }, 1500);
 };

@@ -10,6 +10,11 @@ from backend.database import get_api_key
 from backend.config import PROJECT_ROOT
 from backend.models import User
 from backend.routes.auth import require_admin
+from backend.errors import internal_error
+
+import logging
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -38,7 +43,8 @@ async def get_voicestudio_voices(_admin: User = Depends(require_admin)):
             profiles = res.json() if res.status_code == 200 else []
             return {"ok": True, "profiles": profiles}
         except Exception as e:
-            return {"ok": False, "error": str(e), "profiles": []}
+            logger.warning("VoiceStudio profile fetch failed: %s", e)
+            return {"ok": False, "error": "VoiceStudio is unreachable.", "profiles": []}
 
 
 @router.post("/api/voicestudio/tts")
@@ -97,4 +103,4 @@ async def proxy_voicestudio_tts(request: Request, _admin: User = Depends(require
 
                 return Response(content=res.content, status_code=200, media_type="audio/mpeg")
             except httpx.RequestError as e:
-                raise HTTPException(status_code=500, detail=f"VoiceStudio connection failed: {e}")
+                raise internal_error("voicestudio_proxy.proxy_voicestudio_tts", e, 500, public_message="VoiceStudio connection failed.")

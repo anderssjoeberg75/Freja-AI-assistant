@@ -26,6 +26,10 @@ async def exec_learn_topic(args, progress_callback=None):
     from backend.services.learning_service import learn_topic_impl
     return await learn_topic_impl(topic, progress_callback=progress_callback)
 
+MAX_QUERY_RESULTS = 10
+MAX_LISTING_RESULTS = 25
+
+
 @registry.register(
     name="get_learned_knowledge",
     description="Retrieves previously learned knowledge from the database, filtered by keyword or topic, in order to answer the user's questions.",
@@ -41,7 +45,7 @@ async def exec_learn_topic(args, progress_callback=None):
     },
 )
 async def exec_get_learned_knowledge(args):
-    query = args.get("query", "")
+    query = str(args.get("query") or "").strip()
     try:
         with get_db_connection() as conn:
             cursor = conn.cursor()
@@ -51,13 +55,15 @@ async def exec_get_learned_knowledge(args):
                     FROM learned_knowledge 
                     WHERE topic LIKE ? OR summary LIKE ? OR detailed_notes LIKE ?
                     ORDER BY timestamp DESC
-                ''', (f"%{query}%", f"%{query}%", f"%{query}%"))
+                    LIMIT ?
+                ''', (f"%{query}%", f"%{query}%", f"%{query}%", MAX_QUERY_RESULTS))
             else:
                 cursor.execute('''
                     SELECT topic, summary, detailed_notes, sources, timestamp 
                     FROM learned_knowledge 
                     ORDER BY timestamp DESC
-                ''')
+                    LIMIT ?
+                ''', (MAX_LISTING_RESULTS,))
             rows = cursor.fetchall()
             
         results = []
@@ -71,7 +77,9 @@ async def exec_get_learned_knowledge(args):
             results.append({
                 "topic": row[0],
                 "summary": row[1],
-                "detailed_notes": row[2],
+                # Without a query only summaries are returned, so a large knowledge base
+                # cannot overflow the model context and truncate the system prompt (#49.8).
+                "detailed_notes": row[2] if query else None,
                 "sources": sources_list,
                 "timestamp": row[4]
             })

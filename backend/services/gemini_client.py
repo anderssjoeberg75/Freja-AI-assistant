@@ -5,11 +5,16 @@ codex_service, the gemini proxy route, and other services don't each hardcode
 the endpoint URL and model name.
 """
 
+import logging
+import re
+
 import httpx
 from backend.services.http_client import shared_client
 from backend.services.json_repair import parse_llm_json
 
 from backend.database import get_api_key
+
+logger = logging.getLogger(__name__)
 
 DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
 GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/models"
@@ -26,8 +31,34 @@ def get_gemini_model() -> str:
     return get_api_key("freja_gemini_model") or DEFAULT_GEMINI_MODEL
 
 
-def build_generate_url(model: str, api_key: str) -> str:
-    return f"{GEMINI_BASE_URL}/{model}:generateContent?key={api_key}"
+def build_generate_url(model: str, api_key: str = "") -> str:
+    """generateContent URL for `model`. The key is NOT part of it (#26): URLs end up in httpx
+    error messages, logs and exception text. Send the key with gemini_headers() instead.
+    `api_key` is accepted (and ignored) for backward compatibility."""
+    return f"{GEMINI_BASE_URL}/{model}:generateContent"
+
+
+def gemini_headers(api_key: str) -> dict:
+    """Request headers that carry the Gemini API key."""
+    return {"x-goog-api-key": api_key}
+
+
+_KEY_QUERY_PARAM = re.compile(r"([?&]key=)[^&\s'\"]+", re.IGNORECASE)
+_GOOGLE_API_KEY = re.compile(r"AIza[0-9A-Za-z_\-]{30,}")
+
+
+def scrub_secrets(text) -> str:
+    """Backstop for #26: removes the configured Gemini key (and anything shaped like a Google
+    API key or a ?key= query parameter) from text bound for logs, exceptions or the HUD."""
+    text = str(text)
+    try:
+        api_key = get_gemini_api_key()
+    except Exception:
+        api_key = ""
+    if api_key:
+        text = text.replace(api_key, "***")
+    text = _KEY_QUERY_PARAM.sub(r"\1***", text)
+    return _GOOGLE_API_KEY.sub("***", text)
 
 
 async def check_health(timeout: float = 6.0) -> dict:
@@ -48,10 +79,16 @@ async def check_health(timeout: float = 6.0) -> dict:
 
     try:
         async with shared_client() as client:
-            resp = await client.get(f"{GEMINI_BASE_URL}?key={api_key}", timeout=timeout)
+            resp = await client.get(GEMINI_BASE_URL, headers=gemini_headers(api_key), timeout=timeout)
             resp.raise_for_status()
+    except httpx.HTTPStatusError as e:
+        # Only the status code goes to the portal; the full error stays in the server log (#79).
+        logger.warning("Gemini health check got HTTP %s: %s", e.response.status_code, scrub_secrets(e))
+        status["detail"] = f"API rejected the request (HTTP {e.response.status_code}) - check the API key."
+        return status
     except Exception as e:
-        status["detail"] = f"API unreachable or key rejected: {str(e).replace(api_key, '***')}"
+        logger.warning("Gemini health check failed: %s", scrub_secrets(e))
+        status["detail"] = "API unreachable - see the server log for details."
         return status
 
     status["ok"] = True
@@ -82,7 +119,7 @@ async def generate_text(prompt: str, system_instruction: str = "",
 
     url = build_generate_url(get_gemini_model(), api_key)
     async with shared_client() as client:
-        resp = await client.post(url, json=payload, timeout=timeout)
+        resp = await client.post(url, json=payload, headers=gemini_headers(api_key), timeout=timeout)
         resp.raise_for_status()
         resp_json = resp.json()
 
@@ -120,7 +157,7 @@ async def generate_json(prompt: str, schema: dict = None, system_instruction: st
 
     url = build_generate_url(get_gemini_model(), api_key)
     async with shared_client() as client:
-        resp = await client.post(url, json=payload, timeout=timeout)
+        resp = await client.post(url, json=payload, headers=gemini_headers(api_key), timeout=timeout)
         resp.raise_for_status()
         resp_json = resp.json()
 

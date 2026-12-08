@@ -63,6 +63,18 @@ def _require_gemini_fallback(ollama_err: Exception):
     logger.warning(f"Ollama request failed, falling back to Gemini: {ollama_err}")
 
 
+class ToolsAlreadyExecutedError(Exception):
+    """Raised by a tool loop that fails AFTER at least one tool has run.
+
+    Failing over would replay the whole conversation on the other provider, which then calls
+    the same tools again - a duplicate Instagram post, calendar event or git commit (#44).
+    _dispatch never fails over on this error; it surfaces to the caller instead."""
+
+    def __init__(self, message: str, executed_tools=None):
+        super().__init__(message)
+        self.executed_tools = list(executed_tools or [])
+
+
 async def _dispatch(operation: str, call_ollama, call_gemini):
     """Runs the request against the configured provider and records which one served it.
 
@@ -83,23 +95,28 @@ async def _dispatch(operation: str, call_ollama, call_gemini):
             result = await call_gemini()
             _active_provider.set(PROVIDER_GEMINI)
             return result
+        except ToolsAlreadyExecutedError:
+            raise
         except Exception as gemini_err:
-            logger.warning(f"Gemini request failed, falling back to Ollama: {gemini_err}")
+            from backend.services.gemini_client import scrub_secrets
+            logger.warning(f"Gemini request failed, falling back to Ollama: {scrub_secrets(gemini_err)}")
             try:
                 result = await call_ollama()
                 _active_provider.set(PROVIDER_OLLAMA)
                 return result
             except Exception as ollama_err:
                 raise Exception(
-                    f"No LLM provider available: Gemini request failed ({gemini_err}) and "
+                    f"No LLM provider available: Gemini request failed ({scrub_secrets(gemini_err)}) and "
                     f"Ollama fallback request failed ({ollama_err})."
-                ) from ollama_err
+                ) from None
 
     # Default: PROVIDER_AUTO ("auto" - Ollama first) or PROVIDER_OLLAMA
     try:
         result = await call_ollama()
         _active_provider.set(PROVIDER_OLLAMA)
         return result
+    except ToolsAlreadyExecutedError:
+        raise
     except Exception as ollama_err:
         if preference == PROVIDER_OLLAMA:
             raise Exception(

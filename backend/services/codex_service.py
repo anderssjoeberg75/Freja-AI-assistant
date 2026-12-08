@@ -51,11 +51,19 @@ SECRET_REDACTION_PATTERN = re.compile(
 
 # Only these file types may be overwritten by codex_run_and_fix. Prevents the auto-fixer
 # from writing arbitrary model output to executables, binaries, or unexpected paths.
-# .js/.html are deliberately excluded: unlike .py (re-validated with verify_safe_python_code
-# below) or .sh (re-validated with verify_safe_shell_command), there is no sandbox check for
-# them here, and they are content a browser actually loads/executes - a bad or manipulated
-# rewrite would be a direct stored-XSS/backdoor path with nothing standing in the way.
-ALLOWED_FIX_EXTENSIONS = {'.py', '.css', '.json', '.md', '.txt', '.sh'}
+# .js/.html/.sh are deliberately excluded: only .py rewrites are re-validated (with
+# verify_safe_python_code below); there is no check for the others, and they are content a
+# browser or shell actually executes - a bad or manipulated rewrite would be a direct
+# backdoor path with nothing standing in the way.
+ALLOWED_FIX_EXTENSIONS = {'.py', '.css', '.json', '.md', '.txt'}
+
+# codex_run_and_fix runs only these command shapes, as argv (no shell) - see
+# parse_run_and_fix_command(). pytest flags are allowlisted because options such as -p
+# (load a plugin module), -c/--rootdir or -o (override ini) execute or redirect arbitrary code.
+RUN_AND_FIX_MAX_RETRIES = 5
+_PYTEST_SAFE_FLAGS = {"-q", "-v", "-vv", "-x", "-s", "-l", "--lf", "--ff", "--no-header",
+                      "--tb=short", "--tb=line", "--tb=no", "--tb=long", "--tb=native"}
+_PYTHON_ALIASES = {"python", "python3", "py"}
 
 
 def redact_secrets(text: str) -> str:
@@ -65,6 +73,20 @@ def redact_secrets(text: str) -> str:
 
 import ast
 from backend.services.reply_language import reply_language_name
+
+# Imports are checked against an ALLOWLIST (#23). A denylist can't keep up with the standard
+# library: timeit/posix/nt/pydoc/... each reach os.system or a shell through a module nobody
+# thought to list. Only pure computation / text / data modules are importable here.
+ALLOWED_PYTHON_MODULES = frozenset({
+    'math', 'cmath', 'decimal', 'fractions', 'numbers', 'random', 'statistics',
+    'datetime', 'calendar', 'time', 'zoneinfo',
+    'json', 're', 'string', 'textwrap', 'unicodedata', 'difflib', 'pprint', 'reprlib',
+    'collections', 'itertools', 'functools', 'operator', 'heapq', 'bisect', 'array',
+    'copy', 'enum', 'dataclasses', 'typing', 'abc', 'contextlib',
+    'hashlib', 'hmac', 'base64', 'binascii', 'uuid', 'struct', 'zlib',
+    'csv', 'html', 'ipaddress', 'secrets',
+})
+
 
 def verify_safe_python_code(code: str):
     """Parses the Python code into an AST and throws ValueError if suspicious operations are detected."""
@@ -95,12 +117,14 @@ def verify_safe_python_code(code: str):
         if isinstance(node, ast.Import):
             for name in node.names:
                 mod = name.name.split('.')[0]
-                if mod in blocked_modules:
+                if mod in blocked_modules or mod not in ALLOWED_PYTHON_MODULES:
                     raise ValueError(f"Security error: Importing the module '{name.name}' is blocked.")
         elif isinstance(node, ast.ImportFrom):
+            if node.level:
+                raise ValueError("Security error: Importing relative modules is blocked.")
             if node.module:
                 mod = node.module.split('.')[0]
-                if mod in blocked_modules:
+                if mod in blocked_modules or mod not in ALLOWED_PYTHON_MODULES:
                     raise ValueError(f"Security error: Importing from the module '{node.module}' is blocked.")
             # Block `from <module> import open as reader`-style aliasing: the imported
             # object keeps its dangerous behavior even when bound to an innocent name. Also
@@ -166,7 +190,7 @@ BLOCKED_SHELL_COMMANDS = {
 
 # Matches python / python3 / python3.11 / py etc. so version-suffixed interpreter
 # names can't slip past an exact-match blocklist.
-BLOCKED_SHELL_PATTERN = re.compile(r'^(python[\d.]*|py|pip[\d.]*)$', re.IGNORECASE)
+BLOCKED_SHELL_PATTERN = re.compile(r'^(pythonw?[\d.]*|pyw?|pip[\d.]*|wsl|bash\.exe|wscript|cscript)$', re.IGNORECASE)
 
 # cmd.exe resolves a bare name against these extensions (its PATHEXT) and runs the
 # result identically to the extension-less form - so `powershell.exe` is exactly as
@@ -251,7 +275,9 @@ SENSITIVE_PATH_MARKERS = (
 #   'local'  - run directly on the host (the pre-existing behavior; blocklist +
 #              rlimits are then the only isolation, which is weaker - notably on
 #              Windows where the `resource` module doesn't exist at all)
-#   'auto'   - use docker when available, otherwise fall back to local (default)
+#   'auto'   - use docker when available, otherwise fall back to local (default). In that
+#              fallback only Python (module allowlist) runs; free-form shell is refused,
+#              because no denylist can make arbitrary shell safe on the host (#23).
 CODEX_SANDBOX_MODE_ENV = "FREJA_CODEX_SANDBOX"
 DOCKER_SANDBOX_IMAGE = os.environ.get("FREJA_CODEX_DOCKER_IMAGE", "python:3.12-alpine")
 
@@ -273,6 +299,11 @@ def _docker_available() -> bool:
             except Exception:
                 _docker_available_cache = False
     return _docker_available_cache
+
+
+def _local_shell_explicitly_enabled() -> bool:
+    """True only when the operator opted in to host-level shell execution."""
+    return os.environ.get(CODEX_SANDBOX_MODE_ENV, "").strip().lower() == "local"
 
 
 def resolve_sandbox_mode() -> str:
@@ -352,6 +383,58 @@ def resolve_within_project(rel_path: str) -> str:
     abs_path = os.path.realpath(os.path.join(project_root_real, rel_path))
     if os.path.commonpath([abs_path, project_root_real]) != project_root_real:
         raise ValueError(f"Security error: The path '{rel_path}' lies outside the project directory.")
+    return abs_path
+
+
+SENSITIVE_FILE_SUFFIXES = ('.db', '.db-wal', '.db-shm', '.sqlite', '.sqlite3', '.key', '.pem', '.p12', '.pfx', '.env')
+
+
+# Hidden directories/files that hold project docs and config only, never secrets.
+_READABLE_HIDDEN_DIRS = {".agents", ".github"}
+_READABLE_HIDDEN_FILES = {".gitignore", ".gitattributes", ".editorconfig"}
+
+
+def _sensitive_resolved_paths() -> set:
+    """Normalised absolute paths that hold secrets, whatever name was used to reach them."""
+    from backend.config import DB_FILE
+    root = os.path.realpath(PROJECT_ROOT)
+    candidates = [
+        str(DB_FILE), f"{DB_FILE}-wal", f"{DB_FILE}-shm", f"{DB_FILE}-journal",
+        os.path.join(root, ".freja_secret.key"), os.path.join(root, ".env"),
+        os.path.join(root, ".git", "config"), os.path.join(root, "facebook_state.json"),
+    ]
+    return {os.path.normcase(os.path.realpath(p)) for p in candidates}
+
+
+def resolve_readable_project_file(rel_path: str) -> str:
+    """Resolves a project-relative path that a tool may read, send to an LLM or overwrite.
+
+    The decision is made on the RESOLVED path, not on the requested string: on Windows
+    `keys.db.`, `keys.db ` and `keys.db::$DATA` open keys.db, and the 8.3 short name
+    `FREJA_~1.KEY` opens .freja_secret.key, all while passing a substring check on the input
+    (#53). Such spellings are refused outright, and the final path is compared against the
+    known secret files, sensitive suffixes/markers and hidden directories (#47, #53).
+    Raises ValueError when access is not allowed."""
+    raw = (rel_path or "").strip()
+    if not raw:
+        raise ValueError("File name/path is missing.")
+    if ":" in raw or "~" in raw or raw != rel_path.rstrip() or raw.endswith((".", " ")) \
+            or any(seg.endswith((".", " ")) for seg in raw.replace("\\", "/").split("/") if seg not in ("", ".", "..")):
+        raise ValueError("Security error: This path spelling is not allowed.")
+    abs_path = resolve_within_project(raw)
+    norm = os.path.normcase(abs_path)
+    rel = os.path.relpath(norm, os.path.normcase(os.path.realpath(PROJECT_ROOT)))
+    parts = [p for p in rel.replace("\\", "/").split("/") if p]
+    lower_rel = "/".join(parts).lower()
+    if (
+        norm in _sensitive_resolved_paths()
+        or lower_rel.endswith(SENSITIVE_FILE_SUFFIXES)
+        or any(marker in lower_rel for marker in SENSITIVE_FILENAME_MARKERS)
+        or any(marker in lower_rel for marker in SENSITIVE_PATH_MARKERS)
+        or any(p.startswith(".") and p not in _READABLE_HIDDEN_DIRS for p in parts[:-1])
+        or (parts and parts[-1].startswith(".") and parts[-1] not in _READABLE_HIDDEN_FILES)
+    ):
+        raise ValueError("Security error: Access to this file is blocked for security reasons.")
     return abs_path
 
 
@@ -553,9 +636,8 @@ async def execute_codex_code_impl(args: dict) -> dict:
             if sandbox_mode == "docker":
                 res = await _run_in_docker("python", code, temp_file_name)
             else:
-                res = await run_subprocess_command(
-                    f"{sys.executable} {temp_file}", cwd=SHELL_SANDBOX_DIR
-                )
+                # argv, not a shell string: paths with spaces broke the old f-string (#36).
+                res = await run_subprocess_exec([sys.executable, temp_file], cwd=SHELL_SANDBOX_DIR)
         finally:
             if os.path.exists(temp_file):
                 try:
@@ -565,8 +647,17 @@ async def execute_codex_code_impl(args: dict) -> dict:
     else:
         if sandbox_mode == "docker":
             res = await _run_in_docker("shell", code)
-        else:
+        elif _local_shell_explicitly_enabled():
             res = await run_subprocess_command(code, cwd=SHELL_SANDBOX_DIR)
+        else:
+            log_codex_execution("execute_codex_code", code, None, "blocked: shell needs docker")
+            return {
+                "exit_code": -1,
+                "stdout": "",
+                "stderr": "Shell commands need the Docker sandbox.",
+                "output": "Security error: Shell commands only run inside the Docker sandbox. Install Docker, "
+                          "or set FREJA_CODEX_SANDBOX=local to accept running them directly on this computer.",
+            }
 
     log_codex_execution("execute_codex_code", code, res["exit_code"], f"sandbox={sandbox_mode}")
     sandbox_note = (
@@ -791,26 +882,83 @@ Use emojis to make the report more readable (e.g. 🔴 for critical errors, ⚠�
     }
 
 
+def parse_run_and_fix_command(command: str) -> list:
+    """Turns a run_and_fix command into a safe argv, or raises ValueError (#23).
+
+    Accepted shapes (paths must stay inside the project):
+      pytest [safe flags] [-k EXPR] [paths...]
+      python -m pytest [safe flags] [-k EXPR] [paths...]
+      python <script.py>
+    `python`/`python3`/`py` always map to this server's own interpreter.
+    """
+    import shlex
+    try:
+        tokens = shlex.split(command, posix=True)
+    except ValueError as e:
+        raise ValueError(f"Security error: Could not parse the command: {e}")
+    if not tokens:
+        raise ValueError("Security error: Empty command.")
+
+    head = tokens[0].lower()
+    if head == "pytest":
+        rest = tokens[1:]
+    elif head in _PYTHON_ALIASES and tokens[1:3] == ["-m", "pytest"]:
+        rest = tokens[3:]
+    elif head in _PYTHON_ALIASES and len(tokens) == 2 and tokens[1].endswith(".py") and not tokens[1].startswith("-"):
+        resolve_within_project(tokens[1])
+        return [sys.executable, tokens[1]]
+    else:
+        raise ValueError(
+            "Security error: run_and_fix only runs `pytest ...`, `python -m pytest ...` or `python <file.py>`."
+        )
+
+    argv = [sys.executable, "-m", "pytest"]
+    i = 0
+    while i < len(rest):
+        tok = rest[i]
+        if tok == "-k" and i + 1 < len(rest):
+            argv += ["-k", rest[i + 1]]
+            i += 2
+            continue
+        if tok.startswith("--maxfail=") and tok.split("=", 1)[1].isdigit():
+            argv.append(tok)
+        elif tok in _PYTEST_SAFE_FLAGS:
+            argv.append(tok)
+        elif tok.startswith("-"):
+            raise ValueError(f"Security error: The pytest option '{tok}' is not allowed in run_and_fix.")
+        else:
+            resolve_within_project(tok.split("::", 1)[0])
+            argv.append(tok)
+        i += 1
+    return argv
+
+
 async def codex_run_and_fix_impl(args: dict) -> dict:
     """Runs a script or test suite command and attempts to automatically fix errors if it fails."""
     command = args.get("command", "")
     file_path = args.get("file_path", "")
-    max_retries = int(args.get("max_retries", 3) or 3)
-    
+    try:
+        max_retries = int(args.get("max_retries", 3) or 3)
+    except (TypeError, ValueError):
+        max_retries = 3
+    max_retries = max(0, min(max_retries, RUN_AND_FIX_MAX_RETRIES))
+
     if not command or not file_path:
         return {"error": "Both 'command' and 'file_path' are required to run run_and_fix."}
-        
+
     try:
-        verify_safe_shell_command(command)
+        command_argv = parse_run_and_fix_command(command)
     except ValueError as val_err:
         return {"error": f"Security error in run_and_fix: {str(val_err)}"}
         
     try:
-        abs_file_path = resolve_within_project(file_path)
+        # Same secret-file gate as read_project_file: this tool reads the file, sends it to
+        # an LLM and overwrites it (#47).
+        abs_file_path = resolve_readable_project_file(file_path)
     except ValueError as val_err:
         return {"error": str(val_err)}
     if not os.path.exists(abs_file_path):
-        return {"error": f"The target file was not found at: {abs_file_path}"}
+        return {"error": f"The target file was not found: {file_path}"}
 
     # Only allow the auto-fixer to overwrite known code/text file types, so a fix can't
     # be steered into writing arbitrary model output to an executable, binary, or an
@@ -833,8 +981,8 @@ async def codex_run_and_fix_impl(args: dict) -> dict:
     history = []
 
     for attempt in range(max_retries + 1):
-        # Execute the command
-        res = await run_subprocess_command(command)
+        # Execute the command as argv (no shell), from the project root.
+        res = await run_subprocess_exec(command_argv)
         exit_code = res["exit_code"]
         output = res["output"]
         
@@ -863,6 +1011,16 @@ async def codex_run_and_fix_impl(args: dict) -> dict:
                 current_code = f.read()
         except Exception as read_err:
             return {"error": f"Could not read the source file: {str(read_err)}"}
+        if redact_secrets(current_code) != current_code:
+            # The file embeds something secret-shaped: never send it to the LLM, and never
+            # overwrite it with a model rewrite that would have to work around redactions.
+            return {
+                "status": "failed",
+                "error": "Security error: The file contains secret-looking values, so it is not sent to the LLM for an auto-fix.",
+                "output": output,
+                "backup_file": backup_path,
+                "history": history,
+            }
             
         # Ask Gemini to fix it
         prompt = f"""Running the command `{command}` failed for the file `{file_path}`.
@@ -946,9 +1104,10 @@ can be written directly to the file.
 DEFAULT_OMNIROUTE_BASE_URL = os.environ.get(
     "OMNIROUTE_BASE_URL", "http://192.168.107.15:20128/v1"
 ).rstrip("/")
-DEFAULT_OMNIROUTE_API_KEY = os.environ.get(
-    "OMNIROUTE_API_KEY", "sk-bca9004dfeeb3356-f0ffd3-99e0c553"
-)
+# No built-in API key (#22): a key that was committed to git is public. It must come from the
+# OMNIROUTE_API_KEY env var or the freja_omniroute_api_key setting; without one, OmniRoute
+# calls fail closed with a clear error.
+DEFAULT_OMNIROUTE_API_KEY = os.environ.get("OMNIROUTE_API_KEY", "")
 DEFAULT_OMNIROUTE_CODING_MODEL = os.environ.get("OMNIROUTE_CODING_MODEL", "best-coding")
 
 
@@ -961,9 +1120,21 @@ def _find_agy_executable() -> str:
         shutil.which("agy") or "",
     ]
     for candidate in candidates:
-        if candidate and os.path.isfile(candidate):
-            return candidate
+        if not candidate or not os.path.isfile(candidate):
+            continue
+        # On Windows a .cmd/.bat shim runs through cmd.exe, which re-parses the LLM-written
+        # prompt argument: `"&calc&` would inject a command (BatBadBut, #37). Only a real .exe
+        # is safe to pass untrusted text to as an argv element.
+        if os.name == "nt" and not candidate.lower().endswith(".exe"):
+            continue
+        return candidate
     return ""
+
+
+def _get_omniroute_api_key() -> str:
+    """OmniRoute key from keys.db or the OMNIROUTE_API_KEY env var; empty when unset (#22)."""
+    from backend.database import get_api_key
+    return (get_api_key("freja_omniroute_api_key") or DEFAULT_OMNIROUTE_API_KEY or "").strip()
 
 
 async def _call_antigravity_cli(prompt: str, timeout: int = 90) -> dict:
@@ -973,10 +1144,10 @@ async def _call_antigravity_cli(prompt: str, timeout: int = 90) -> dict:
     if not agy_bin:
         return {"ok": False, "error": "Antigravity CLI (agy) is not installed on this host."}
 
-    extra_env = {
-        "OMNIROUTE_BASE_URL": DEFAULT_OMNIROUTE_BASE_URL,
-        "OMNIROUTE_API_KEY": DEFAULT_OMNIROUTE_API_KEY,
-    }
+    extra_env = {"OMNIROUTE_BASE_URL": DEFAULT_OMNIROUTE_BASE_URL}
+    omniroute_key = _get_omniroute_api_key()
+    if omniroute_key:
+        extra_env["OMNIROUTE_API_KEY"] = omniroute_key
     try:
         proc = await asyncio.create_subprocess_exec(
             agy_bin,
@@ -1024,7 +1195,13 @@ async def _call_omniroute_coding(
     ).rstrip("/")
     if not base_url.endswith("/v1"):
         base_url = f"{base_url}/v1"
-    api_key = get_api_key("freja_omniroute_api_key") or DEFAULT_OMNIROUTE_API_KEY
+    api_key = _get_omniroute_api_key()
+    if not api_key:
+        return {
+            "ok": False,
+            "error": "No OmniRoute API key is configured. Set freja_omniroute_api_key in Settings "
+                     "or the OMNIROUTE_API_KEY environment variable.",
+        }
     target_model = model or DEFAULT_OMNIROUTE_CODING_MODEL
 
     messages = []
@@ -1088,14 +1265,9 @@ async def antigravity_coding_help_impl(args: dict) -> dict:
 
     file_context = ""
     if file_path:
-        lower_path = file_path.lower()
-        if (
-            any(marker in lower_path for marker in SENSITIVE_FILENAME_MARKERS)
-            or lower_path.endswith((".db", ".db-wal", ".db-shm", ".key", ".env"))
-        ):
-            return {"error": "Security error: Access to sensitive files is blocked."}
         try:
-            abs_path = resolve_within_project(file_path)
+            # Resolved-path check, so Windows aliases of secret files are refused too (#53).
+            abs_path = resolve_readable_project_file(file_path)
             if os.path.isfile(abs_path):
                 with open(abs_path, "r", encoding="utf-8", errors="ignore") as f:
                     safe_code = redact_secrets(f.read())

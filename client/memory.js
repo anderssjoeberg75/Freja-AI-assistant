@@ -10,6 +10,9 @@
 class FrejaMemoryEngine {
     constructor(geminiClientReference = null) {
         this.apiKey = "";
+        // True when the backend holds a Mem0 key. The key itself never reaches the browser
+        // (app.js purges it from localStorage); /api/mem0/* uses the server copy (#32).
+        this.serverConfigured = false;
         this.userId = "freja_user";
         this.enabled = true;
         this.gemini = geminiClientReference;
@@ -67,7 +70,15 @@ class FrejaMemoryEngine {
      * Checks if the engine is running in sandbox mode (i.e. no API key configured).
      */
     isSandboxMode() {
-        return !this.apiKey;
+        return !(this.apiKey || this.serverConfigured);
+    }
+
+    /**
+     * Records whether the backend has a Mem0 key, so a page reload doesn't drop to sandbox.
+     */
+    setServerConfigured(configured) {
+        this.serverConfigured = Boolean(configured);
+        this.updateCapBadge();
     }
 
     /**
@@ -123,17 +134,17 @@ class FrejaMemoryEngine {
         // Method A: Ask AI model to parse facts out of the interaction
         if (this.gemini && this.gemini.apiKey) {
             try {
-                console.log("[SANDBOX] Extracting facts using AI model...");
-                const endpoint = `/api/gemini/generate?model=${encodeURIComponent(this.gemini.model)}`;
-                const prompt = `Du är minnesmodulen för AI-assistenten Freja.
-Extrahera ALLA nya personliga fakta, vanor, preferenser, intressen eller viktiga samtalsämnen som användaren (Anders) eller assistenten delat i konversationen.
-Skriv varje faktum på svenska som en tydlig mening (t.ex. "Anders gillar kaffe på morgonen.", "Anders arbetar med mjukvaruutveckling.").
-Svara ENDAST med ett JSON-objekt på formen: {"facts": ["faktum 1", "faktum 2"]}.
-Om inga nya fakta eller samtalsämnen framkommer, svara med: {"facts": []}.
-
-Konversation:
-Användare: "${userMsg}"
-Assistent: "${assistantMsg}"`;
+                console.log("[SANDBOX] Extracting facts using Gemini model...");
+                const endpoint = `/api/gemini/generate`;
+                // The extracted facts are re-injected into Freja's system prompt and shown in
+                // the memory vault, so the model is told to write them in Swedish.
+                const prompt = `You are the memory module of the AI assistant Freja.
+Extract ALL new personal facts, habits, preferences, interests or important conversation topics that the user (Anders) or the assistant shared in the conversation below.
+Write each fact in Swedish as one clear sentence (e.g. "Anders gillar kaffe på morgonen.").
+Reply ONLY with a JSON object of the form {"facts": ["fact 1", "fact 2"]}. If nothing new came up, reply {"facts": []}.
+Conversation:
+User: "${userMsg}"
+Assistant: "${assistantMsg}"`;
 
                 const response = await fetch(endpoint, {
                     method: "POST",

@@ -8,6 +8,7 @@ body battery), body composition, and nutrition logs for Anders.
 import asyncio
 import json
 import logging
+import os
 from typing import Any, Dict, Optional
 
 import httpx
@@ -18,7 +19,8 @@ from backend.services.http_client import shared_client
 logger = logging.getLogger("freja.roburformaai")
 
 DEFAULT_MCP_URL = "https://mcp.roburformaai.app/mcp"
-DEFAULT_API_KEY = "hck_UX4lKrpFmazxp_gfSN9V7pKqGSxtTVPg6eMULWN0Zfo"
+# No API key is shipped in the source (#22/#99): set 'freja_roburformaai_api_key' in
+# Settings, or the FREJA_ROBURFORMAAI_API_KEY environment variable.
 
 
 class RoburformaAIService:
@@ -26,12 +28,14 @@ class RoburformaAIService:
 
     def __init__(self):
         self._default_url = DEFAULT_MCP_URL
-        self._default_key = DEFAULT_API_KEY
+        self._default_key = os.environ.get("FREJA_ROBURFORMAAI_API_KEY", "")
 
     def get_endpoint_and_key(self) -> tuple[str, str]:
         """Resolves active MCP endpoint URL and Bearer token from keys.db."""
         url = get_api_key("freja_roburformaai_mcp_url") or self._default_url
         key = get_api_key("freja_roburformaai_api_key") or self._default_key
+        if not key:
+            logger.warning("[ROBURFORMAAI] No API key configured. Set 'freja_roburformaai_api_key' in Settings.")
         return url.strip(), key.strip()
 
     async def call_mcp(

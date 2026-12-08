@@ -110,7 +110,7 @@ def test_user_chat_isolation():
 def test_forwarded_request_does_not_get_localhost_bypass(monkeypatch):
     """A reverse proxy on the same host makes remote callers look like loopback (issue #4)."""
     monkeypatch.setenv("FREJA_ALLOW_LOCALHOST_BYPASS", "true")
-    local = TestClient(app, client=("127.0.0.1", 50000))
+    local = TestClient(app, base_url="http://localhost", client=("127.0.0.1", 50000))
     assert local.get("/api/keys").status_code == 200
     assert local.get("/api/keys", headers={"X-Forwarded-For": "203.0.113.9"}).status_code == 401
 
@@ -140,3 +140,21 @@ def test_jwt_of_deleted_user_is_rejected(monkeypatch):
         db.query(User).filter(User.email == "ghost_user@example.com").delete(synchronize_session=False)
         db.commit()
     assert client.get("/api/keys", headers={"Authorization": f"Bearer {token}"}).status_code == 401
+
+
+def test_loopback_bypass_rejects_cross_site_and_rebinding(monkeypatch):
+    """A web page open in the user's browser must not ride the loopback bypass (CSRF / DNS rebinding)."""
+    from backend.middleware.auth import reset_auth_lockout
+    monkeypatch.setenv("FREJA_ALLOW_LOCALHOST_BYPASS", "true")
+    local = TestClient(app, base_url="http://localhost", client=("127.0.0.1", 50000))
+    assert local.get("/api/keys", headers={"Origin": "http://localhost"}).status_code == 200
+    # Cross-site simple POST from a public origin
+    assert local.post("/api/keys", content="{}", headers={"Origin": "https://evil.example", "Content-Type": "text/plain"}).status_code == 403
+    assert local.get("/api/keys", headers={"Sec-Fetch-Site": "cross-site"}).status_code == 403
+    # DNS rebinding: attacker hostname resolves to 127.0.0.1
+    assert local.get("/api/keys", headers={"Host": "evil.example:8888"}).status_code == 403
+    # Repeated hostile requests must not lock the real user out
+    for _ in range(15):
+        local.get("/api/keys", headers={"Origin": "https://evil.example"})
+    assert local.get("/api/keys").status_code == 200
+    reset_auth_lockout()

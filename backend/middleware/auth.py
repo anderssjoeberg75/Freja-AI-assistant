@@ -12,7 +12,8 @@ from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 from backend.config import JWT_SECRET, JWT_ALGORITHM
 from backend.database import get_api_key
-from backend.origins import is_allowed_origin
+from backend.origins import is_allowed_origin, is_trusted_host
+from urllib.parse import urlparse
 
 logger = logging.getLogger("freja.auth")
 
@@ -22,7 +23,6 @@ logger = logging.getLogger("freja.auth")
 # it server-side; they don't expose or mutate secrets by themselves.
 AUTH_EXEMPT_PATHS = {
     "/api/google_calendar/callback",
-    "/api/instagram/auth",
     "/api/instagram/callback",
     "/api/auth/register",
     "/api/auth/login"
@@ -38,6 +38,9 @@ LOCKOUT_SECONDS = 300
 
 _failed_attempts = defaultdict(list)  # ip -> [failure timestamps]
 _locked_until = {}  # ip -> unix timestamp when the lockout lifts
+# Hard cap on tracked addresses so a flood of one-off failures from many addresses cannot grow
+# these maps without bound (#78, #92). Oldest entries are evicted first.
+MAX_TRACKED_ADDRESSES = 5000
 
 
 def reset_auth_lockout():
@@ -55,12 +58,17 @@ def _client_ip(request: Request) -> str:
     host = request.client.host if request.client else "unknown"
     if host.startswith("::ffff:"):
         host = host[7:]
-    if host in _trusted_proxies():
+    trusted = _trusted_proxies()
+    if host in trusted:
+        # Proxies such as nginx APPEND the address they saw, so the leftmost entries are
+        # whatever the client sent. Walk from the right and take the first hop that is not
+        # one of our own proxies (#41).
         xff = (request.headers.get("x-forwarded-for") or "").strip()
         if xff:
-            first_ip = xff.split(",")[0].strip()
-            if first_ip:
-                return first_ip
+            hops = [h.strip() for h in xff.split(",") if h.strip()]
+            for hop in reversed(hops):
+                if hop not in trusted:
+                    return hop
         xri = (request.headers.get("x-real-ip") or "").strip()
         if xri:
             return xri
@@ -68,6 +76,33 @@ def _client_ip(request: Request) -> str:
 
 
 FORWARDING_HEADERS = ("x-forwarded-for", "forwarded", "x-real-ip", "x-forwarded-host")
+
+
+def is_browser_cross_site(request: Request) -> bool:
+    """True when a request looks like it was driven by a hostile web page in a browser.
+
+    The loopback bypass trusts the TCP peer address only, but a browser on the user's own
+    machine connects from 127.0.0.1 on behalf of ANY web page it has open. Two attacks
+    therefore reached the bypass: a cross-site "simple" POST (text/plain body, no preflight;
+    the JSON routes parse the body regardless of Content-Type) and DNS rebinding (the page's
+    own hostname re-resolves to 127.0.0.1, making it same-origin). Browsers always attach an
+    Origin on cross-site POSTs and the Host header carries the rebound hostname, so both
+    are checked here.
+    """
+    if request.headers.get("sec-fetch-site", "").lower() == "cross-site":
+        return True
+    origin = request.headers.get("origin")
+    if origin is not None and not is_allowed_origin(origin, request):
+        return True
+    host = (request.headers.get("host") or "").strip()
+    if host:
+        try:
+            hostname = urlparse(f"//{host}").hostname
+        except ValueError:
+            return True
+        if not is_trusted_host(hostname or ""):
+            return True
+    return False
 
 
 def is_local_bypass(request: Request) -> bool:
@@ -81,7 +116,9 @@ def is_local_bypass(request: Request) -> bool:
         return False
     if any(h in request.headers for h in FORWARDING_HEADERS):
         return False
-    return _client_ip(request) in ("127.0.0.1", "::1", "localhost")
+    if _client_ip(request) not in ("127.0.0.1", "::1", "localhost"):
+        return False
+    return not is_browser_cross_site(request)
 
 
 def _is_locked_out(ip: str) -> bool:
@@ -95,15 +132,30 @@ def _is_locked_out(ip: str) -> bool:
     return True
 
 
-def _record_failure(ip: str, path: str):
-    now = time.time()
-    # Periodically prune stale entries to prevent memory accumulation over long uptime
+def _prune_tracking(now: float) -> None:
+    """Drops expired entries and, if still over the cap, the oldest ones (#78, #92)."""
     for tracked_ip in list(_failed_attempts.keys()):
         valid = [t for t in _failed_attempts[tracked_ip] if now - t < FAILED_ATTEMPT_WINDOW_SECONDS]
         if valid:
             _failed_attempts[tracked_ip] = valid
         else:
             _failed_attempts.pop(tracked_ip, None)
+    for locked_ip, unlock_at in list(_locked_until.items()):
+        if unlock_at <= now:
+            _locked_until.pop(locked_ip, None)
+    if len(_failed_attempts) > MAX_TRACKED_ADDRESSES:
+        by_age = sorted(_failed_attempts, key=lambda k: _failed_attempts[k][-1])
+        for stale_ip in by_age[: len(_failed_attempts) - MAX_TRACKED_ADDRESSES]:
+            _failed_attempts.pop(stale_ip, None)
+    if len(_locked_until) > MAX_TRACKED_ADDRESSES:
+        by_unlock = sorted(_locked_until, key=_locked_until.get)
+        for stale_ip in by_unlock[: len(_locked_until) - MAX_TRACKED_ADDRESSES]:
+            _locked_until.pop(stale_ip, None)
+
+
+def _record_failure(ip: str, path: str):
+    now = time.time()
+    _prune_tracking(now)
 
     attempts = _failed_attempts[ip]
     attempts.append(now)
@@ -156,7 +208,9 @@ class FrejaAuthMiddleware(BaseHTTPMiddleware):
         normalized_path = path.rstrip("/")
 
         # 1. Bypass auth for CORS preflight (OPTIONS), non-API endpoints, /api/auth/ routes, and OAuth redirects.
-        if request.method == "OPTIONS" or not path.startswith("/api/") or path.startswith("/api/auth/") or normalized_path in AUTH_EXEMPT_PATHS:
+        # Only the explicit AUTH_EXEMPT_PATHS skip auth - not the whole /api/auth/ prefix, which
+        # would leave /api/auth/me as an un-rate-limited token oracle (#37).
+        if request.method == "OPTIONS" or not path.startswith("/api/") or normalized_path in AUTH_EXEMPT_PATHS:
             return await call_next(request)
 
         ip = _client_ip(request)
@@ -199,6 +253,22 @@ class FrejaAuthMiddleware(BaseHTTPMiddleware):
         if is_local_bypass(request):
             _record_success(ip)
             return await call_next(request)
+
+        # 3b. A loopback request that only failed the bypass because a browser page is driving
+        #     it (cross-site / DNS rebinding) is rejected outright and NOT counted as a failed
+        #     login: otherwise a hostile page could trip the lockout for 127.0.0.1 and lock the
+        #     real user out of their own HUD.
+        if (
+            os.environ.get("FREJA_ALLOW_LOCALHOST_BYPASS", "").lower() in ("true", "1", "yes")
+            and ip in ("127.0.0.1", "::1", "localhost")
+            and not any(h in request.headers for h in FORWARDING_HEADERS)
+            and not request.headers.get("Authorization")
+            and not request.headers.get("X-Freja-Token")
+            and not request.query_params.get("token")
+            and is_browser_cross_site(request)
+        ):
+            logger.warning("Freja auth: blocked cross-site/rebinding request to %s", path)
+            return JSONResponse(status_code=403, content={"detail": "Forbidden: cross-site request to the local backend."})
 
         # 4. Check for Bearer JWT token or X-Freja-Token header / 'token' query param
         auth_header = request.headers.get("Authorization")

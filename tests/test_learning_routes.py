@@ -39,12 +39,33 @@ class _FakePage:
         return None
 
 
+class _FakeContext:
+    async def route(self, *a, **k):
+        return None
+
+    async def new_page(self):
+        return _FakePage()
+
+
 class _FakeBrowser:
+    async def new_context(self, *a, **k):
+        return _FakeContext()
+
     async def new_page(self):
         return _FakePage()
 
     async def close(self):
         return None
+
+
+@pytest.fixture(autouse=True)
+def _public_example_com(monkeypatch):
+    """The scraper's SSRF guard resolves hosts; keep these tests hermetic (no DNS)."""
+    from backend.services import web_agent_service
+
+    async def fake_is_public(host):
+        return host == "example.com"
+    monkeypatch.setattr(web_agent_service, "_host_is_public", fake_is_public)
 
 
 class _FakeChromium:

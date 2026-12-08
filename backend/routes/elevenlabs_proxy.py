@@ -11,6 +11,7 @@ from backend.models import User
 from backend.routes.auth import require_admin
 
 import re
+from backend.errors import internal_error
 
 _VOICE_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
@@ -112,5 +113,5 @@ async def proxy_elevenlabs_tts(voice_id: str, request: Request, _admin: User = D
                 media_type="audio/mpeg"
             )
     except httpx.RequestError as e:
-        raise HTTPException(status_code=500, detail=f"Failed to communicate with ElevenLabs API: {str(e)}")
+        raise internal_error("elevenlabs_proxy.proxy_elevenlabs_tts", e, 500, public_message="Failed to communicate with ElevenLabs API.")
 

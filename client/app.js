@@ -32,14 +32,20 @@ if (localStorage.getItem('freja_user_email')) {
     localStorage.removeItem('freja_user_email');
 }
 // Drop the formerly hard-coded tokens: they live in git history and must not be reused.
-const RETIRED_CLIENT_TOKENS = [
-    "u0SdB1iCnlTb-GYIFMofn1HS2ZuNCAxU-QfXVJiTRTY",
-    "zwyyuyeLUz4h2xBUjyOo3E3ygJldzPq3X-CDOk-XgJ8",
+// Only their SHA-256 hashes are kept here, so no credential appears in the source (#99, #100).
+const RETIRED_CLIENT_TOKEN_SHA256 = [
+    "b953e9de8345b8acb6d68931f7c7204120cd1a4091f5e43d66f62be469ce09d0",
+    "465bb5a4e094dec6cd3ef7e56d9589b66e669671882747d6eba1eed2f3de1bef",
 ];
 {
     const stored = localStorage.getItem('freja_access_token');
-    if (stored && (isMaskedValue(stored) || RETIRED_CLIENT_TOKENS.includes(stored))) {
+    if (stored && isMaskedValue(stored)) {
         localStorage.removeItem('freja_access_token');
+    } else if (stored && window.crypto && window.crypto.subtle) {
+        window.crypto.subtle.digest('SHA-256', new TextEncoder().encode(stored)).then(buf => {
+            const hex = Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+            if (RETIRED_CLIENT_TOKEN_SHA256.includes(hex)) localStorage.removeItem('freja_access_token');
+        }).catch(() => {});
     }
 }
 
@@ -273,7 +279,11 @@ class FrejaUIController {
 
                 // Refresh components keys if already instantiated
                 if (this.gemini) this.gemini.loadApiKey();
-                if (this.memory) this.memory.loadSettings();
+                if (this.memory) {
+                    this.memory.loadSettings();
+                    const mem0ServerKey = keys.freja_mem0_apikey || keys.mem0_api_key;
+                    this.memory.setServerConfigured(Boolean(mem0ServerKey && String(mem0ServerKey).trim()));
+                }
                 const elevenServerKey = keys.freja_eleven_apikey || keys.elevenlabs_api_key;
                 const hasElevenOnServer = Boolean(
                     elevenServerKey &&
@@ -338,6 +348,24 @@ class FrejaUIController {
      */
     getCurrentThemeHue() {
         return window.FrejaTheme.getCurrentThemeHue();
+    }
+
+    /**
+     * Queues a user query so turns never overlap. processUserQuery mutates the shared
+     * gemini.history; two turns in flight interleaved a user message between a functionCall
+     * and its functionResponse and broke the conversation (#45). A new query still interrupts
+     * Freja's voice immediately, which also lets the previous turn finish.
+     * Nothing is processed while the Face Lock is engaged (#58).
+     */
+    enqueueUserQuery(text) {
+        if (window.FrejaFaceAuth && window.FrejaFaceAuth.state && window.FrejaFaceAuth.state.isLocked) {
+            this.writeLog("HUD LOCKED - QUERY IGNORED", "warn");
+            return Promise.resolve();
+        }
+        if (this.speech) this.speech.stopSpeaking("new-user-query");
+        const run = () => this.processUserQuery(text).catch(err => console.error("[FREJA] Query failed:", err));
+        this._queryChain = (this._queryChain || Promise.resolve()).then(run, run);
+        return this._queryChain;
     }
 
     /**
@@ -411,7 +439,12 @@ class FrejaUIController {
                     'screen', 'desktop', 'window', 'scanna', 'scan', 'analysera bild', 'analyze picture'
                 ];
                 const cleanText = text.toLowerCase();
-                attachImage = visionKeywords.some(keyword => cleanText.includes(keyword));
+                // Whole-word match (Unicode-aware) so 'se' doesn't fire on "sen" or
+                // 'see' on "kurser"/"use" (#60.6).
+                const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+                attachImage = visionKeywords.some(keyword =>
+                    new RegExp(`(?<![\\p{L}\\p{N}])${escapeRe(keyword)}(?![\\p{L}\\p{N}])`, 'u').test(cleanText)
+                );
                 if (attachImage) {
                     this.writeLog("OPTICS KEYWORD DETECTED. ATTACHING CAMERA FRAME", "sys");
                 }
@@ -797,6 +830,8 @@ class FrejaUIController {
 
 // Instantiates the UI controller once all DOM elements and scripts have loaded
 const startFrejaUI = () => {
+    // Only boot on the HUD page itself; helper pages that include this script have no HUD DOM.
+    if (!document.getElementById('chat-history')) return;
     if (!window.uiController) {
         window.uiController = new FrejaUIController();
     }

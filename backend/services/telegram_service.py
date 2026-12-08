@@ -8,10 +8,12 @@ import re
 import datetime
 import httpx
 from backend.services.http_client import shared_client
-from backend.database import get_db_connection, get_api_key
+from backend.database import append_chat_message, get_api_key
 from backend.config import PROJECT_ROOT
-from backend.services.tool_registry import TOOL_DECLARATIONS, execute_tool
+
 from backend.services.reply_language import reply_language_name
+from backend.services.llm_client import ToolsAlreadyExecutedError
+from backend.services.tool_registry import TOOL_DECLARATIONS, execute_tool, split_attached_image
 if os.name == 'nt':
     import msvcrt
 else:
@@ -46,7 +48,51 @@ def get_gemini_api_key():
     except Exception:
         return ""
 
+TELEGRAM_MAX_MESSAGE_CHARS = 4096
+EMPTY_REPLY_PLACEHOLDER = "(Freja had no text reply.)"
+
+
+def split_telegram_text(text, limit=TELEGRAM_MAX_MESSAGE_CHARS):
+    """Split text into chunks of at most `limit` characters, preferring line/word breaks."""
+    chunks = []
+    remaining = text
+    while len(remaining) > limit:
+        cut = remaining.rfind("\n", 0, limit)
+        if cut < limit // 2:
+            cut = remaining.rfind(" ", 0, limit)
+        if cut < limit // 2:
+            cut = limit
+        chunks.append(remaining[:cut])
+        remaining = remaining[cut:].lstrip("\n")
+    if remaining:
+        chunks.append(remaining)
+    return chunks
+
+
 async def send_telegram_message(token, chat_id, text, _plain_text_fallback=None, _use_html=True, _max_retries=3):
+    """Send a message, splitting it to Telegram's 4096-character limit (#49.6).
+
+    Telegram rejects empty text and text over 4096 characters with HTTP 400, which used to
+    drop the reply silently. Empty text becomes a placeholder; long text is sent in several
+    messages. HTML can't be split safely (a cut can land inside a tag), so a long reply is
+    sent as plain text - the plain fallback when one is given.
+    """
+    if not text or not str(text).strip():
+        print("[TELEGRAM] Reply text was empty; sending a placeholder instead.")
+        return await _send_telegram_chunk(token, chat_id, EMPTY_REPLY_PLACEHOLDER, None, False, _max_retries)
+    if len(text) <= TELEGRAM_MAX_MESSAGE_CHARS:
+        return await _send_telegram_chunk(token, chat_id, text, _plain_text_fallback, _use_html, _max_retries)
+
+    source = _plain_text_fallback if _plain_text_fallback else text
+    chunks = split_telegram_text(source)
+    print(f"[TELEGRAM] Reply is {len(source)} characters; sending it in {len(chunks)} messages.")
+    ok = True
+    for chunk in chunks:
+        ok = await _send_telegram_chunk(token, chat_id, chunk, None, False, _max_retries) and ok
+    return ok
+
+
+async def _send_telegram_chunk(token, chat_id, text, _plain_text_fallback=None, _use_html=True, _max_retries=3):
     """Sends a message to the specified Telegram Chat ID (HTML-formatted by default).
 
     Returns True if Telegram accepted the message. Handles HTTP 429 rate limiting by
@@ -177,7 +223,7 @@ async def query_gemini_with_tools(contents, api_key, system_prompt):
     tools = [{"functionDeclarations": TOOL_DECLARATIONS}]
     
     from backend.services import gemini_client
-    url = gemini_client.build_generate_url(gemini_client.get_gemini_model(), api_key)
+    url = gemini_client.build_generate_url(gemini_client.get_gemini_model())
     
     # Copy contents so we don't pollute the long-term cache memory with raw function payloads
     local_contents = list(contents)
@@ -194,54 +240,63 @@ async def query_gemini_with_tools(contents, api_key, system_prompt):
         }
     }
     
+    executed = []  # names of tools that actually ran in this loop (#44)
     async with shared_client() as client:
         for iteration in range(5):
-            res = await client.post(url, json=payload, timeout=30.0)
+            try:
+                res = await client.post(url, json=payload, headers=gemini_client.gemini_headers(api_key), timeout=30.0)
+            except Exception as err:
+                if executed:
+                    raise ToolsAlreadyExecutedError(f"Gemini failed after tools ran: {err}", executed) from err
+                raise
             if res.status_code != 200:
-                raise Exception(f"Gemini API error (HTTP {res.status_code}): {res.text}")
-                
+                err = Exception(f"Gemini API error (HTTP {res.status_code}): {gemini_client.scrub_secrets(res.text)}")
+                if executed:
+                    raise ToolsAlreadyExecutedError(str(err), executed) from err
+                raise err
+
             res_json = res.json()
             candidates = res_json.get("candidates", [])
             if not candidates:
                 # Swedish: delivered straight to the user's Telegram chat.
                 return "Inget svar returnerades från Gemini."
-                
+
             candidate = candidates[0]
             content = candidate.get("content", {})
             parts = content.get("parts", [])
-            
+
             # Append response to contents history
             payload["contents"].append(content)
-            
+
             func_calls = [p.get("functionCall") for p in parts if p.get("functionCall")]
             if not func_calls:
                 # We got a text response
                 text_parts = [p.get("text", "") for p in parts if p.get("text")]
                 return "".join(text_parts)
-                
-            # Handle function call
-            func_call = func_calls[0]
-            func_name = func_call.get("name")
-            func_args = func_call.get("args", {})
-            
+
+            # Gemini may ask for several functions in one turn. Every call must be answered,
+            # in order, in ONE function turn - answering only the first made the next request
+            # fail with "number of function response parts must equal ..." (#43).
             from backend.routes.tools import is_tool_execution_authorized
-            if not is_tool_execution_authorized(func_name, func_args):
-                print(f"[TELEGRAM BOT] Tool execution denied: {func_name} (unauthorized)")
-                result = {"error": f"Tool execution unauthorized: {func_name} is disabled by the owner."}
-            else:
-                result = await execute_tool(func_name, func_args)
-                
-            # Append function response to payload contents
-            payload["contents"].append({
-                "role": "function",
-                "parts": [{
-                    "functionResponse": {
-                        "name": func_name,
-                        "response": {"result": result}
-                    }
-                }]
-            })
-            
+            response_parts = []
+            images = []
+            for func_call in func_calls:
+                func_name = func_call.get("name")
+                func_args = func_call.get("args", {}) or {}
+                if not is_tool_execution_authorized(func_name, func_args):
+                    print(f"[TELEGRAM BOT] Tool execution denied: {func_name} (unauthorized)")
+                    result = {"error": f"Tool execution unauthorized: {func_name} is disabled by the owner."}
+                else:
+                    result = await execute_tool(func_name, func_args)
+                    executed.append(func_name)
+                # An image a tool returns (e.g. capture_screen) goes in as an inlineData part
+                # after the responses, so the model sees it.
+                result, image = split_attached_image(result)
+                response_parts.append({"functionResponse": {"name": func_name, "response": {"result": result}}})
+                if image:
+                    images.append({"inlineData": image})
+            payload["contents"].append({"role": "function", "parts": response_parts + images})
+
     # Swedish: delivered straight to the user's Telegram chat (matches Freja's persona).
     return "F.R.E.J.A. avbröt konversationen: för många funktionsanrop (loop limit nådd)."
 
@@ -278,8 +333,14 @@ async def _telegram_tool_loop_ollama(contents, system_prompt):
     tools = ollama_client.gemini_tools_to_ollama(TOOL_DECLARATIONS)
     messages = _gemini_contents_to_ollama_messages(contents, system_prompt)
 
+    executed = []  # names of tools that actually ran in this loop (#44)
     for _ in range(5):
-        message = await ollama_client.chat_with_tools(messages, tools)
+        try:
+            message = await ollama_client.chat_with_tools(messages, tools)
+        except Exception as err:
+            if executed:
+                raise ToolsAlreadyExecutedError(f"Ollama failed after tools ran: {err}", executed) from err
+            raise
         messages.append(message)
 
         tool_calls = message.get("tool_calls") or []
@@ -287,6 +348,7 @@ async def _telegram_tool_loop_ollama(contents, system_prompt):
             # Swedish: delivered straight to the user's Telegram chat.
             return message.get("content", "") or "Inget svar returnerades från Ollama."
 
+        pending_images = []
         for call in tool_calls:
             fn = call.get("function", {})
             func_name = fn.get("name")
@@ -303,18 +365,47 @@ async def _telegram_tool_loop_ollama(contents, system_prompt):
                 result = {"error": f"Tool execution unauthorized: {func_name} is disabled by the owner."}
             else:
                 result = await execute_tool(func_name, func_args)
+                executed.append(func_name)
 
-            messages.append({
+            result, image = split_attached_image(result)
+            tool_message = {
                 "role": "tool",
                 "tool_name": func_name,
                 "content": json.dumps(result),
-            })
+            }
+            # Each result must carry the id of ITS call; without it the normaliser gave every
+            # result the last call's id when one turn had several calls (#60).
+            if call.get("id"):
+                tool_message["tool_call_id"] = call["id"]
+            messages.append(tool_message)
+            if image:
+                pending_images.append((func_name, image))
+        # Images go after all tool messages, so every tool message directly follows its call.
+        for func_name, image in pending_images:
+            messages.append({"role": "user", "content": [
+                {"type": "text", "text": f"Image returned by the {func_name} tool:"},
+                {"type": "image_url", "image_url": {"url": f"data:{image['mimeType']};base64,{image['data']}"}},
+            ]})
 
     # Swedish: delivered straight to the user's Telegram chat (matches the Gemini arm).
     return "F.R.E.J.A. avbröt konversationen: för många funktionsanrop (loop limit nådd)."
 
 
 telegram_lock_file = None
+
+async def acknowledge_telegram_updates(client, get_updates_url, updates):
+    """Confirms a batch of updates with Telegram so they are never re-delivered.
+
+    Returns the next offset. Failure is logged but not fatal: the in-memory offset still
+    advances, so the worst case is the old behaviour (re-delivery only after a restart).
+    """
+    next_offset = max(u.get("update_id", 0) for u in updates) + 1
+    try:
+        await client.get(get_updates_url, params={"offset": next_offset, "timeout": 0}, timeout=10.0)
+    except Exception as e:
+        print(f"[TELEGRAM] Could not acknowledge updates up to offset {next_offset}: {e}")
+    return next_offset
+
 
 async def telegram_worker_loop():
     """Asynchronous Telegram Bot update polling loop."""
@@ -364,7 +455,15 @@ async def telegram_worker_loop():
                     
                 res_json = response.json()
                 updates = res_json.get("result", [])
-                
+
+                if updates:
+                    # Acknowledge the batch with Telegram BEFORE running any tools. Telegram only
+                    # marks updates as delivered when a later getUpdates sends a higher offset;
+                    # if a tool restarts the process (system_update) before the next poll, the
+                    # in-memory offset is lost and the same message would be re-delivered and
+                    # re-executed on every start. At-most-once is the safe choice for tools.
+                    await acknowledge_telegram_updates(client, url, updates)
+
                 for update in updates:
                     update_id = update.get("update_id")
                     offset = update_id + 1
@@ -375,6 +474,8 @@ async def telegram_worker_loop():
                         
                     chat = message.get("chat", {})
                     chat_id = str(chat.get("id"))
+                    sender_id = str((message.get("from") or {}).get("id", ""))
+                    chat_type = chat.get("type", "private")
                     text = message.get("text", "")
                     
                     if not text:
@@ -393,7 +494,15 @@ async def telegram_worker_loop():
                     if len(recent_messages) > 10:
                         recent_messages.pop(0)
                     
-                    # Enforce chat ID authorization check
+                    # Enforce chat ID authorization check. In a group chat the chat id alone
+                    # would let every member drive tools, so the sender must also be the
+                    # owner (freja_telegram_user_id, defaulting to the configured chat id) (#59.3).
+                    if chat_id == auth_chat_id and chat_type != "private":
+                        allowed_sender = (get_api_key('freja_telegram_user_id') or "").strip()
+                        if not allowed_sender or sender_id != allowed_sender:
+                            print(f"[TELEGRAM] Ignoring group message from sender {sender_id or 'unknown'}: "
+                                  "set 'freja_telegram_user_id' to the owner's Telegram user id to allow it.")
+                            continue
                     if chat_id != auth_chat_id:
                         print(f"[TELEGRAM] Unauthorized access attempt from chat_id {chat_id} (Configured: {auth_chat_id})")
                         if chat_id not in _warned_unauthorized_chats:
@@ -407,13 +516,7 @@ async def telegram_worker_loop():
                         
                     # Save user message to persistent DB history
                     try:
-                        with get_db_connection() as conn:
-                            cursor = conn.cursor()
-                            cursor.execute('''
-                                INSERT INTO chat_history (user_id, sender, content, timestamp, channel)
-                                VALUES (?, ?, ?, ?, ?)
-                            ''', (1, "user", text, datetime.datetime.now().isoformat(), "telegram"))
-                            conn.commit()
+                        append_chat_message(1, "user", text, "telegram")
                     except Exception as db_err:
                         print(f"[TELEGRAM] Error saving user message to database: {db_err}")
 
@@ -550,13 +653,7 @@ async def telegram_worker_loop():
                     
                     # Save assistant response to persistent DB history
                     try:
-                        with get_db_connection() as conn:
-                            cursor = conn.cursor()
-                            cursor.execute('''
-                                INSERT INTO chat_history (user_id, sender, content, timestamp, channel)
-                                VALUES (?, ?, ?, ?, ?)
-                            ''', (1, "assistant", reply_text, datetime.datetime.now().isoformat(), "telegram"))
-                            conn.commit()
+                        append_chat_message(1, "assistant", reply_text, "telegram")
                     except Exception as db_err:
                         print(f"[TELEGRAM] Error saving assistant response to database: {db_err}")
 

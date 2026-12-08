@@ -1,3 +1,4 @@
+import threading
 import time
 import uuid
 from fastapi import APIRouter, HTTPException, Request, BackgroundTasks, Depends
@@ -5,6 +6,7 @@ from backend.services.tool_registry import TOOL_DECLARATIONS, TOOL_PERMISSION_KE
 from backend.database import get_api_key
 from backend.routes.auth import get_current_user_from_token, require_admin
 from backend.models import User
+from backend.errors import internal_error
 
 router = APIRouter()
 
@@ -28,8 +30,24 @@ def prune_old_tool_tasks():
 # permission-gateway prompt (the "allow once" button). Keeps the authoritative
 # permission check server-side instead of trusting a client-supplied flag, while still
 # allowing one-off approvals that aren't persisted to the permanent allow-list.
+# grant key -> (expires_at, user_id). A bare float value is treated as a grant for the owner.
 ONE_TIME_GRANTS = {}
 ONE_TIME_GRANT_TTL_SECONDS = 120
+# Check-and-consume must be atomic, or two concurrent executions (HUD + Telegram, or two
+# worker threads) could both spend the same single-use grant (#108).
+_GRANTS_LOCK = threading.Lock()
+OWNER_USER_ID = 1
+
+
+def issue_one_time_grant(grant_key: str, user_id: int) -> None:
+    """Stores a single-use grant bound to the user who approved it (#77)."""
+    with _GRANTS_LOCK:
+        now = time.time()
+        for key, value in list(ONE_TIME_GRANTS.items()):
+            expiry = value[0] if isinstance(value, tuple) else value
+            if expiry < now:
+                ONE_TIME_GRANTS.pop(key, None)
+        ONE_TIME_GRANTS[grant_key] = (now + ONE_TIME_GRANT_TTL_SECONDS, user_id)
 
 
 def is_tool_permanently_allowed(name: str) -> bool:
@@ -51,13 +69,20 @@ def is_tool_permanently_allowed(name: str) -> bool:
         return False
 
 
-def consume_one_time_grant(grant_key: str) -> bool:
-    """Checks for and consumes a valid, unexpired one-time execution grant for this key."""
-    grant_expiry = ONE_TIME_GRANTS.get(grant_key)
-    if grant_expiry is None:
-        return False
-    del ONE_TIME_GRANTS[grant_key]
-    return time.time() <= grant_expiry
+def consume_one_time_grant(grant_key: str, user_id: int = OWNER_USER_ID) -> bool:
+    """Atomically checks for and consumes a valid, unexpired one-time grant for this key.
+
+    The grant is only spent by the user it was issued to; another user's call leaves it in
+    place and is refused (#77). The pop happens under a lock so it can be used once (#108)."""
+    with _GRANTS_LOCK:
+        value = ONE_TIME_GRANTS.get(grant_key)
+        if value is None:
+            return False
+        expiry, owner = value if isinstance(value, tuple) else (value, OWNER_USER_ID)
+        if owner != user_id:
+            return False
+        del ONE_TIME_GRANTS[grant_key]
+    return time.time() <= expiry
 
 
 def _is_git_push(name: str, args: dict) -> bool:
@@ -67,6 +92,16 @@ def _is_git_push(name: str, args: dict) -> bool:
     action_val = (args or {}).get("action")
     action_str = str(action_val).strip().lower() if action_val is not None else ""
     return name == "codex_git_ops" and action_str == "push"
+
+
+def _safe_tool_error(exc: BaseException) -> str:
+    """Bounded, secret-scrubbed text for a failed background tool task."""
+    try:
+        from backend.services.codex_service import redact_secrets
+        message = redact_secrets(str(exc))
+    except Exception:
+        message = ""
+    return f"{type(exc).__name__}: {message[:300]}" if message else type(exc).__name__
 
 
 def _grant_key(name: str, args: dict) -> str:
@@ -89,16 +124,43 @@ def _grant_key(name: str, args: dict) -> str:
     return name
 
 
-def is_tool_execution_authorized(name: str, args: dict = None) -> bool:
+# Actions whose permanent "Allow always" is stored per action instead of per tool (#21):
+# allowing run_windows_command open_url once must not also permanently allow run_cmd.
+# The tool-level setting still covers that tool's other actions.
+SEPARATELY_GATED_ACTIONS = {"run_windows_command": {"run_cmd"}}
+
+
+def action_permission_key(name: str, args: dict = None):
+    """Permission key for a separately gated action, else None."""
+    action = str((args or {}).get("action_type") or (args or {}).get("action") or "").strip().lower()
+    if action and action in SEPARATELY_GATED_ACTIONS.get(name, ()):
+        return f"freja_tool_{name}_{action}_allowed"
+    return None
+
+
+def is_call_permanently_allowed(name: str, args: dict = None) -> bool:
+    """Permanent allow for this specific call: the action's own key for a separately gated
+    action, the tool's key otherwise."""
+    action_key = action_permission_key(name, args)
+    if action_key:
+        try:
+            value = get_api_key(action_key)
+            return bool(value and value.strip().lower() == "true")
+        except Exception:
+            return False
+    return is_tool_permanently_allowed(name)
+
+
+def is_tool_execution_authorized(name: str, args: dict = None, user_id: int = OWNER_USER_ID) -> bool:
     """Server-side authority for whether a tool call may run right now."""
     args = args or {}
     grant_key = _grant_key(name, args)
     if _is_git_push(name, args):
         # Never satisfied by the permanent allow-list; always needs a fresh one-time grant.
-        return consume_one_time_grant(grant_key)
-    if is_tool_permanently_allowed(name):
+        return consume_one_time_grant(grant_key, user_id)
+    if is_call_permanently_allowed(name, args):
         return True
-    return consume_one_time_grant(grant_key)
+    return consume_one_time_grant(grant_key, user_id)
 
 async def run_tool_background(task_id: str, name: str, args: dict):
     try:
@@ -134,7 +196,9 @@ async def run_tool_background(task_id: str, name: str, args: dict):
         TOOL_TASKS[task_id] = {
             "status": "failed",
             "progress": 100,
-            "error": str(e),
+            # Shown in the HUD and handed back to the model, so only the exception type and a
+            # secret-scrubbed, bounded message (no tracebacks or paths beyond the message).
+            "error": _safe_tool_error(e),
             "created": (TOOL_TASKS.get(task_id) or {}).get("created", time.time())
         }
         print(f"[Tool Background] Task {task_id} ('{name}') failed: {e}")
@@ -171,7 +235,10 @@ async def post_execute_tool(request: Request, background_tasks: BackgroundTasks,
         if not name:
             raise HTTPException(status_code=400, detail="The tool name (name) is missing.")
 
-        if not is_tool_execution_authorized(name, args):
+        if not isinstance(args, dict):
+            raise HTTPException(status_code=400, detail="'args' must be a JSON object.")
+
+        if not is_tool_execution_authorized(name, args, user_id=_admin.id):
             raise HTTPException(
                 status_code=403,
                 detail=f"Permission is missing for the tool '{name}'. Approve it in Settings or via the permission prompt."
@@ -197,7 +264,7 @@ async def post_execute_tool(request: Request, background_tasks: BackgroundTasks,
         # (which keys off a 403) would never trigger.
         raise
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise internal_error("tools.post_execute_tool", e, 500)
 
 @router.get("/api/tools/status/{task_id}")
 async def get_tool_status(task_id: str, _admin: User = Depends(require_admin)):
@@ -222,8 +289,9 @@ async def post_grant_once(request: Request, current_user: User = Depends(get_cur
     args = body.get("args", {})
     if not name:
         raise HTTPException(status_code=400, detail="The tool name (name) is missing.")
-    grant_key = _grant_key(name, args)
-    ONE_TIME_GRANTS[grant_key] = time.time() + ONE_TIME_GRANT_TTL_SECONDS
+    if not isinstance(args, dict):
+        raise HTTPException(status_code=400, detail="'args' must be a JSON object.")
+    issue_one_time_grant(_grant_key(name, args), current_user.id)
     return {"status": "granted", "name": name, "expires_in": ONE_TIME_GRANT_TTL_SECONDS}
 
 @router.post("/api/tools/cancel_download")
@@ -235,5 +303,5 @@ async def post_cancel_download(_admin: User = Depends(require_admin)):
         return {"status": "cancelled"}
     except Exception as e:
         print(f"[Tools Route] Failed to call cancel_learning: {e}")
-        return {"status": "error", "error": str(e)}
+        return {"status": "error", "error": "Could not cancel the learning task."}
 

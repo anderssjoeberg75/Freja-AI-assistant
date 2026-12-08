@@ -144,6 +144,8 @@ async def exec_capture_screen(args: dict) -> dict:
         "ok": True,
         "width": snap.get("width"),
         "height": snap.get("height"),
-        "message": "Desktop screenshot captured successfully.",
+        "message": "Desktop screenshot captured; the image is attached for you to look at.",
+        # Tool loops turn this into an image part for the model (see split_attached_image).
+        "attach_image": {"mimeType": "image/jpeg", "data": snap.get("image_b64", "")},
     }
 

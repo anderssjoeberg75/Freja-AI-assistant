@@ -41,8 +41,9 @@ def test_roburformaai_schemas_are_valid():
 
 
 @pytest.mark.asyncio
-async def test_roburformaai_service_call_mcp_success():
+async def test_roburformaai_service_call_mcp_success(monkeypatch):
     """Test successful MCP tool invocation and JSON decoding."""
+    monkeypatch.setenv("FREJA_ROBURFORMAAI_API_KEY", "test-key")
     service = RoburformaAIService()
 
     fake_response = MagicMock()
@@ -80,8 +81,9 @@ async def test_roburformaai_service_call_mcp_success():
 
 
 @pytest.mark.asyncio
-async def test_roburformaai_service_call_mcp_error_handling():
+async def test_roburformaai_service_call_mcp_error_handling(monkeypatch):
     """Test error handling when MCP returns an error or HTTP non-200."""
+    monkeypatch.setenv("FREJA_ROBURFORMAAI_API_KEY", "test-key")
     service = RoburformaAIService()
 
     fake_response = MagicMock()

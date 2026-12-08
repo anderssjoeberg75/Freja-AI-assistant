@@ -77,7 +77,7 @@ registry.add(
         "properties": {
             "command": {
                 "type": "STRING",
-                "description": "The test command to run, e.g. 'pytest tests/test_file.py'. For security reasons, direct python/shell interpreter invocations (python, python3, py) are blocked in this channel - use a test runner such as pytest."
+                "description": "The test command to run, without a shell. Only 'pytest [flags] [paths]', 'python -m pytest ...' or 'python <file.py>' are accepted, e.g. 'pytest -q tests/test_file.py'. Allowed pytest flags: -q -v -vv -x -s -l --lf --ff --no-header --tb=... --maxfail=N -k EXPR."
             },
             "file_path": {
                 "type": "STRING",
@@ -85,7 +85,7 @@ registry.add(
             },
             "max_retries": {
                 "type": "INTEGER",
-                "description": "Maximum number of auto-repair attempts (default 3)."
+                "description": "Maximum number of auto-repair attempts (default 3, capped at 5)."
             }
         },
         "required": ["command", "file_path"]

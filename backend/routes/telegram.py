@@ -6,6 +6,7 @@ from backend.database import set_api_key
 from backend.models import User
 from backend.routes.auth import get_current_user_from_token
 from backend.services.telegram_service import get_telegram_config, recent_messages
+from backend.errors import internal_error
 
 router = APIRouter()
 
@@ -27,7 +28,7 @@ async def get_telegram_status(current_user: User = Depends(get_current_user_from
             "recent_messages": recent_messages
         }
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise internal_error("telegram.get_telegram_status", e, 500)
 
 @router.post("/api/telegram/config")
 async def post_telegram_config(request: Request, current_user: User = Depends(get_current_user_from_token)):
@@ -63,5 +64,5 @@ async def post_telegram_config(request: Request, current_user: User = Depends(ge
             }
         return {"status": "success", "message": "Telegram settings saved."}
     except Exception as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        raise internal_error("telegram.post_telegram_config", e, 400)
 

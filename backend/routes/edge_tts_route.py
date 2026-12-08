@@ -5,6 +5,7 @@ import hashlib
 import edge_tts
 from fastapi import APIRouter, HTTPException, Request, Response
 from backend.config import PROJECT_ROOT
+from backend.errors import internal_error
 
 router = APIRouter()
 
@@ -78,4 +79,4 @@ async def proxy_edge_tts(request: Request):
 
         return Response(content=bytes(audio_data), media_type="audio/mpeg")
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Edge TTS synthesis error: {e}")
+        raise internal_error("edge_tts_route.proxy_edge_tts", e, 500, public_message="Edge TTS synthesis error.")

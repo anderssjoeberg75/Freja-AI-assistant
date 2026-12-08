@@ -47,6 +47,23 @@ TOOL_PERMISSION_KEYS = registry.permission_keys
 EXECUTOR_MAP = registry.executor_map
 
 
+# A tool result may carry an image for the model under this key, as {"mimeType", "data"}.
+# Tool loops move it out of the JSON function response and attach it as an image part, so
+# the model actually sees the pixels (#34) instead of a base64 string or nothing at all.
+ATTACHED_IMAGE_KEY = "attach_image"
+
+
+def split_attached_image(result):
+    """Returns (result without the image, image dict or None)."""
+    if isinstance(result, dict) and isinstance(result.get(ATTACHED_IMAGE_KEY), dict):
+        image = result[ATTACHED_IMAGE_KEY]
+        if image.get("data"):
+            clean = {k: v for k, v in result.items() if k != ATTACHED_IMAGE_KEY}
+            clean["image"] = "attached to this message"
+            return clean, {"mimeType": image.get("mimeType", "image/jpeg"), "data": image["data"]}
+    return result, None
+
+
 async def execute_tool(name: str, args: dict, progress_callback=None) -> dict:
     """Dispatches a tool call through the registry (arg hygiene + optional schema validation).
 

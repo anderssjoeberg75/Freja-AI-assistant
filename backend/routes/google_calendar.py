@@ -14,6 +14,7 @@ from backend.models import User
 from backend.routes.auth import get_current_user
 from backend.origins import origin_of, is_allowed_origin
 from backend.services.sync_status import set_sync_state
+from backend.errors import internal_error
 
 router = APIRouter()
 
@@ -85,7 +86,7 @@ async def get_google_access_token(user_id: int = 1):
         return None
 
 
-def _google_configured_but_unreachable() -> bool:
+def _google_configured_but_unreachable(user_id: int = 1) -> bool:
     """True when a Google account IS configured but `get_google_access_token()` just
     returned None anyway - i.e. the refresh itself failed (revoked grant, expired token,
     network/5xx), not "no account connected". Callers that get None here must not treat it
@@ -93,22 +94,29 @@ def _google_configured_but_unreachable() -> bool:
     push/delete to a local-only no-op that reports success (see issue history on
     core_save_calendar_event / core_delete_calendar_event)."""
     return bool(
-        get_api_key('freja_google_calendar_client_id') and
-        get_api_key('freja_google_calendar_refresh_token')
+        get_api_key('freja_google_calendar_client_id', user_id=user_id) and
+        get_api_key('freja_google_calendar_refresh_token', user_id=user_id)
     )
 
 
-async def run_google_calendar_sync_task():
-    """Background task to sync calendar events from Google API or generate mock data."""
+# Rows a user owns. The admin (user 1) also owns legacy rows written before user_id existed.
+_OWNED_BY = "(user_id = ? OR (user_id IS NULL AND ? = 1))"
+
+
+async def run_google_calendar_sync_task(user_id: int = 1):
+    """Background task that mirrors user_id's Google Calendar into google_calendar_events.
+
+    Every SELECT/UPDATE/DELETE is scoped to that user's rows (#29): the cleanup deletes local
+    events missing from the fetch, so an unscoped sync would wipe other users' events."""
     try:
         await asyncio.sleep(1.5)  # Simulate network latency
-        access_token = await get_google_access_token()
+        access_token = await get_google_access_token(user_id=user_id)
 
         # `get_google_access_token` returns None both when nothing is configured and when a
         # configured refresh token fails (revoked, expired, network). Only the first case is
         # demo mode; treating the second as demo reported "success" for a sync that never
         # happened, so the user saw a green tick while their calendar silently went stale.
-        if not access_token and _google_configured_but_unreachable():
+        if not access_token and _google_configured_but_unreachable(user_id):
             raise Exception(
                 "Could not refresh the Google Calendar access token. "
                 "The authorization may have been revoked - reconnect the account in Settings."
@@ -157,17 +165,20 @@ async def run_google_calendar_sync_task():
             window_min = time_min[:10]
             window_max = time_max[:10]
             cursor.execute(
-                """SELECT google_event_id, id FROM google_calendar_events
-                   WHERE google_event_id IS NOT NULL
+                f"""SELECT google_event_id, id FROM google_calendar_events
+                   WHERE google_event_id IS NOT NULL AND {_OWNED_BY}
                      AND SUBSTR(start_time, 1, 10) >= ?
                      AND SUBSTR(start_time, 1, 10) <= ?""",
-                (window_min, window_max)
+                (user_id, user_id, window_min, window_max)
             )
             existing_mapping = {row[0]: row[1] for row in cursor.fetchall()}
 
             # Upserts must still match on any existing row, in or out of the window, so a
             # returned event never gets inserted a second time.
-            cursor.execute("SELECT google_event_id FROM google_calendar_events WHERE google_event_id IS NOT NULL")
+            cursor.execute(
+                f"SELECT google_event_id FROM google_calendar_events WHERE google_event_id IS NOT NULL AND {_OWNED_BY}",
+                (user_id, user_id),
+            )
             all_known_ids = {row[0] for row in cursor.fetchall()}
             
             synced_ids = set()
@@ -193,22 +204,22 @@ async def run_google_calendar_sync_task():
                 
                 if g_id in all_known_ids:
                     # Update
-                    cursor.execute('''
+                    cursor.execute(f'''
                         UPDATE google_calendar_events 
                         SET summary = ?, description = ?, start_time = ?, end_time = ?, location = ?
-                        WHERE google_event_id = ?
-                    ''', (summary, description, start_time, end_time, location, g_id))
+                        WHERE google_event_id = ? AND {_OWNED_BY}
+                    ''', (summary, description, start_time, end_time, location, g_id, user_id, user_id))
                 else:
                     # Insert
                     cursor.execute('''
-                        INSERT INTO google_calendar_events (google_event_id, summary, description, start_time, end_time, location)
-                        VALUES (?, ?, ?, ?, ?, ?)
-                    ''', (g_id, summary, description, start_time, end_time, location))
+                        INSERT INTO google_calendar_events (user_id, google_event_id, summary, description, start_time, end_time, location)
+                        VALUES (?, ?, ?, ?, ?, ?, ?)
+                    ''', (user_id, g_id, summary, description, start_time, end_time, location))
                     
             # Clean up events in SQLite database that were deleted on Google Calendar
             for g_id, db_id in existing_mapping.items():
                 if g_id not in synced_ids:
-                    cursor.execute("DELETE FROM google_calendar_events WHERE id = ?", (db_id,))
+                    cursor.execute(f"DELETE FROM google_calendar_events WHERE id = ? AND {_OWNED_BY}", (db_id, user_id, user_id))
                     
             conn.commit()
         set_sync_state("google_calendar", "success")
@@ -217,10 +228,10 @@ async def run_google_calendar_sync_task():
         set_sync_state("google_calendar", "error", str(e))
 
 @router.get("/api/google_calendar/sync")
-async def get_google_calendar_sync(background_tasks: BackgroundTasks):
-    """Triggers a background sync thread for Google Calendar."""
+async def get_google_calendar_sync(background_tasks: BackgroundTasks, current_user: User = Depends(get_current_user)):
+    """Triggers a background sync of the caller's own Google Calendar."""
     set_sync_state("google_calendar", "syncing")
-    background_tasks.add_task(run_google_calendar_sync_task)
+    background_tasks.add_task(run_google_calendar_sync_task, current_user.id)
     return {
         "status": "syncing",
         "message": "Google Calendar sync started in the background."
@@ -260,6 +271,33 @@ def sqlite3_row_factory(cursor, row):
         d[col[0]] = row[idx]
     return d
 
+def _clean_text(value) -> str:
+    """Coerce an optional body field to a stripped string (null -> "")."""
+    if value is None:
+        return ""
+    if not isinstance(value, str):
+        raise ValueError("Calendar fields must be strings.")
+    return value.strip()
+
+
+def normalize_event_time(value) -> str:
+    """Parse an ISO date/datetime and return naive 'YYYY-MM-DDTHH:MM:SS' local time.
+
+    Accepts 'YYYY-MM-DD', 'YYYY-MM-DDTHH:MM', with seconds, fractional seconds, 'Z' or an
+    offset. An offset is converted to local time before being dropped (#56).
+    """
+    text = _clean_text(value).replace(" ", "T", 1)
+    if text.endswith("Z") or text.endswith("z"):
+        text = text[:-1] + "+00:00"
+    try:
+        parsed = datetime.datetime.fromisoformat(text)
+    except ValueError as exc:
+        raise ValueError(f"Invalid date/time: {value!r}. Use YYYY-MM-DDTHH:MM:SS.") from exc
+    if parsed.tzinfo is not None:
+        parsed = parsed.astimezone(ZoneInfo("Europe/Stockholm")).replace(tzinfo=None)
+    return parsed.replace(microsecond=0).strftime("%Y-%m-%dT%H:%M:%S")
+
+
 async def core_save_calendar_event(
     summary: str,
     start_time: str,
@@ -270,23 +308,23 @@ async def core_save_calendar_event(
     user_id: int = 1
 ) -> dict:
     """Saves (inserts or updates) a calendar event, pushing to Google API if authorized."""
-    summary = summary.strip()
-    description = description.strip()
-    start_time = start_time.strip()
-    end_time = end_time.strip()
-    location = location.strip()
+    summary = _clean_text(summary)
+    description = _clean_text(description)
+    location = _clean_text(location)
 
-    if not summary or not start_time or not end_time:
+    if not summary or not _clean_text(start_time) or not _clean_text(end_time):
         raise ValueError("A title, start time and end time are required.")
 
-    # Clean ISO timezone offset if present
-    if len(start_time) > 19:
-        start_time = start_time[:19]
-    if len(end_time) > 19:
-        end_time = end_time[:19]
+    # Normalize to a naive local 'YYYY-MM-DDTHH:MM:SS' (#56). Inputs may or may not carry
+    # seconds or an offset; appending ':00' to the raw string produced invalid RFC3339.
+    start_time = normalize_event_time(start_time)
+    end_time = normalize_event_time(end_time)
+    if end_time < start_time:
+        raise ValueError("The end time must not be before the start time.")
 
-    access_token = await get_google_access_token()
-    if not access_token and _google_configured_but_unreachable():
+    # The caller's own Google account, never the admin's (#29).
+    access_token = await get_google_access_token(user_id=user_id)
+    if not access_token and _google_configured_but_unreachable(user_id):
         # A configured-but-broken connection (revoked/expired grant, transient network/5xx)
         # must not silently downgrade to a local-only save that reports success - that's
         # exactly how a booked PT session could exist in the DB with nothing on the real
@@ -318,8 +356,8 @@ async def core_save_calendar_event(
                 "summary": summary,
                 "description": description,
                 "location": location,
-                "start": {"dateTime": f"{start_time}:00", "timeZone": "Europe/Stockholm"},
-                "end": {"dateTime": f"{end_time}:00", "timeZone": "Europe/Stockholm"}
+                "start": {"dateTime": start_time, "timeZone": "Europe/Stockholm"},
+                "end": {"dateTime": end_time, "timeZone": "Europe/Stockholm"}
             }
             
             # A failed push here must not fall through to the "success" return below - a
@@ -393,8 +431,8 @@ async def core_delete_calendar_event(db_id: int, user_id: int = 1) -> dict:
         # succeeds (e.g. trainer.py's replace-don't-stack booking) rely on that to avoid
         # deleting the row for an event that is still live on the user's calendar.
         if google_event_id:
-            access_token = await get_google_access_token()
-            if not access_token and _google_configured_but_unreachable():
+            access_token = await get_google_access_token(user_id=user_id)
+            if not access_token and _google_configured_but_unreachable(user_id):
                 # Same rule as core_save_calendar_event: a broken (not "unconnected") Google
                 # link must not be treated as "nothing to delete on Google" - that would
                 # delete the local row while the event is still live (issue #58).
@@ -426,14 +464,14 @@ async def core_delete_calendar_event(db_id: int, user_id: int = 1) -> dict:
 
 @router.get("/api/google_calendar/data")
 async def get_google_calendar_data(
-    days: int = Query(30, description="Range of days to retrieve events for"),
+    days: int = Query(30, ge=1, le=365, description="Range of days to retrieve events for"),
     current_user: User = Depends(get_current_user)
 ):
     """Retrieves cached calendar events from the local SQLite database."""
     try:
         return core_get_calendar_data(days, user_id=current_user.id)
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise internal_error("google_calendar.get_google_calendar_data", e, 500)
 
 @router.post("/api/google_calendar/data")
 async def post_google_calendar_data(
@@ -442,8 +480,15 @@ async def post_google_calendar_data(
 ):
     """Saves (inserts or updates) a calendar event, pushing to Google API if authorized."""
     try:
-        body = await request.json()
+        try:
+            body = await request.json()
+        except Exception:
+            raise HTTPException(status_code=400, detail="The request body must be valid JSON.")
+        if not isinstance(body, dict):
+            raise HTTPException(status_code=400, detail="The request body must be a JSON object.")
         db_id = body.get("id")
+        if db_id is not None and (isinstance(db_id, bool) or not isinstance(db_id, int)):
+            raise HTTPException(status_code=400, detail="'id' must be an integer.")
         summary = body.get("summary", "")
         description = body.get("description", "")
         start_time = body.get("start_time", "")
@@ -462,11 +507,11 @@ async def post_google_calendar_data(
     except ValueError as val_err:
         raise HTTPException(status_code=400, detail=str(val_err))
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise internal_error("google_calendar.post_google_calendar_data", e, 500)
 
+# DELETE only: the old GET alias let a plain link (e.g. a prompt-injected markdown link in a
+# chat reply) delete an event with one click (#27).
 @router.delete("/api/google_calendar/delete")
-@router.get("/api/google_calendar/delete")  # kept for older clients; DELETE is preferred so
-# the access token can't end up in a query string (server logs, browser history, Referer)
 async def delete_google_calendar_event(
     id: int = Query(..., description="ID of the event to delete"),
     current_user: User = Depends(get_current_user)
@@ -477,7 +522,7 @@ async def delete_google_calendar_event(
     except ValueError as val_err:
         raise HTTPException(status_code=404, detail=str(val_err))
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise internal_error("google_calendar.delete_google_calendar_event", e, 500)
 
 class GoogleExchangeRequest(BaseModel):
     code: str
@@ -655,6 +700,6 @@ async def post_google_calendar_exchange(body: GoogleExchangeRequest, current_use
         return {"status": "success", "message": "Google Calendar-konto har kopplats."}
         
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise internal_error("google_calendar.post_google_calendar_exchange", e, 500)
 
 

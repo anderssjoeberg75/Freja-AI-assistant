@@ -19,6 +19,7 @@ from backend.config import PROJECT_ROOT, DB_FILE
 from backend.database import get_all_api_keys, get_api_key, set_api_key
 from backend.models import User
 from backend.routes.auth import get_current_user, get_current_user_from_token, require_admin
+from backend.errors import internal_error
 
 router = APIRouter()
 
@@ -53,8 +54,15 @@ def add_system_log(level: str, message: str):
     SYSTEM_LOGS.append(entry)
     try:
         record = logging.LogRecord("freja.system", getattr(logging, level.upper(), logging.INFO), "", 0, json.dumps(entry), (), None)
-        _file_handler.emit(record)
-        _file_handler.close()
+        # Hold the handler lock: calling emit()/close() from several threads without it could
+        # interleave lines and race the rollover (PermissionError on Windows) (#49). The file
+        # is closed after each write so it is never held open (log rotation, external cleanup).
+        _file_handler.acquire()
+        try:
+            _file_handler.emit(record)
+            _file_handler.close()
+        finally:
+            _file_handler.release()
     except Exception:
         pass
 
@@ -80,7 +88,7 @@ class MemoryLogHandler(logging.Handler):
     def emit(self, record):
         try:
             msg = self.format(record)
-            sanitized = re.sub(r'([?&](?:token|key|password|secret)=)[^&\s]+', r'\1[REDACTED]', msg)
+            sanitized = re.sub(r'([?&][^=&\s]*(?:token|key|password|secret|code)=)[^&\s]+', r'\1[REDACTED]', msg)
             add_system_log(record.levelname, sanitized)
         except Exception:
             pass
@@ -91,11 +99,13 @@ logging.getLogger("freja").addHandler(log_handler)
 logging.getLogger("uvicorn.access").addHandler(log_handler)
 
 @router.get("/api/keys")
-async def get_keys(unmask: bool = Query(False, description="Unmask sensitive keys"), current_user: User = Depends(get_current_user)):
+async def get_keys(unmask: bool = Query(False, description="Unmask sensitive keys"), current_user: User = Depends(require_admin)):
+    # Admin only (#13): the store holds shared/global secrets (user_id IS NULL rows) and
+    # security-relevant settings, and the lookup falls back to those shared rows.
     try:
         return get_all_api_keys(unmask=unmask, user_id=current_user.id)
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise internal_error("settings.get_keys", e, 500)
 
 # Keys this endpoint must never accept a write for: the app's own auth credential (writing
 # it rotates the token every integration and the legitimate owner relies on, or lets whoever
@@ -103,7 +113,12 @@ async def get_keys(unmask: bool = Query(False, description="Unmask sensitive key
 # itself (sync watermarks, the heartbeat's client identity, the Garmin backfill queue) that a
 # generic "save my settings" call was never meant to touch or corrupt.
 _PROTECTED_KEY_NAMES = {"freja_access_token"}
-_PROTECTED_KEY_PREFIXES = ("last_sync_", "freja_client_")
+# login_* rows are web-login credentials, managed only through /api/learning/credentials (#59).
+_PROTECTED_KEY_PREFIXES = ("last_sync_", "freja_client_", "login_")
+# Global, process-wide settings read at startup by backend/config.py. Only the administrator
+# may write them; the JWT signing secret is managed by the app itself and never written here.
+_ADMIN_ONLY_KEY_NAMES = {"freja_database_url"}
+_NEVER_WRITABLE_KEY_NAMES = {"freja_jwt_secret"}
 
 
 def _is_protected_key(key_name: str) -> bool:
@@ -111,15 +126,27 @@ def _is_protected_key(key_name: str) -> bool:
 
 
 @router.post("/api/keys")
-async def post_keys(request: Request, current_user: User = Depends(get_current_user)):
+async def post_keys(request: Request, current_user: User = Depends(require_admin)):
     try:
         data = await request.json()
-        blocked = [k for k in data if _is_protected_key(k)]
+        if not isinstance(data, dict):
+            raise HTTPException(status_code=400, detail="Expected a JSON object of setting names to values.")
+        # Validate the whole payload before writing anything, so a bad value can't leave the
+        # store half-updated (#17).
+        bad_types = sorted(k for k, v in data.items() if not isinstance(k, str) or not (v is None or isinstance(v, str)))
+        if bad_types:
+            raise HTTPException(status_code=400, detail=f"Setting values must be strings: {', '.join(bad_types)}.")
+        blocked = [
+            k for k in data
+            if _is_protected_key(k)
+            or k in _NEVER_WRITABLE_KEY_NAMES
+            or (k in _ADMIN_ONLY_KEY_NAMES and current_user.id != 1)
+        ]
         if blocked:
             raise HTTPException(status_code=400, detail=f"These settings cannot be changed here: {', '.join(sorted(blocked))}.")
         for key_name, key_value in data.items():
             # Skip saving if client sends back masked placeholder
-            if key_value in ("[MASKED]", "configured") or (key_value and key_value.startswith("••••")):
+            if key_value is None or key_value in ("[MASKED]", "configured") or key_value.startswith("••••"):
                 continue
             set_api_key(key_name, key_value, user_id=current_user.id)
         add_system_log("INFO", f"Settings saved to database for user {current_user.id}.")
@@ -128,7 +155,7 @@ async def post_keys(request: Request, current_user: User = Depends(get_current_u
         raise
     except Exception as e:
         add_system_log("ERROR", f"Error while saving settings: {e}")
-        raise HTTPException(status_code=400, detail=str(e))
+        raise internal_error("settings.post_keys", e, 400)
 
 
 def build_token_qr_payload(base_url: str, token: str) -> str:
@@ -197,7 +224,7 @@ async def update_from_github(current_user: User = Depends(get_current_user_from_
         }
     except Exception as e:
         add_system_log("ERROR", f"Uppdateringsfel: {e}")
-        raise HTTPException(status_code=500, detail=f"Uppdateringsfel: {str(e)}")
+        raise internal_error("settings.update_from_github", e, 500, public_message="Update failed - see the server log.")
 
 
 @router.get("/api/system/logs")
@@ -251,6 +278,10 @@ async def client_heartbeat(request: Request, _user: User = Depends(get_current_u
     """Periodic endpoint called by the Web HUD client to report activity."""
     global LAST_HEARTBEAT_TIME, LAST_HEARTBEAT_INFO, LAST_CLIENT_HOSTNAME
     import time
+    if _user.id != 1:
+        # Only the owner's HUD describes "the client" in Freja's system prompt; another
+        # account must not rewrite the admin's host and OS (#48).
+        return {"status": "ok"}
     LAST_HEARTBEAT_TIME = time.time()
     LAST_HEARTBEAT_INFO = request.headers.get("user-agent", "Unknown browser")
     

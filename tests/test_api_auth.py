@@ -37,11 +37,10 @@ def test_api_auth_valid_bearer_token():
     from backend.routes.auth import create_access_token
     from backend.database import get_db_session
     from backend.models import User
-    # The middleware only accepts JWTs of existing, active users; a fresh database (CI)
-    # has no user 1 yet, so create it like a real sign-up would.
+    # The middleware only accepts JWTs for an existing, active user (#17): create user 1.
     with get_db_session() as db:
         if not db.query(User).filter(User.id == 1).first():
-            db.add(User(id=1, email="test@freja.local", password_hash="", name="Admin", is_active=1))
+            db.add(User(id=1, email="admin@freja.local", password_hash="", name="Admin", is_active=1))
             db.commit()
     client = TestClient(app)
     valid_jwt = create_access_token(user_id=1, email="test@freja.local")
@@ -64,10 +63,11 @@ def test_api_keys_endpoint_supports_unmask(db_token):
     assert response.status_code == 200
     assert response.json().get("freja_gemini_apikey") == "••••••••"
     
-    # With unmask query param set to true
+    # unmask=true only reveals Freja's own access token; third-party secrets stay masked (#102).
     response = client.get("/api/keys?unmask=true", headers={"X-Freja-Token": db_token})
     assert response.status_code == 200
-    assert response.json().get("freja_gemini_apikey") == "test_gemini_key"
+    assert response.json().get("freja_gemini_apikey") == "••••••••"
+    assert response.json().get("freja_access_token") == db_token
 
 
 

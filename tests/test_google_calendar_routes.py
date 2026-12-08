@@ -48,7 +48,9 @@ def test_post_and_delete_google_calendar_event(auth_headers):
     assert event_id is not None
 
     # Delete created event
-    del_response = client.get(f"/api/google_calendar/delete?id={event_id}", headers=auth_headers)
+    # GET is no longer accepted for a state-changing delete (#27).
+    assert client.get(f"/api/google_calendar/delete?id={event_id}", headers=auth_headers).status_code in (404, 405)
+    del_response = client.delete(f"/api/google_calendar/delete?id={event_id}", headers=auth_headers)
     assert del_response.status_code == 200
     assert del_response.json().get("status") == "success"
 
@@ -86,7 +88,7 @@ async def test_sync_keeps_events_outside_the_fetched_window(monkeypatch):
         )
         conn.commit()
 
-    async def fake_token():
+    async def fake_token(user_id=1):
         return "REAL_LOOKING_TOKEN"
     monkeypatch.setattr(gcal, "get_google_access_token", fake_token)
 
@@ -155,7 +157,7 @@ async def test_save_and_delete_raise_when_google_configured_but_unreachable(monk
     set_api_key('freja_google_calendar_client_id', 'real-client-id')
     set_api_key('freja_google_calendar_refresh_token', 'real-refresh-token')
     try:
-        async def broken_token():
+        async def broken_token(user_id=1):
             return None
         monkeypatch.setattr(gcal, "get_google_access_token", broken_token)
 
@@ -205,7 +207,7 @@ async def test_sync_follows_pagination(monkeypatch):
 
     in_window = (datetime.date.today() + datetime.timedelta(days=3)).strftime('%Y-%m-%d')
 
-    async def fake_token():
+    async def fake_token(user_id=1):
         return "REAL_LOOKING_TOKEN"
     monkeypatch.setattr(gcal, "get_google_access_token", fake_token)
 

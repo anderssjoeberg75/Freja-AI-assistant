@@ -80,6 +80,11 @@ FrejaUIController.prototype.loadToolsMetadata = function() {
 };
 
 FrejaUIController.prototype.handleToolCall = async function(call) {
+    // Nothing runs while the Face Lock is engaged (#58).
+    if (window.FrejaFaceAuth && window.FrejaFaceAuth.state && window.FrejaFaceAuth.state.isLocked) {
+        this.writeLog(`TOOL CALL BLOCKED (HUD LOCKED): ${call.name}`, "warn");
+        return { error: "The HUD is locked; tools cannot run until it is unlocked." };
+    }
     this.writeLog(`TOOL CALL REQUESTED: ${call.name}`, "sys");
     if (window.FrejaIntelScanner) {
         window.FrejaIntelScanner.notifyToolStart(call.name, call.args);
@@ -106,8 +111,10 @@ FrejaUIController.prototype.handleToolCall = async function(call) {
             body: JSON.stringify({ name, args })
         });
         if (!res.ok) {
-            const err = await res.json();
-            throw new Error(err.detail || `HTTP ${res.status}`);
+            const err = await res.json().catch(() => ({}));
+            const error = new Error(err.detail || `HTTP ${res.status}`);
+            error.status = res.status;
+            throw error;
         }
         const responseData = await res.json();
         
@@ -176,12 +183,23 @@ FrejaUIController.prototype.handleToolCall = async function(call) {
     // check is only a UX convenience, not the authority.
     const isGitPush = call.name === "codex_git_ops" && (call.args?.action || "").toLowerCase() === "push";
 
-    // Check permission (either true/false from localStorage; default allow companion media and health query tools)
-    const storedPerm = localStorage.getItem(tool.permissionKey);
-    const isCompanionMedia = tool.name === "take_selfie" || tool.name === "send_video_message";
-    const isHealthQuery = tool.name === "roburformaai_query";
-    const isAllowed = !isGitPush && (storedPerm === "true" || (storedPerm === null && (isCompanionMedia || isHealthQuery)));
+    // run_windows_command run_cmd has its own "Allow always" key (#21), so permanently
+    // allowing e.g. open_url never also allows arbitrary commands. Mirrors
+    // action_permission_key() in backend/routes/tools.py, which is the authority.
+    const actionName = String(call.args?.action_type || call.args?.action || "").toLowerCase();
+    const permissionKey = (call.name === "run_windows_command" && actionName === "run_cmd")
+        ? "freja_tool_run_windows_command_run_cmd_allowed"
+        : tool.permissionKey;
 
+    // Check permission (true/false from localStorage). Companion media and the read-only
+    // RoburformaAI health query default to allowed while unset.
+    const storedPerm = localStorage.getItem(permissionKey);
+    const isDefaultAllowed = tool.name === "take_selfie" || tool.name === "send_video_message" || tool.name === "roburformaai_query";
+    const isAllowed = !isGitPush && (storedPerm === "true" || (storedPerm === null && isDefaultAllowed));
+
+    // The local "Allow always" flag is only a cache. If the backend (the authority) refuses
+    // with 403, the cached flag is stale: drop it and ask the user again (#49.10).
+    let needsPrompt = !isAllowed;
     if (isAllowed) {
         this.writeLog(`EXECUTING TOOL: ${tool.displayName}`, "sys");
         try {
@@ -196,19 +214,26 @@ FrejaUIController.prototype.handleToolCall = async function(call) {
             }
             return result;
         } catch (err) {
-            this.writeLog(`TOOL EXECUTION ERROR: ${err.message}`, "err");
-            if (window.FrejaIntelScanner) {
-                window.FrejaIntelScanner.notifyToolError(call.name, call.args, err.message);
+            if (err.status === 403) {
+                this.writeLog(`SERVER REFUSED CACHED PERMISSION FOR ${tool.displayName}. ASKING AGAIN.`, "warn");
+                if (storedPerm === "true") localStorage.removeItem(permissionKey);
+                needsPrompt = true;
+            } else {
+                this.writeLog(`TOOL EXECUTION ERROR: ${err.message}`, "err");
+                if (window.FrejaIntelScanner) {
+                    window.FrejaIntelScanner.notifyToolError(call.name, call.args, err.message);
+                }
+                return { error: `Execution failed: ${err.message}` };
             }
-            return { error: `Execution failed: ${err.message}` };
         }
-    } else {
+    }
+    if (needsPrompt) {
         // Permission is not granted, ask the user!
         this.writeLog(`PERMISSION REQUIRED FOR TOOL: ${tool.displayName}`, "warn");
         
         // We return a Promise that resolves when the user allows or denies
         const allowed = await new Promise((resolve) => {
-            this.appendPermissionRequest(tool, call.args, resolve, isGitPush);
+            this.appendPermissionRequest({ ...tool, permissionKey, toolPermissionKey: tool.permissionKey }, call.args, resolve, isGitPush);
         });
         
         if (allowed) {
@@ -314,21 +339,41 @@ FrejaUIController.prototype.appendPermissionRequest = function(tool, args, resol
     if (btnAllowAlways) btnAllowAlways.addEventListener('click', async () => {
         soundSynth.playClick();
         msgDiv.remove();
-        // Save always allowed locally (fast UI read) and persist server-side, since the
-        // backend is the authoritative enforcement point for /api/tools/execute.
-        localStorage.setItem(tool.permissionKey, "true");
+        // Persist server-side first: the backend is the authoritative enforcement point for
+        // /api/tools/execute. Cache the flag locally only once the server saved it (#49.10).
+        let saved = false;
         try {
-            await fetch('/api/keys', {
+            const res = await fetch('/api/keys', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ [tool.permissionKey]: "true" })
             });
+            saved = res.ok;
+            if (!res.ok) console.error(`Failed to persist tool permission to server: HTTP ${res.status}`);
         } catch (err) {
             console.error('Failed to persist tool permission to server:', err);
         }
-        // Sync UI checkbox if settings modal is open or loaded
+        if (saved) {
+            localStorage.setItem(tool.permissionKey, "true");
+        } else {
+            // Still honour the user's approval for this one call.
+            self.writeLog(`COULD NOT SAVE "ALLOW ALWAYS" FOR ${tool.name}. ALLOWING THIS CALL ONLY.`, "warn");
+            try {
+                await fetch('/api/tools/grant_once', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ name: tool.name, args })
+                });
+            } catch (err) {
+                console.error('Failed to register one-time tool grant:', err);
+            }
+            resolvePromise(true);
+            return;
+        }
+        // Sync UI checkbox if settings modal is open or loaded - only when the whole tool was
+        // allowed, not a separately gated action such as run_cmd.
         const chk = document.getElementById(`chk-tool-${tool.name}`);
-        if (chk) chk.checked = true;
+        if (chk && tool.permissionKey === (tool.toolPermissionKey || tool.permissionKey)) chk.checked = true;
         
         self.writeLog(`TOOL PERMISSION GRANTED: ${tool.name} (ALWAYS)`, "sys");
         resolvePromise(true);
