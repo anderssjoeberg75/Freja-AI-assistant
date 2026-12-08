@@ -304,6 +304,28 @@ def login(req: LoginRequest, request: Request):
         )
 
 
+class UnlockRequest(BaseModel):
+    access_token: str = Field(min_length=1, max_length=512)
+
+
+@router.post("/verify-unlock")
+def verify_unlock(req: UnlockRequest, request: Request, user: User = Depends(get_current_user_from_token)):
+    """Checks the access token typed on the HUD's Face Lock screen (#58).
+
+    The manual unlock used to open the HUD with no credential at all. The comparison is
+    constant-time and failures count towards the same rate limit as logins."""
+    import secrets
+    from backend.database import get_api_key
+    from backend.middleware.auth import _client_ip
+    ip = _client_ip(request)
+    _check_auth_rate_limit(f"unlock:{ip}", max_attempts=5, window_secs=300)
+    expected = (get_api_key("freja_access_token") or "").strip()
+    if not expected or not secrets.compare_digest(req.access_token.strip(), expected):
+        _record_auth_failure(f"unlock:{ip}")
+        raise HTTPException(status_code=401, detail="Wrong access token.")
+    return {"status": "unlocked"}
+
+
 @router.get("/me")
 def get_me(user: User = Depends(get_current_user_from_token)):
     return {

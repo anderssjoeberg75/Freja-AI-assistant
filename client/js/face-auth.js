@@ -218,21 +218,58 @@
                 <p id="face-auth-lock-msg">Look at the camera to unlock F.R.E.J.A. Neural Interface</p>
                 <div class="face-auth-confidence" id="face-auth-lock-score">SCANNING FOR BIOMETRIC SIGNATURE...</div>
                 
-                <button type="button" id="btn-face-unlock-bypass" class="hud-btn btn-secondary" style="margin-top: 8px;">
-                    <i class="fa-solid fa-unlock-keyhole"></i> Emergency Manual Unlock
-                </button>
+                <form id="face-auth-manual-form" style="display: flex; gap: 6px; margin-top: 8px; justify-content: center;">
+                    <input type="password" id="face-auth-manual-token" class="hud-input" autocomplete="off"
+                           placeholder="Access token" aria-label="Access token for manual unlock" style="min-width: 180px;">
+                    <button type="submit" id="btn-face-unlock-bypass" class="hud-btn btn-secondary">
+                        <i class="fa-solid fa-unlock-keyhole"></i> Manual Unlock
+                    </button>
+                </form>
+                <div id="face-auth-manual-error" class="face-auth-confidence" style="display: none; color: #ff3b30;"></div>
             </div>
         `;
         document.body.appendChild(el);
-        el.querySelector('#btn-face-unlock-bypass').addEventListener('click', () => {
-            unlockHud('manual bypass');
-            const chk = document.getElementById('chk-face-lock');
-            if (chk) chk.checked = false;
-            state.lockEnabled = false;
-            try { localStorage.setItem(STORAGE_LOCK_KEY, 'false'); } catch (e) {}
+        // Manual unlock needs Freja's access token, verified by the server (#58). It no longer
+        // switches the lock off permanently either.
+        el.querySelector('#face-auth-manual-form').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const input = document.getElementById('face-auth-manual-token');
+            const errEl = document.getElementById('face-auth-manual-error');
+            const token = (input && input.value || '').trim();
+            if (!token) return;
+            try {
+                const res = await fetch('/api/auth/verify-unlock', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ access_token: token })
+                });
+                if (res.ok) {
+                    if (input) input.value = '';
+                    if (errEl) errEl.style.display = 'none';
+                    unlockHud('manual unlock with access token');
+                } else {
+                    if (errEl) {
+                        errEl.textContent = res.status === 429 ? 'TOO MANY ATTEMPTS - TRY AGAIN LATER' : 'ACCESS DENIED';
+                        errEl.style.display = 'block';
+                    }
+                    log('manual unlock refused', 'warn');
+                }
+            } catch (err) {
+                if (errEl) { errEl.textContent = 'UNLOCK CHECK FAILED'; errEl.style.display = 'block'; }
+            }
         });
         state.overlay = el;
         return el;
+    };
+
+    // While locked, everything except the lock overlay is inert: no focus, no Tab+Enter into
+    // the query box, no clicks (#58). Voice and tool execution are gated in app.js/ui-tools.js.
+    const setPageInert = (inert) => {
+        for (const child of Array.from(document.body.children)) {
+            if (child.id === 'face-auth-overlay') continue;
+            if (inert) child.setAttribute('inert', '');
+            else child.removeAttribute('inert');
+        }
     };
 
     const lockHud = async () => {
@@ -246,6 +283,7 @@
         const title = document.getElementById('face-auth-lock-title');
         if (title) title.textContent = 'SYSTEM LOCKED';
         overlay.classList.add('active');
+        setPageInert(true);
 
         // Connect camera stream to lock screen viewport
         const video = await ensureCameraActive();
@@ -274,6 +312,7 @@
 
         setTimeout(() => {
             state.isLocked = false;
+            setPageInert(false);
             if (state.overlay) state.overlay.classList.remove('active');
             log(`HUD unlocked (${reason})`);
         }, 1200);
@@ -367,6 +406,12 @@
         }
         const video = document.getElementById('webcam-video');
         if (!video || !video.srcObject || video.readyState < 2 || (window.FrejaCamera && window.FrejaCamera.isScreenShare)) {
+            // No usable camera while the lock is on: turning the webcam off must not keep the
+            // HUD open forever, so treat it like an absent face (#58).
+            state.verified = false;
+            if (state.lockEnabled && !state.isLocked && (Date.now() - state.lastVerifiedAt > ABSENCE_LOCK_MS)) {
+                lockHud();
+            }
             return;
         }
         try {

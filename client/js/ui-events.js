@@ -133,9 +133,10 @@ FrejaUIController.prototype.bindEvents = function () {
 
     // Speech transcript callback trigger
     this.speech.transcriptCallback = (text) => {
+        if (window.FrejaFaceAuth && window.FrejaFaceAuth.state && window.FrejaFaceAuth.state.isLocked) return;
         self.writeLog(`HEARD: "${text}"`, "user");
         self.appendChatMessage("user", text, true);
-        self.processUserQuery(text);
+        self.enqueueUserQuery(text);
     };
 
     // Text query send form actions
@@ -151,7 +152,7 @@ FrejaUIController.prototype.bindEvents = function () {
 
         self.writeLog(`QUERY SUBMITTED: "${query}"`, "user");
         self.appendChatMessage("user", query, true);
-        self.processUserQuery(query);
+        self.enqueueUserQuery(query);
     };
 
     btnSendText.addEventListener('click', submitTextQuery);

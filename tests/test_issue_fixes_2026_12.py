@@ -192,3 +192,105 @@ def test_gemini_proxy_rejects_oversized_and_non_object_bodies():
     big = b'{"contents": "' + b"x" * (gemini_proxy.MAX_PAYLOAD_BYTES + 10) + b'"}'
     res = client.post("/api/gemini/generate", headers=headers, content=big)
     assert res.status_code == 413
+
+
+# --- #60.2: each tool result gets its own call's id -------------------------------------------
+
+def test_llama_normaliser_assigns_tool_call_ids_in_order():
+    from backend.services.ollama_client import _normalize_messages_for_llama
+    msgs = [
+        {"role": "user", "content": "x"},
+        {"role": "assistant", "content": "", "tool_calls": [
+            {"function": {"name": "a", "arguments": {}}}, {"function": {"name": "b", "arguments": {}}}]},
+        {"role": "tool", "content": "ra"},
+        {"role": "tool", "content": "rb"},
+    ]
+    out = _normalize_messages_for_llama(msgs)
+    ids = [tc["id"] for tc in out[1]["tool_calls"]]
+    assert [out[2]["tool_call_id"], out[3]["tool_call_id"]] == ids
+    assert ids[0] != ids[1]
+
+
+# --- #43 / #44: parallel Gemini calls, no failover after tools ran -------------------------------
+
+def test_gemini_loop_answers_every_parallel_call(monkeypatch):
+    from backend.services import telegram_service as ts
+    sent = []
+
+    class Resp:
+        def __init__(self, body):
+            self.status_code, self._body, self.text = 200, body, ""
+
+        def json(self):
+            return self._body
+
+    replies = [
+        {"candidates": [{"content": {"role": "model", "parts": [
+            {"functionCall": {"name": "get_weather", "args": {"city": "Stockholm"}}},
+            {"functionCall": {"name": "get_weather", "args": {"city": "Göteborg"}}}]}}]},
+        {"candidates": [{"content": {"role": "model", "parts": [{"text": "Klart"}]}}]},
+    ]
+
+    class Client:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        async def post(self, url, json=None, headers=None, timeout=None):
+            sent.append([dict(c) for c in json["contents"]])
+            return Resp(replies[len(sent) - 1])
+
+    async def fake_exec(name, args):
+        return {"ok": True, "city": args.get("city")}
+
+    monkeypatch.setattr(ts, "shared_client", lambda: Client())
+    monkeypatch.setattr(ts, "execute_tool", fake_exec)
+    monkeypatch.setattr("backend.routes.tools.is_tool_execution_authorized", lambda *a, **k: True)
+    out = asyncio.run(ts.query_gemini_with_tools([{"role": "user", "parts": [{"text": "väder"}]}], "k", "sp"))
+    assert out == "Klart"
+    function_turn = sent[1][-1]
+    assert function_turn["role"] == "function"
+    assert len(function_turn["parts"]) == 2
+
+
+def test_dispatch_does_not_fail_over_after_tools_ran(monkeypatch):
+    from backend.services import llm_client
+    monkeypatch.setattr(llm_client, "get_provider_preference", lambda: "auto")
+    calls = []
+
+    async def ollama():
+        raise llm_client.ToolsAlreadyExecutedError("timeout after post", ["publish_instagram_post"])
+
+    async def gemini():
+        calls.append("gemini")
+        return "x"
+
+    with pytest.raises(llm_client.ToolsAlreadyExecutedError):
+        asyncio.run(llm_client._dispatch("t", ollama, gemini))
+    assert calls == []
+
+
+# --- #58: manual Face Lock unlock needs the access token ------------------------------------------
+
+def test_verify_unlock_requires_the_access_token():
+    from fastapi.testclient import TestClient
+    from server import app
+    from backend.database import get_api_key
+    from backend.routes import auth as auth_routes
+    auth_routes._auth_failures.clear()
+    token = get_api_key("freja_access_token") or ""
+    client = TestClient(app)
+    headers = {"X-Freja-Token": token}
+    assert client.post("/api/auth/verify-unlock", headers=headers, json={"access_token": "nope"}).status_code == 401
+    assert client.post("/api/auth/verify-unlock", headers=headers, json={"access_token": token}).status_code == 200
+    auth_routes._auth_failures.clear()
+
+
+def test_face_lock_has_no_credential_free_unlock():
+    from pathlib import Path
+    js = (Path(__file__).resolve().parent.parent / "client" / "js" / "face-auth.js").read_text(encoding="utf-8")
+    assert "/api/auth/verify-unlock" in js
+    assert "unlockHud('manual bypass')" not in js
+    assert "setAttribute('inert'" in js

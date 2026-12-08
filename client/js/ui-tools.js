@@ -80,6 +80,11 @@ FrejaUIController.prototype.loadToolsMetadata = function() {
 };
 
 FrejaUIController.prototype.handleToolCall = async function(call) {
+    // Nothing runs while the Face Lock is engaged (#58).
+    if (window.FrejaFaceAuth && window.FrejaFaceAuth.state && window.FrejaFaceAuth.state.isLocked) {
+        this.writeLog(`TOOL CALL BLOCKED (HUD LOCKED): ${call.name}`, "warn");
+        return { error: "The HUD is locked; tools cannot run until it is unlocked." };
+    }
     this.writeLog(`TOOL CALL REQUESTED: ${call.name}`, "sys");
     if (window.FrejaIntelScanner) {
         window.FrejaIntelScanner.notifyToolStart(call.name, call.args);

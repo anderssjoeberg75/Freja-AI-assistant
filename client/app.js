@@ -351,6 +351,24 @@ class FrejaUIController {
     }
 
     /**
+     * Queues a user query so turns never overlap. processUserQuery mutates the shared
+     * gemini.history; two turns in flight interleaved a user message between a functionCall
+     * and its functionResponse and broke the conversation (#45). A new query still interrupts
+     * Freja's voice immediately, which also lets the previous turn finish.
+     * Nothing is processed while the Face Lock is engaged (#58).
+     */
+    enqueueUserQuery(text) {
+        if (window.FrejaFaceAuth && window.FrejaFaceAuth.state && window.FrejaFaceAuth.state.isLocked) {
+            this.writeLog("HUD LOCKED - QUERY IGNORED", "warn");
+            return Promise.resolve();
+        }
+        if (this.speech) this.speech.stopSpeaking("new-user-query");
+        const run = () => this.processUserQuery(text).catch(err => console.error("[FREJA] Query failed:", err));
+        this._queryChain = (this._queryChain || Promise.resolve()).then(run, run);
+        return this._queryChain;
+    }
+
+    /**
      * Executes conversational transactions, drawing replies and managing long-term memory encodes.
      */
     async processUserQuery(text) {

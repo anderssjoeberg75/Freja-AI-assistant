@@ -195,6 +195,12 @@ class FrejaSpeechEngine {
                 }
 
                 if (res.isFinal) {
+                    // With barge-in off the microphone also hears Freja's own voice; never
+                    // submit that as a new user query (self-transcription loop, #45).
+                    if (this.isSpeaking && !this.bargeInEnabled) {
+                        this.cancelEarlySubmit();
+                        continue;
+                    }
                     // The browser finalised first - use its (slightly more accurate) text.
                     this.cancelEarlySubmit();
                     handleFinalTranscript(transcript, confidence);
@@ -343,7 +349,38 @@ class FrejaSpeechEngine {
     /**
      * Immediately interrupts any ongoing ElevenLabs or native speech playback (Barge-In).
      */
+    /**
+     * Wraps a playback promise so stopSpeaking() can resolve it. Interrupting playback used to
+     * clear onended and leave `await speak()` hanging forever, which skipped the memory write
+     * for that exchange (#49).
+     */
+    _interruptible(executor) {
+        if (!this._pendingPlayback) this._pendingPlayback = new Set();
+        return new Promise((resolve, reject) => {
+            let settled = false;
+            const done = (value) => {
+                if (settled) return;
+                settled = true;
+                this._pendingPlayback.delete(done);
+                resolve(value);
+            };
+            this._pendingPlayback.add(done);
+            try {
+                const maybe = executor(done, reject);
+                if (maybe && typeof maybe.catch === 'function') {
+                    maybe.catch(err => { console.warn("[SPEECH] Playback failed:", err); done(); });
+                }
+            } catch (err) {
+                console.warn("[SPEECH] Playback failed:", err);
+                done();
+            }
+        });
+    }
+
     stopSpeaking(reason = "manual") {
+        if (this._pendingPlayback && this._pendingPlayback.size) {
+            for (const done of Array.from(this._pendingPlayback)) done();
+        }
         this.speechToken = (this.speechToken || 0) + 1;
         this.speechQueue = [];
         this.isDrainingQueue = false;
@@ -473,7 +510,7 @@ class FrejaSpeechEngine {
      * Plays a pre-decoded AudioBuffer immediately via Web Audio API.
      */
     playAudioBuffer(audioBuffer) {
-        return new Promise((resolve) => {
+        return this._interruptible((resolve) => {
             if (!soundSynth.initialized) soundSynth.init();
             soundSynth.resume();
 
@@ -540,7 +577,7 @@ class FrejaSpeechEngine {
             return { type: 'text', text: cleanText };
         });
 
-        return new Promise((resolve) => {
+        return this._interruptible((resolve) => {
             this.speechQueue.push({ text: cleanText, audioPromise, sessionToken, resolve });
             this.drainQueue();
         });
@@ -678,7 +715,7 @@ class FrejaSpeechEngine {
      */
     speakElevenLabs(text, wasListening) {
         const ELEVEN_MODEL = "eleven_turbo_v2_5";
-        return new Promise((resolve) => {
+        return this._interruptible((resolve) => {
             console.log("[ELEVENLABS] Requesting neural speech synthesis...");
             document.getElementById('vocal-status').textContent = "SPEAKING";
             document.getElementById('vocal-status').classList.add('active');
@@ -791,7 +828,7 @@ class FrejaSpeechEngine {
      * High-fidelity, native Swedish neural voices, zero-cost, unlimited characters.
      */
     speakEdgeTts(text, wasListening, voice = "sv-SE-SofieNeural", pitch = "-6Hz", rate = "-3%") {
-        return new Promise((resolve) => {
+        return this._interruptible((resolve) => {
             console.log(`[EDGE-TTS] Requesting neural speech synthesis (${voice}, pitch: ${pitch})...`);
             document.getElementById('vocal-status').textContent = "SPEAKING";
             document.getElementById('vocal-status').classList.add('active');
@@ -890,7 +927,7 @@ class FrejaSpeechEngine {
      * Zero-cost, local GPU-accelerated neural TTS.
      */
     speakVoiceStudio(text, wasListening, voice = "alloy") {
-        return new Promise((resolve) => {
+        return this._interruptible((resolve) => {
             console.log(`[VOICESTUDIO] Requesting local speech synthesis (voice: ${voice}) from 192.168.107.15:3900...`);
             document.getElementById('vocal-status').textContent = "SPEAKING";
             document.getElementById('vocal-status').classList.add('active');
@@ -996,7 +1033,7 @@ class FrejaSpeechEngine {
      * Synthesizes responses using the built-in browser SpeechSynthesisUtterance.
      */
     speakNative(text, wasListening) {
-        return new Promise((resolve) => {
+        return this._interruptible((resolve) => {
             if (!this.synth) {
                 resolve();
                 return;

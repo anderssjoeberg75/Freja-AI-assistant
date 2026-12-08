@@ -392,32 +392,35 @@ class GeminiClient {
                     const data = await response.json();
                     const candidate = data.candidates?.[0];
                     const parts = candidate?.content?.parts || [];
-                    const functionCallPart = parts.find(p => p.functionCall);
+                    const functionCalls = parts.filter(p => p.functionCall).map(p => p.functionCall);
 
-                    if (functionCallPart && functionCallPart.functionCall) {
-                        const call = functionCallPart.functionCall;
-                        console.log("[GEMINI] Function Call Requested:", call);
+                    if (functionCalls.length > 0) {
+                        console.log("[GEMINI] Function Call(s) Requested:", functionCalls);
                         toolTurns++;
 
                         this.history.push(candidate.content);
-                        const result = await window.uiController.handleToolCall(call);
-                        if (call.name === "google_search") {
-                            lastSearchResults = result?.results || (Array.isArray(result) ? result : null);
-                        } else if (call.name === "run_web_agent") {
-                            lastWebAgentResult = result;
-                        }
-
-                        // An image the tool returned (capture_screen) is sent as an inlineData part
-                        // next to the functionResponse so the model actually sees it (#34).
-                        let toolResult = result;
+                        // Gemini can request several functions in one turn; every call must be
+                        // answered, in order, in ONE function turn, or the next request is
+                        // rejected with HTTP 400 (#43). Images a tool returned (capture_screen)
+                        // go after the responses as inlineData parts so the model sees them (#34).
                         const responseParts = [];
-                        if (result && result.attach_image && result.attach_image.data) {
-                            const { attach_image, ...rest } = result;
-                            toolResult = { ...rest, image: "attached to this message" };
-                            responseParts.push({ inlineData: { mimeType: attach_image.mimeType || "image/jpeg", data: attach_image.data } });
+                        const imageParts = [];
+                        for (const call of functionCalls) {
+                            const result = await window.uiController.handleToolCall(call);
+                            if (call.name === "google_search") {
+                                lastSearchResults = result?.results || (Array.isArray(result) ? result : null);
+                            } else if (call.name === "run_web_agent") {
+                                lastWebAgentResult = result;
+                            }
+                            let toolResult = result;
+                            if (result && result.attach_image && result.attach_image.data) {
+                                const { attach_image, ...rest } = result;
+                                toolResult = { ...rest, image: "attached to this message" };
+                                imageParts.push({ inlineData: { mimeType: attach_image.mimeType || "image/jpeg", data: attach_image.data } });
+                            }
+                            responseParts.push({ functionResponse: { name: call.name, response: toolResult } });
                         }
-                        responseParts.unshift({ functionResponse: { name: call.name, response: toolResult } });
-                        this.history.push({ role: "function", parts: responseParts });
+                        this.history.push({ role: "function", parts: responseParts.concat(imageParts) });
                         payload.contents = this.history;
                     } else {
                         const textPart = parts.find(p => p.text);

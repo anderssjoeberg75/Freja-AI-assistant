@@ -12,6 +12,7 @@ from backend.database import append_chat_message, get_api_key
 from backend.config import PROJECT_ROOT
 
 from backend.services.reply_language import reply_language_name
+from backend.services.llm_client import ToolsAlreadyExecutedError
 from backend.services.tool_registry import TOOL_DECLARATIONS, execute_tool, split_attached_image
 if os.name == 'nt':
     import msvcrt
@@ -195,56 +196,63 @@ async def query_gemini_with_tools(contents, api_key, system_prompt):
         }
     }
     
+    executed = []  # names of tools that actually ran in this loop (#44)
     async with shared_client() as client:
         for iteration in range(5):
-            res = await client.post(url, json=payload, headers=gemini_client.gemini_headers(api_key), timeout=30.0)
+            try:
+                res = await client.post(url, json=payload, headers=gemini_client.gemini_headers(api_key), timeout=30.0)
+            except Exception as err:
+                if executed:
+                    raise ToolsAlreadyExecutedError(f"Gemini failed after tools ran: {err}", executed) from err
+                raise
             if res.status_code != 200:
-                raise Exception(f"Gemini API error (HTTP {res.status_code}): {gemini_client.scrub_secrets(res.text)}")
-                
+                err = Exception(f"Gemini API error (HTTP {res.status_code}): {gemini_client.scrub_secrets(res.text)}")
+                if executed:
+                    raise ToolsAlreadyExecutedError(str(err), executed) from err
+                raise err
+
             res_json = res.json()
             candidates = res_json.get("candidates", [])
             if not candidates:
                 # Swedish: delivered straight to the user's Telegram chat.
                 return "Inget svar returnerades från Gemini."
-                
+
             candidate = candidates[0]
             content = candidate.get("content", {})
             parts = content.get("parts", [])
-            
+
             # Append response to contents history
             payload["contents"].append(content)
-            
+
             func_calls = [p.get("functionCall") for p in parts if p.get("functionCall")]
             if not func_calls:
                 # We got a text response
                 text_parts = [p.get("text", "") for p in parts if p.get("text")]
                 return "".join(text_parts)
-                
-            # Handle function call
-            func_call = func_calls[0]
-            func_name = func_call.get("name")
-            func_args = func_call.get("args", {})
-            
+
+            # Gemini may ask for several functions in one turn. Every call must be answered,
+            # in order, in ONE function turn - answering only the first made the next request
+            # fail with "number of function response parts must equal ..." (#43).
             from backend.routes.tools import is_tool_execution_authorized
-            if not is_tool_execution_authorized(func_name, func_args):
-                print(f"[TELEGRAM BOT] Tool execution denied: {func_name} (unauthorized)")
-                result = {"error": f"Tool execution unauthorized: {func_name} is disabled by the owner."}
-            else:
-                result = await execute_tool(func_name, func_args)
-                
-            # Append function response to payload contents. An image a tool returns (e.g.
-            # capture_screen) goes in as an inlineData part next to it, so the model sees it.
-            result, image = split_attached_image(result)
-            response_parts = [{
-                "functionResponse": {
-                    "name": func_name,
-                    "response": {"result": result}
-                }
-            }]
-            if image:
-                response_parts.append({"inlineData": image})
-            payload["contents"].append({"role": "function", "parts": response_parts})
-            
+            response_parts = []
+            images = []
+            for func_call in func_calls:
+                func_name = func_call.get("name")
+                func_args = func_call.get("args", {}) or {}
+                if not is_tool_execution_authorized(func_name, func_args):
+                    print(f"[TELEGRAM BOT] Tool execution denied: {func_name} (unauthorized)")
+                    result = {"error": f"Tool execution unauthorized: {func_name} is disabled by the owner."}
+                else:
+                    result = await execute_tool(func_name, func_args)
+                    executed.append(func_name)
+                # An image a tool returns (e.g. capture_screen) goes in as an inlineData part
+                # after the responses, so the model sees it.
+                result, image = split_attached_image(result)
+                response_parts.append({"functionResponse": {"name": func_name, "response": {"result": result}}})
+                if image:
+                    images.append({"inlineData": image})
+            payload["contents"].append({"role": "function", "parts": response_parts + images})
+
     # Swedish: delivered straight to the user's Telegram chat (matches Freja's persona).
     return "F.R.E.J.A. avbröt konversationen: för många funktionsanrop (loop limit nådd)."
 
@@ -281,8 +289,14 @@ async def _telegram_tool_loop_ollama(contents, system_prompt):
     tools = ollama_client.gemini_tools_to_ollama(TOOL_DECLARATIONS)
     messages = _gemini_contents_to_ollama_messages(contents, system_prompt)
 
+    executed = []  # names of tools that actually ran in this loop (#44)
     for _ in range(5):
-        message = await ollama_client.chat_with_tools(messages, tools)
+        try:
+            message = await ollama_client.chat_with_tools(messages, tools)
+        except Exception as err:
+            if executed:
+                raise ToolsAlreadyExecutedError(f"Ollama failed after tools ran: {err}", executed) from err
+            raise
         messages.append(message)
 
         tool_calls = message.get("tool_calls") or []
@@ -290,6 +304,7 @@ async def _telegram_tool_loop_ollama(contents, system_prompt):
             # Swedish: delivered straight to the user's Telegram chat.
             return message.get("content", "") or "Inget svar returnerades från Ollama."
 
+        pending_images = []
         for call in tool_calls:
             fn = call.get("function", {})
             func_name = fn.get("name")
@@ -306,18 +321,27 @@ async def _telegram_tool_loop_ollama(contents, system_prompt):
                 result = {"error": f"Tool execution unauthorized: {func_name} is disabled by the owner."}
             else:
                 result = await execute_tool(func_name, func_args)
+                executed.append(func_name)
 
             result, image = split_attached_image(result)
-            messages.append({
+            tool_message = {
                 "role": "tool",
                 "tool_name": func_name,
                 "content": json.dumps(result),
-            })
+            }
+            # Each result must carry the id of ITS call; without it the normaliser gave every
+            # result the last call's id when one turn had several calls (#60).
+            if call.get("id"):
+                tool_message["tool_call_id"] = call["id"]
+            messages.append(tool_message)
             if image:
-                messages.append({"role": "user", "content": [
-                    {"type": "text", "text": f"Image returned by the {func_name} tool:"},
-                    {"type": "image_url", "image_url": {"url": f"data:{image['mimeType']};base64,{image['data']}"}},
-                ]})
+                pending_images.append((func_name, image))
+        # Images go after all tool messages, so every tool message directly follows its call.
+        for func_name, image in pending_images:
+            messages.append({"role": "user", "content": [
+                {"type": "text", "text": f"Image returned by the {func_name} tool:"},
+                {"type": "image_url", "image_url": {"url": f"data:{image['mimeType']};base64,{image['data']}"}},
+            ]})
 
     # Swedish: delivered straight to the user's Telegram chat (matches the Gemini arm).
     return "F.R.E.J.A. avbröt konversationen: för många funktionsanrop (loop limit nådd)."

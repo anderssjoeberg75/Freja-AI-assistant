@@ -123,6 +123,9 @@ def _normalize_messages_for_llama(messages: list) -> list:
     matching `tool_call_id` on `role: 'tool'` turns)."""
     normalized = []
     last_tool_call_id = "call_0"
+    # Ids of the latest assistant turn's calls, handed out in order to the tool messages that
+    # follow it, so with several calls each result is attributed to its own call (#60).
+    pending_ids = []
 
     for idx, msg in enumerate(messages or []):
         if not isinstance(msg, dict):
@@ -138,6 +141,9 @@ def _normalize_messages_for_llama(messages: list) -> list:
                 tc_id = tc_copy.get("id") or f"call_{idx}_{tc_idx}"
                 tc_copy["id"] = tc_id
                 last_tool_call_id = tc_id
+                if tc_idx == 0:
+                    pending_ids = []
+                pending_ids.append(tc_id)
                 tc_copy.setdefault("type", "function")
                 fn = dict(tc_copy.get("function") or {})
                 args = fn.get("arguments", {})
@@ -151,7 +157,11 @@ def _normalize_messages_for_llama(messages: list) -> list:
             normalized.append(new_msg)
         elif role == "tool":
             new_msg = dict(msg)
-            new_msg.setdefault("tool_call_id", last_tool_call_id)
+            if new_msg.get("tool_call_id"):
+                if new_msg["tool_call_id"] in pending_ids:
+                    pending_ids.remove(new_msg["tool_call_id"])
+            else:
+                new_msg["tool_call_id"] = pending_ids.pop(0) if pending_ids else last_tool_call_id
             normalized.append(new_msg)
         else:
             normalized.append(msg)
