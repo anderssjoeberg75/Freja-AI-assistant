@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, Query
 from backend.database import get_api_key
 from backend.models import User
 from backend.routes.auth import require_admin
+from backend.errors import internal_error
 
 router = APIRouter()
 
@@ -38,7 +39,7 @@ async def _forward_mem0_post(endpoint_path: str, request: Request) -> Response:
             response = await client.post(f"https://api.mem0.ai/v3/memories/{endpoint_path}", json=payload, headers=headers, timeout=30.0)
             return Response(content=response.content, status_code=response.status_code, media_type="application/json")
     except httpx.RequestError as e:
-        raise HTTPException(status_code=500, detail=f"Failed to communicate with Mem0 API: {str(e)}")
+        raise internal_error("mem0_proxy._forward_mem0_post", e, 500, public_message="Failed to communicate with Mem0 API.")
 
 @router.post("/api/mem0/add")
 async def proxy_mem0_add(request: Request, _admin: User = Depends(require_admin)):
@@ -69,7 +70,7 @@ async def proxy_mem0_delete(memory_id: str, _admin: User = Depends(require_admin
             response = await client.delete(f"https://api.mem0.ai/v3/memories/{memory_id}/", headers=headers, timeout=30.0)
             return Response(content=response.content, status_code=response.status_code, media_type="application/json")
     except httpx.RequestError as e:
-        raise HTTPException(status_code=500, detail=f"Failed to communicate with Mem0 API: {str(e)}")
+        raise internal_error("mem0_proxy.proxy_mem0_delete", e, 500, public_message="Failed to communicate with Mem0 API.")
 
 @router.delete("/api/mem0/wipe")
 async def proxy_mem0_wipe(user_id: str = Query(..., description="User ID to wipe memories for"), _admin: User = Depends(require_admin)):
@@ -91,5 +92,5 @@ async def proxy_mem0_wipe(user_id: str = Query(..., description="User ID to wipe
             )
             return Response(content=response.content, status_code=response.status_code, media_type="application/json")
     except httpx.RequestError as e:
-        raise HTTPException(status_code=500, detail=f"Failed to communicate with Mem0 API: {str(e)}")
+        raise internal_error("mem0_proxy.proxy_mem0_wipe", e, 500, public_message="Failed to communicate with Mem0 API.")
 

@@ -5,6 +5,7 @@ from backend.services.tool_registry import TOOL_DECLARATIONS, TOOL_PERMISSION_KE
 from backend.database import get_api_key
 from backend.routes.auth import get_current_user_from_token, require_admin
 from backend.models import User
+from backend.errors import internal_error
 
 router = APIRouter()
 
@@ -67,6 +68,16 @@ def _is_git_push(name: str, args: dict) -> bool:
     action_val = (args or {}).get("action")
     action_str = str(action_val).strip().lower() if action_val is not None else ""
     return name == "codex_git_ops" and action_str == "push"
+
+
+def _safe_tool_error(exc: BaseException) -> str:
+    """Bounded, secret-scrubbed text for a failed background tool task."""
+    try:
+        from backend.services.codex_service import redact_secrets
+        message = redact_secrets(str(exc))
+    except Exception:
+        message = ""
+    return f"{type(exc).__name__}: {message[:300]}" if message else type(exc).__name__
 
 
 def _grant_key(name: str, args: dict) -> str:
@@ -161,7 +172,9 @@ async def run_tool_background(task_id: str, name: str, args: dict):
         TOOL_TASKS[task_id] = {
             "status": "failed",
             "progress": 100,
-            "error": str(e),
+            # Shown in the HUD and handed back to the model, so only the exception type and a
+            # secret-scrubbed, bounded message (no tracebacks or paths beyond the message).
+            "error": _safe_tool_error(e),
             "created": (TOOL_TASKS.get(task_id) or {}).get("created", time.time())
         }
         print(f"[Tool Background] Task {task_id} ('{name}') failed: {e}")
@@ -224,7 +237,7 @@ async def post_execute_tool(request: Request, background_tasks: BackgroundTasks,
         # (which keys off a 403) would never trigger.
         raise
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise internal_error("tools.post_execute_tool", e, 500)
 
 @router.get("/api/tools/status/{task_id}")
 async def get_tool_status(task_id: str, _admin: User = Depends(require_admin)):
@@ -262,5 +275,5 @@ async def post_cancel_download(_admin: User = Depends(require_admin)):
         return {"status": "cancelled"}
     except Exception as e:
         print(f"[Tools Route] Failed to call cancel_learning: {e}")
-        return {"status": "error", "error": str(e)}
+        return {"status": "error", "error": "Could not cancel the learning task."}
 

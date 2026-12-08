@@ -68,7 +68,8 @@ async def test_check_health_keeps_the_api_key_out_of_the_failure_detail(monkeypa
     status = await gc.check_health()
     assert status["ok"] is False
     assert "SECRET_TEST_KEY" not in status["detail"]
-    assert "***" in status["detail"]
+    # The raw exception text never reaches the portal at all (#79).
+    assert "401 Unauthorized for url" not in status["detail"]
 
 
 @pytest.mark.asyncio

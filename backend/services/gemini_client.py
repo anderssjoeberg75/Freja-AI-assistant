@@ -5,6 +5,7 @@ codex_service, the gemini proxy route, and other services don't each hardcode
 the endpoint URL and model name.
 """
 
+import logging
 import re
 
 import httpx
@@ -12,6 +13,8 @@ from backend.services.http_client import shared_client
 from backend.services.json_repair import parse_llm_json
 
 from backend.database import get_api_key
+
+logger = logging.getLogger(__name__)
 
 DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
 GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/models"
@@ -78,8 +81,14 @@ async def check_health(timeout: float = 6.0) -> dict:
         async with shared_client() as client:
             resp = await client.get(GEMINI_BASE_URL, headers=gemini_headers(api_key), timeout=timeout)
             resp.raise_for_status()
+    except httpx.HTTPStatusError as e:
+        # Only the status code goes to the portal; the full error stays in the server log (#79).
+        logger.warning("Gemini health check got HTTP %s: %s", e.response.status_code, scrub_secrets(e))
+        status["detail"] = f"API rejected the request (HTTP {e.response.status_code}) - check the API key."
+        return status
     except Exception as e:
-        status["detail"] = f"API unreachable or key rejected: {scrub_secrets(e)}"
+        logger.warning("Gemini health check failed: %s", scrub_secrets(e))
+        status["detail"] = "API unreachable - see the server log for details."
         return status
 
     status["ok"] = True

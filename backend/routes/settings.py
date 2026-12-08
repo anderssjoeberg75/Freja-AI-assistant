@@ -19,6 +19,7 @@ from backend.config import PROJECT_ROOT, DB_FILE
 from backend.database import get_all_api_keys, get_api_key, set_api_key
 from backend.models import User
 from backend.routes.auth import get_current_user, get_current_user_from_token, require_admin
+from backend.errors import internal_error
 
 router = APIRouter()
 
@@ -97,7 +98,7 @@ async def get_keys(unmask: bool = Query(False, description="Unmask sensitive key
     try:
         return get_all_api_keys(unmask=unmask, user_id=current_user.id)
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise internal_error("settings.get_keys", e, 500)
 
 # Keys this endpoint must never accept a write for: the app's own auth credential (writing
 # it rotates the token every integration and the legitimate owner relies on, or lets whoever
@@ -146,7 +147,7 @@ async def post_keys(request: Request, current_user: User = Depends(require_admin
         raise
     except Exception as e:
         add_system_log("ERROR", f"Error while saving settings: {e}")
-        raise HTTPException(status_code=400, detail=str(e))
+        raise internal_error("settings.post_keys", e, 400)
 
 
 def build_token_qr_payload(base_url: str, token: str) -> str:
@@ -215,7 +216,7 @@ async def update_from_github(current_user: User = Depends(get_current_user_from_
         }
     except Exception as e:
         add_system_log("ERROR", f"Uppdateringsfel: {e}")
-        raise HTTPException(status_code=500, detail=f"Uppdateringsfel: {str(e)}")
+        raise internal_error("settings.update_from_github", e, 500, public_message="Update failed - see the server log.")
 
 
 @router.get("/api/system/logs")

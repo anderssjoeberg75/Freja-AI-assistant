@@ -14,6 +14,7 @@ from backend.models import User
 from backend.routes.auth import get_current_user
 from backend.origins import origin_of, is_allowed_origin
 from backend.services.sync_status import set_sync_state
+from backend.errors import internal_error
 
 router = APIRouter()
 
@@ -444,7 +445,7 @@ async def get_google_calendar_data(
     try:
         return core_get_calendar_data(days, user_id=current_user.id)
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise internal_error("google_calendar.get_google_calendar_data", e, 500)
 
 @router.post("/api/google_calendar/data")
 async def post_google_calendar_data(
@@ -473,7 +474,7 @@ async def post_google_calendar_data(
     except ValueError as val_err:
         raise HTTPException(status_code=400, detail=str(val_err))
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise internal_error("google_calendar.post_google_calendar_data", e, 500)
 
 # DELETE only: the old GET alias let a plain link (e.g. a prompt-injected markdown link in a
 # chat reply) delete an event with one click (#27).
@@ -488,7 +489,7 @@ async def delete_google_calendar_event(
     except ValueError as val_err:
         raise HTTPException(status_code=404, detail=str(val_err))
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise internal_error("google_calendar.delete_google_calendar_event", e, 500)
 
 class GoogleExchangeRequest(BaseModel):
     code: str
@@ -666,6 +667,6 @@ async def post_google_calendar_exchange(body: GoogleExchangeRequest, current_use
         return {"status": "success", "message": "Google Calendar-konto har kopplats."}
         
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise internal_error("google_calendar.post_google_calendar_exchange", e, 500)
 
 

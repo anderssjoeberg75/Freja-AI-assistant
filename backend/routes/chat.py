@@ -6,6 +6,7 @@ from backend.database import get_db_session
 from backend.models import User, ChatHistory
 from backend.routes.auth import get_current_user, require_admin
 from backend.services import converse_service
+from backend.errors import internal_error
 
 router = APIRouter()
 
@@ -47,7 +48,7 @@ def get_chat_history(
             for m in messages
         ]
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Database error: {str(e)}")
+        raise internal_error("chat.get_chat_history", e, 500)
 
 @router.post("/api/chat/message")
 def save_chat_message(
@@ -68,7 +69,7 @@ def save_chat_message(
             db.commit()
         return {"status": "success", "message": "Message saved to history."}
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Database error: {str(e)}")
+        raise internal_error("chat.save_chat_message", e, 500)
 
 @router.post("/api/chat/converse")
 async def converse(
@@ -83,7 +84,7 @@ async def converse(
         )
         return {"reply": reply}
     except converse_service.ProviderUnavailable as e:
-        raise HTTPException(status_code=503, detail=str(e))
+        raise internal_error("chat.converse", e, 503, public_message="No language model provider is available right now.")
     except Exception as e:
         msg = str(e)
         low = msg.lower()
@@ -92,7 +93,7 @@ async def converse(
                 status_code=503,
                 detail="Gemini-kvoten är slut just nu (spending cap). Bildanalys pausad tills kvoten återställs.",
             )
-        raise HTTPException(status_code=500, detail=f"Converse failed: {msg}")
+        raise internal_error("chat.converse", e, 500, public_message="Converse failed.")
 
 @router.post("/api/chat/clear")
 def clear_chat_history(current_user: User = Depends(get_current_user)):
@@ -107,5 +108,5 @@ def clear_chat_history(current_user: User = Depends(get_current_user)):
             db.commit()
         return {"status": "success", "message": "Chat history cleared."}
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Database error: {str(e)}")
+        raise internal_error("chat.clear_chat_history", e, 500)
 

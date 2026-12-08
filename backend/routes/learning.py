@@ -9,6 +9,7 @@ from backend.database import (
 from backend.crypto_utils import decrypt_value
 from backend.models import User
 from backend.routes.auth import get_current_user_from_token, require_admin
+from backend.errors import internal_error
 
 router = APIRouter()
 
@@ -43,7 +44,7 @@ async def get_learned_list(_admin: User = Depends(require_admin)):
             })
         return results
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise internal_error("learning.get_learned_list", e, 500)
 
 @router.delete("/api/learning/delete/{knowledge_id}")
 async def delete_learned_entry(knowledge_id: int, _admin: User = Depends(require_admin)):
@@ -63,7 +64,7 @@ async def delete_learned_entry(knowledge_id: int, _admin: User = Depends(require
     except HTTPException:
         raise
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise internal_error("learning.delete_learned_entry", e, 500)
 
 @router.get("/api/learning/credentials")
 async def get_learning_credentials(current_user: User = Depends(get_current_user_from_token)):
@@ -87,7 +88,7 @@ async def get_learning_credentials(current_user: User = Depends(get_current_user
             })
         return credentials
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise internal_error("learning.get_learning_credentials", e, 500)
 
 @router.post("/api/learning/credentials")
 async def post_learning_credentials(request: Request, current_user: User = Depends(get_current_user_from_token)):
@@ -116,7 +117,7 @@ async def post_learning_credentials(request: Request, current_user: User = Depen
 
         return {"status": "success", "message": f"Credentials for {domain} saved."}
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise internal_error("learning.post_learning_credentials", e, 500)
 
 @router.delete("/api/learning/credentials/{clean_domain}")
 async def delete_learning_credentials(clean_domain: str, current_user: User = Depends(get_current_user_from_token)):
@@ -136,4 +137,4 @@ async def delete_learning_credentials(clean_domain: str, current_user: User = De
     except HTTPException:
         raise
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise internal_error("learning.delete_learning_credentials", e, 500)
