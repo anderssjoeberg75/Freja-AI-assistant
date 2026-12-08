@@ -13,6 +13,15 @@ Status: `todo · in-progress · review · blocked · done` · Priority: `P1 · P
 
 ## Active
 
+### [T-123] GitHub issue sweep 2026-12: all open issues (#12-#108) + README rewrite
+- Owner: antigravity
+- Status: review
+- Priority: P1
+- Created-by: anders
+- Files: `backend/**`, `client/app.js`, `client/gemini.js`, `client/speech.js`, `client/js/ui-tools.js`, `client/js/ui-events.js`, `client/js/face-auth.js`, `client/google_callback.html`, `client/index.html`, `run_client.py`, `scripts/migrate_db.py`, `tests/**`, `README.md`
+- Spec: Merged the open fix branches (PRs #50, #61, #93) and fixed every remaining open issue: auth fallback removed, user-bound atomic one-time grants, XFF/lockout hardening, generic error details, prompt-injection framing + server policy block, web-agent SSRF/DNS-rebinding/task lock, Instagram OAuth bound to the initiating client, calendar time parsing, Telegram chunking/sender check, migrate_db safety, Face Lock really locking the HUD, restart via boot id, secret-file protection for coding tools, no shipped API keys. README rewritten. Backend suite green (580 passed, 6 skipped).
+- ▶ Antigravity prompt: "Pull main and visually verify in the running HUD on http://localhost:8888: (1) Face Lock - enable it, step away: the HUD must be inert (no typing, no voice) and the manual unlock must ask for the access token; (2) a tool permission prompt -> 'Allow always' persists and the tool runs; (3) 'Fetch latest code from GitHub' reloads only after the new server is up; (4) Google Calendar connect flow completes in google_callback.html without console errors; (5) no 404 for js/event-bus.js in the network tab. Report any regression on this board task."
+
 ### [T-122] RoburformaAI Health & Training MCP Tool Integration
 - Owner: antigravity
 - Status: done
