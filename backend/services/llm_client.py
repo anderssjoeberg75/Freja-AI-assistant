@@ -67,7 +67,7 @@ class ToolsAlreadyExecutedError(Exception):
     """Raised by a tool loop that fails AFTER at least one tool has run.
 
     Failing over would replay the whole conversation on the other provider, which then calls
-    the same tools again - a duplicate Instagram post, calendar event or git commit (#44).
+    the same tools again - a duplicate calendar event, message or git commit (#44).
     _dispatch never fails over on this error; it surfaces to the caller instead."""
 
     def __init__(self, message: str, executed_tools=None):

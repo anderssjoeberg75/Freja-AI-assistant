@@ -547,7 +547,6 @@ FrejaUIController.prototype.bindEvents = function () {
     wireToggleVisibility('btn-toggle-claude-key', 'key-claude_api_key');
     wireToggleVisibility('btn-toggle-eleven-key', 'key-elevenlabs_api_key');
     wireToggleVisibility('btn-toggle-mem0-settings-key', 'key-mem0_api_key');
-    wireToggleVisibility('btn-toggle-instagram-secret', 'key-freja_instagram_client_secret');
     wireToggleVisibility('btn-toggle-mem0-key', 'input-mem0-key');
 
     // Toggle Memory Vault Overlay modal

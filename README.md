@@ -3,7 +3,7 @@
 Freja is a self-hosted personal assistant with a browser HUD. It talks and listens, sees
 through your webcam or a shared screen, remembers things about you, and can act on your
 behalf through tools: Google Calendar, a Playwright browser agent, Windows automation,
-Instagram, Telegram, project workspaces and coding helpers.
+Telegram, project workspaces and coding helpers.
 
 It runs as **one local server**. `server.py` serves both the HUD and the FastAPI backend on
 `http://localhost:8888`. The language model runs either on your own `llama.cpp` /
@@ -112,7 +112,7 @@ Browser HUD (client/)  ──HTTP──▶  server.py :8888 ──▶ FastAPI ba
 | --- | --- |
 | `server.py` | Single entry point: serves the HUD and mounts the API. Waits for the port after a self-restart. |
 | `client/` | Vanilla HTML/CSS/JS HUD: `app.js` (controller), `gemini.js` (chat + tool loop), `speech.js` (TTS/STT, barge-in), `markdown.js` (safe rendering), `js/face-auth.js`, `js/hand-control.js`, `js/ui-*.js`. |
-| `backend/routes/` | API routes: auth, chat, LLM proxy (`gemini_proxy.py`), tools, settings, calendar, Instagram, Telegram, learning, projects, web agent, optics, TTS proxies. |
+| `backend/routes/` | API routes: auth, chat, LLM proxy (`gemini_proxy.py`), tools, settings, calendar, Telegram, learning, projects, web agent, optics, TTS proxies. |
 | `backend/services/` | `llm_client.py` (provider choice + failover), `gemini_client.py`, `ollama_client.py`, `tool_registry/` (all tools), `web_agent_service.py`, `telegram_service.py`, `codex_service.py`, `update_service.py`, ... |
 | `backend/database.py`, `models.py`, `migrations/` | SQLite by default; SQLAlchemy models and Alembic migrations. `scripts/migrate_db.py` copies data to PostgreSQL. |
 | `run_client.py` | Optional standalone HUD + `/api/` proxy (port 5000) for running the HUD on a different machine than the backend. |
@@ -135,7 +135,6 @@ Almost everything is configured in the HUD's **Settings** and stored in `keys.db
 | `freja_allowed_origins` | Extra browser origins trusted for CORS and OAuth redirects. |
 | `freja_telegram_bot_token`, `freja_telegram_chat_id`, `freja_telegram_user_id` | Telegram bot. In a group chat the sender must match `freja_telegram_user_id`. |
 | `freja_google_calendar_client_id` / `_client_secret` | Google Calendar OAuth (PKCE). |
-| `freja_instagram_client_id` / `_client_secret` / `freja_instagram_redirect_uri` | Instagram Graph API. Set the redirect URI explicitly when Freja is not reached via localhost. |
 | `freja_roburformaai_api_key` | RoburformaAI health/training data (no key is shipped). |
 | `freja_omniroute_api_key` | OmniRoute coding gateway (optional). |
 | `freja_tool_<name>_allowed` | "Allow always" flags for individual tools. |
@@ -189,7 +188,7 @@ that exact call (one-time grants are bound to the approving user and consumed at
 | Calendar | `manage_google_calendar` (list / create / edit / delete) |
 | Web | `google_search`, `get_weather`, `run_web_agent` (Playwright browser agent with an SSRF guard), `learn_topic`, `get_learned_knowledge` |
 | Desktop | `run_windows_command`, `capture_screen` |
-| Social | `publish_instagram_post`, `get_instagram_feed`, `get_instagram_post_comments`, `reply_to_instagram_comment`, `take_selfie`, `send_video_message` |
+| Media | `take_selfie`, `send_video_message` |
 | Health | `roburformaai_query`, `roburformaai_log_workout`, `roburformaai_log_body_metrics` |
 | Projects & code | `manage_projects`, `read_project_file`, `antigravity_coding_help`, `codex_audit_codebase`, `codex_run_and_fix`, `codex_git_ops`, `execute_codex_code`, `system_update` |
 
@@ -274,7 +273,6 @@ python -m pytest -q
 | Very slow replies on the local model | The model is on the CPU or `num_ctx` is too large; see [Language model providers](#language-model-providers). |
 | Every token / JWT is suddenly rejected | `keys.db` was moved without `.freja_secret.key`, or `FREJA_ENCRYPTION_KEY` changed. Freja logs this loudly and regenerates the access token; set up the affected integrations again. |
 | Telegram bot ignores messages | Check `freja_telegram_chat_id`; in a group, also set `freja_telegram_user_id`. |
-| Instagram "Connect" says to set a redirect URI | Set `freja_instagram_redirect_uri` to the callback URL registered with Meta. |
 | Camera does not start | Check the browser's camera permission for the HUD origin. |
 
 ---

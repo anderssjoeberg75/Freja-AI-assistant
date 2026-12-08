@@ -23,7 +23,6 @@ logger = logging.getLogger("freja.auth")
 # it server-side; they don't expose or mutate secrets by themselves.
 AUTH_EXEMPT_PATHS = {
     "/api/google_calendar/callback",
-    "/api/instagram/callback",
     "/api/auth/register",
     "/api/auth/login"
 }

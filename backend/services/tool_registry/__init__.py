@@ -7,7 +7,7 @@ Layout of this package (split out of a single 1800+ line tool_registry.py):
   _registry.py      - ToolRegistry / clean_schema - the decorator-based registry
                        infrastructure, shared by every domain submodule below.
   weather_search.py, health_data.py, calendar.py, trainer_tools.py, learning.py,
-  system.py, instagram.py, codex_aliases.py
+  system.py, codex_aliases.py
                     - one `exec_*` coroutine per tool, each registered once via
                       `@registry.register(...)` (or `registry.add(...)` for codex_aliases,
                       which wraps executors defined in backend.services.codex_service).
@@ -31,7 +31,7 @@ from ._registry import registry, ToolRegistry, clean_schema, _params_from_pydant
 
 from . import (
     weather_search, calendar, learning, system,
-    instagram, codex_aliases, workspace_web_tools,
+    codex_aliases, workspace_web_tools,
     companion_media, roburformaai,
 )
 

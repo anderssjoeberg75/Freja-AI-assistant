@@ -56,7 +56,7 @@ def test_post_keys_rejects_non_string_without_partial_write(admin_headers):
     assert get_api_key("freja_test_partial_a") == "before"
 
 
-# --- #28: learned knowledge and Instagram disconnect are admin-only ------------------------
+# --- #28: learned knowledge is admin-only ------------------------------------------------
 
 def test_non_admin_cannot_delete_learned_knowledge(non_admin_headers):
     entry_id = _add_learned()
@@ -68,14 +68,6 @@ def test_non_admin_cannot_delete_learned_knowledge(non_admin_headers):
 
 def test_non_admin_cannot_list_learned_knowledge(non_admin_headers):
     assert TestClient(app).get("/api/learning/list", headers=non_admin_headers).status_code == 403
-
-
-def test_non_admin_cannot_disconnect_instagram(non_admin_headers):
-    set_api_key("freja_instagram_access_token", "keep-me")
-    resp = TestClient(app).delete("/api/instagram/status", headers=non_admin_headers)
-    assert resp.status_code == 403
-    assert get_api_key("freja_instagram_access_token") == "keep-me"
-    set_api_key("freja_instagram_access_token", "")
 
 
 # --- #36.1: learning list returns the real timestamp ----------------------------------------
@@ -703,39 +695,6 @@ def test_memory_prompt_keeps_chrono_directive():
     assert "let dynamicSystemPrompt = basePrompt + chronoDirective;" in js
     assert "dynamicSystemPrompt += `\\n\\n[LONG-TERM MEMORY" in js
     assert "toISOString().split('T')[0]" not in js
-
-
-# --- #37.4: Instagram IDs and limit are validated -------------------------------------------
-
-@pytest.mark.parametrize("bad_id", ["123/../me/accounts", "123?fields=access_token", "abc", "1 2"])
-def test_instagram_rejects_non_numeric_ids(bad_id):
-    import asyncio
-    from backend.services import instagram_service as ig
-    assert "numeric" in asyncio.run(ig.get_comments(bad_id))["error"]
-    assert "numeric" in asyncio.run(ig.post_comment_reply(bad_id, "hej"))["error"]
-
-
-def test_instagram_media_limit_is_clamped(monkeypatch):
-    import asyncio
-    from backend.services import instagram_service as ig
-    seen = {}
-
-    async def fake_graph(client, method, path, token, params=None, data=None, timeout=None):
-        seen["limit"] = params["limit"]
-        return {"data": []}, None
-
-    class FakeClient:
-        async def __aenter__(self):
-            return self
-
-        async def __aexit__(self, *a):
-            return False
-
-    monkeypatch.setattr(ig, "_require_config", lambda need_account=True: ("tok", "1789", None))
-    monkeypatch.setattr(ig, "_graph_request", fake_graph)
-    monkeypatch.setattr(ig, "shared_client", lambda: FakeClient())
-    asyncio.run(ig.get_recent_media(limit=100000))
-    assert seen["limit"] == ig.MAX_MEDIA_LIMIT
 
 
 # --- #37.5: client-side storage -------------------------------------------------------------

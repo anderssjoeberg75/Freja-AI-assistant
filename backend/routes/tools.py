@@ -215,7 +215,7 @@ async def get_tools_metadata():
     The frontend's permission gateway used to carry its own hand-written copy of this
     map, so a tool present in the registry but forgotten there was rejected client-side
     with "Tool '<name>' not recognized" even though the backend could run it perfectly
-    well. That is how get_trainer_workouts (and the four Instagram tools) became
+    well. That is how get_trainer_workouts became
     unreachable from the web UI. Serving the map from the registry keeps the two in sync
     by construction.
     """

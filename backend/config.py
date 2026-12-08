@@ -81,11 +81,6 @@ JWT_SECRET = _get_jwt_secret()
 JWT_ALGORITHM = os.environ.get("JWT_ALGORITHM", "HS256")
 JWT_EXPIRATION_MINUTES = int(os.environ.get("JWT_EXPIRATION_MINUTES", "10080")) # 7 days
 
-# Meta Graph API version, shared by the Instagram service and its OAuth routes so the
-# version is bumped in exactly one place. Overridable via env for testing new versions.
-GRAPH_API_VERSION = os.environ.get("FREJA_GRAPH_API_VERSION", "v19.0")
-GRAPH_BASE_URL = f"https://graph.facebook.com/{GRAPH_API_VERSION}"
-
 # Seed/placeholder value written into keys.db for freja_eleven_apikey before a real ElevenLabs
 # key is configured. client/js/ui-init.js has its own copy of this same literal (it clears a
 # stale localStorage copy on load) - keep both in sync if this is ever rotated.
