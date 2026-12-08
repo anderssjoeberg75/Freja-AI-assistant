@@ -123,3 +123,44 @@ def test_registry_rejects_non_object_args():
     from backend.services.tool_registry import execute_tool
     res = asyncio.run(execute_tool("get_weather", ["not", "a", "dict"]))
     assert "error" in res
+
+
+# --- #65 / #66 / #60.3: project names and files stay inside projects/ ----------------------
+
+@pytest.mark.parametrize("bad", ["../../etc/passwd", "..\\..\\x", "..", "C:\\Windows\\x", "~/x", "CON", "nul.txt"])
+def test_project_names_cannot_escape(tmp_path, bad):
+    from backend.services.project_service import ProjectManager, _sanitize_name
+    cleaned = _sanitize_name(bad, fallback="fb")
+    assert "/" not in cleaned and "\\" not in cleaned and ".." not in cleaned and ":" not in cleaned
+    pm = ProjectManager(tmp_path)
+    res = pm.save_project_file(filename=bad, content="x", subfolder="../../", project_name=bad)
+    written = (pm.projects_dir / res["project"] / res["file"]).resolve()
+    assert pm.projects_dir.resolve() in written.parents
+
+
+def test_default_project_cannot_be_deleted_in_any_case(tmp_path):
+    from backend.services.project_service import ProjectManager
+    pm = ProjectManager(tmp_path)
+    assert pm.delete_project("Default")["ok"] is False
+    assert (pm.projects_dir / "default").is_dir()
+
+
+# --- #70 / #106: web agent route refuses internal URLs up front ------------------------------
+
+def test_web_agent_route_rejects_private_url():
+    from fastapi.testclient import TestClient
+    from server import app
+    from backend.database import get_api_key
+    client = TestClient(app)
+    headers = {"X-Freja-Token": get_api_key("freja_access_token") or ""}
+    for action in ("task", "navigate"):
+        res = client.post("/api/web-agent/action", headers=headers,
+                          json={"action": action, "url": "http://169.254.169.254/latest/meta-data"})
+        assert res.status_code == 400, res.text
+
+
+def test_web_agent_planner_prompts_mark_page_content_untrusted():
+    from backend.services import web_agent_service as was
+    assert "untrusted" in was.PLANNER_SAFETY_RULES
+    src = open(was.__file__, encoding="utf-8").read()
+    assert src.count("PLANNER_SAFETY_RULES +") == 3

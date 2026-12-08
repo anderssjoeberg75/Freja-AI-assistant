@@ -123,8 +123,17 @@ def _owner_user() -> User:
     with get_db_session() as db:
         user = db.query(User).filter(User.id == 1).first()
         if user is None:
-            _reserve_admin_user_id(db)
+            import secrets
+            db.add(User(
+                id=1,
+                email="admin@freja.local",
+                password_hash=hash_password(secrets.token_urlsafe(32)),
+                name="Admin",
+                created_at=datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                is_active=1,
+            ))
             db.commit()
+            print("[AUTH] Created the administrator account row (user id 1) for the owner.")
             user = db.query(User).filter(User.id == 1).first()
         if user is None or not user.is_active:
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required")

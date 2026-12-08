@@ -25,11 +25,22 @@ MAX_BROWSER_SCREENSHOTS = 30
 MAX_BROWSER_NOTES = 50
 
 
+# Windows device names open a device instead of a file, whatever the extension (#65, #66).
+_WINDOWS_RESERVED = {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(1, 10)), *(f"lpt{i}" for i in range(1, 10))}
+
+
 def _sanitize_name(name: str, fallback: str = "default") -> str:
-    """Sanitize a project or file name so it is safe for filesystem paths."""
+    """Sanitize a project or file name so it is safe for filesystem paths.
+
+    Only a single path component survives: separators, drive colons, `~` and every other
+    character outside the allowlist are removed, leading/trailing dots and spaces are stripped
+    (so `..` collapses to nothing), and Windows device names are refused (#65, #66)."""
     cleaned = re.sub(r"[^a-zA-Z0-9_\-\såäöÅÄÖ.]", "", (name or "").strip())
     cleaned = re.sub(r"\s+", "-", cleaned).strip(".- ")
-    return cleaned[:64] if cleaned else fallback
+    cleaned = re.sub(r"\.{2,}", ".", cleaned)
+    if cleaned.split(".")[0].lower() in _WINDOWS_RESERVED:
+        cleaned = ""
+    return cleaned[:64].rstrip(".- ") if cleaned else fallback
 
 
 class ProjectManager:
@@ -138,13 +149,14 @@ class ProjectManager:
 
     def delete_project(self, name: str) -> Dict[str, Any]:
         safe_name = _sanitize_name(name, fallback="")
-        if not safe_name or safe_name == "default":
+        # casefold: NTFS is case-insensitive, so "Default" is the default workspace too (#60).
+        if not safe_name or safe_name.casefold() == "default":
             return {"ok": False, "error": "Cannot delete the default project workspace."}
         project_path = self.projects_dir / safe_name
         if not project_path.exists():
             return {"ok": False, "error": f"Project '{safe_name}' not found."}
         shutil.rmtree(project_path, ignore_errors=True)
-        if self.get_active_project() == safe_name:
+        if self.get_active_project().casefold() == safe_name.casefold():
             self.current_project = "default"
             self._save_active_project("default")
         return {"ok": True, "deleted": safe_name, "active_project": self.current_project}

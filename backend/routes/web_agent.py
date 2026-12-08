@@ -1,12 +1,14 @@
 """REST API routes for F.R.E.J.A. Visual Playwright Web Agent."""
 
 from typing import Optional
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 
 from backend.routes.auth import require_admin
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
-from backend.services.web_agent_service import web_agent_service
+from backend.services.web_agent_service import (
+    MAX_TASK_PROMPT_CHARS, assert_public_url, web_agent_service,
+)
 
 # Admin-only: screen capture, biometric data, workspace files and a remote-controlled
 # browser are all sensitive. require_admin also rejects non-admin JWT users.
@@ -15,7 +17,7 @@ router = APIRouter(prefix="/api/web-agent", tags=["Web Agent"], dependencies=[De
 
 class WebAgentActionRequest(BaseModel):
     action: str  # "navigate" | "click" | "type" | "scroll" | "back" | "forward" | "reload" | "task"
-    url: Optional[str] = None
+    url: Optional[str] = Field(default=None, max_length=2048)
     x: Optional[int] = None
     y: Optional[int] = None
     selector: Optional[str] = None
@@ -23,7 +25,7 @@ class WebAgentActionRequest(BaseModel):
     press_enter: bool = True
     direction: str = "down"
     amount: int = 450
-    prompt: Optional[str] = None
+    prompt: Optional[str] = Field(default=None, max_length=MAX_TASK_PROMPT_CHARS)
     max_steps: int = 4
 
 
@@ -35,7 +37,16 @@ async def get_web_agent_state():
 
 @router.post("/action")
 async def run_web_agent_action(req: WebAgentActionRequest):
-    """Executes an interactive browser action or an autonomous LLM-driven web task."""
+    """Executes an interactive browser action or an autonomous LLM-driven web task.
+
+    A supplied URL is checked up front (http(s) to a public host only) so the request fails
+    with a clear 400 instead of reaching the browser at all (#70, #94, #95, #106). Every request
+    the browser makes afterwards is still checked by the route guard in web_agent_service."""
+    if req.url:
+        try:
+            await assert_public_url(req.url)
+        except ValueError as err:
+            raise HTTPException(status_code=400, detail=str(err))
     if req.action == "task":
         prompt = req.prompt or req.text or req.url or ""
         return await web_agent_service.run_autonomous_task(
