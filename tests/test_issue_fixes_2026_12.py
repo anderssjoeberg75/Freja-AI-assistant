@@ -294,3 +294,27 @@ def test_face_lock_has_no_credential_free_unlock():
     assert "/api/auth/verify-unlock" in js
     assert "unlockHud('manual bypass')" not in js
     assert "setAttribute('inert'" in js
+
+
+# --- #47 / #53: secret files are refused by their resolved path, whatever the spelling ---------
+
+@pytest.mark.parametrize("name", [
+    "keys.db.", "keys.db ", "keys.db::$DATA", "FREJA_~1.KEY.", ".freja_secret.key", ".env",
+    ".git/config", "facebook_state.json", "backend/../keys.db", "cache/x.sqlite", "a/.ssh/id_rsa",
+])
+def test_resolve_readable_project_file_refuses_secret_spellings(name):
+    from backend.services.codex_service import resolve_readable_project_file
+    with pytest.raises(ValueError):
+        resolve_readable_project_file(name)
+
+
+def test_resolve_readable_project_file_allows_normal_files():
+    from backend.services.codex_service import resolve_readable_project_file
+    assert resolve_readable_project_file("server.py").endswith("server.py")
+    assert resolve_readable_project_file(".agents/BOARD.md").endswith("BOARD.md")
+
+
+def test_run_and_fix_refuses_secret_files():
+    from backend.services.codex_service import codex_run_and_fix_impl
+    res = asyncio.run(codex_run_and_fix_impl({"command": "pytest nope", "file_path": "facebook_state.json"}))
+    assert "error" in res and "Security" in res["error"]

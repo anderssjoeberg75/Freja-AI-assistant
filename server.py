@@ -210,6 +210,11 @@ def run_server():
     # Uvicorn auto-reload is opt-in via FREJA_RELOAD environment variable to avoid racing
     # against Git updates / system restart handlers during automated deployments.
     reload_enabled = os.environ.get("FREJA_RELOAD", "").lower() in ("true", "1", "yes")
+    from backend.services.update_service import RESTARTED_ENV, wait_for_port_release
+    if os.environ.pop(RESTARTED_ENV, None):
+        # Started by schedule_restart(): the old process may still be shutting down.
+        if not wait_for_port_release(PORT):
+            print(f"[FREJA] Port {PORT} is still busy after a restart; trying anyway.")
     reload_dirs = [str(PROJECT_ROOT / "backend"), str(PROJECT_ROOT / "client")] if reload_enabled else None
     uvicorn.run("server:app", host="0.0.0.0", port=PORT, log_level="info", reload=reload_enabled, reload_dirs=reload_dirs)
 

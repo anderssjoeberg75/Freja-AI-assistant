@@ -386,6 +386,58 @@ def resolve_within_project(rel_path: str) -> str:
     return abs_path
 
 
+SENSITIVE_FILE_SUFFIXES = ('.db', '.db-wal', '.db-shm', '.sqlite', '.sqlite3', '.key', '.pem', '.p12', '.pfx', '.env')
+
+
+# Hidden directories/files that hold project docs and config only, never secrets.
+_READABLE_HIDDEN_DIRS = {".agents", ".github"}
+_READABLE_HIDDEN_FILES = {".gitignore", ".gitattributes", ".editorconfig"}
+
+
+def _sensitive_resolved_paths() -> set:
+    """Normalised absolute paths that hold secrets, whatever name was used to reach them."""
+    from backend.config import DB_FILE
+    root = os.path.realpath(PROJECT_ROOT)
+    candidates = [
+        str(DB_FILE), f"{DB_FILE}-wal", f"{DB_FILE}-shm", f"{DB_FILE}-journal",
+        os.path.join(root, ".freja_secret.key"), os.path.join(root, ".env"),
+        os.path.join(root, ".git", "config"), os.path.join(root, "facebook_state.json"),
+    ]
+    return {os.path.normcase(os.path.realpath(p)) for p in candidates}
+
+
+def resolve_readable_project_file(rel_path: str) -> str:
+    """Resolves a project-relative path that a tool may read, send to an LLM or overwrite.
+
+    The decision is made on the RESOLVED path, not on the requested string: on Windows
+    `keys.db.`, `keys.db ` and `keys.db::$DATA` open keys.db, and the 8.3 short name
+    `FREJA_~1.KEY` opens .freja_secret.key, all while passing a substring check on the input
+    (#53). Such spellings are refused outright, and the final path is compared against the
+    known secret files, sensitive suffixes/markers and hidden directories (#47, #53).
+    Raises ValueError when access is not allowed."""
+    raw = (rel_path or "").strip()
+    if not raw:
+        raise ValueError("File name/path is missing.")
+    if ":" in raw or "~" in raw or raw != rel_path.rstrip() or raw.endswith((".", " ")) \
+            or any(seg.endswith((".", " ")) for seg in raw.replace("\\", "/").split("/") if seg not in ("", ".", "..")):
+        raise ValueError("Security error: This path spelling is not allowed.")
+    abs_path = resolve_within_project(raw)
+    norm = os.path.normcase(abs_path)
+    rel = os.path.relpath(norm, os.path.normcase(os.path.realpath(PROJECT_ROOT)))
+    parts = [p for p in rel.replace("\\", "/").split("/") if p]
+    lower_rel = "/".join(parts).lower()
+    if (
+        norm in _sensitive_resolved_paths()
+        or lower_rel.endswith(SENSITIVE_FILE_SUFFIXES)
+        or any(marker in lower_rel for marker in SENSITIVE_FILENAME_MARKERS)
+        or any(marker in lower_rel for marker in SENSITIVE_PATH_MARKERS)
+        or any(p.startswith(".") and p not in _READABLE_HIDDEN_DIRS for p in parts[:-1])
+        or (parts and parts[-1].startswith(".") and parts[-1] not in _READABLE_HIDDEN_FILES)
+    ):
+        raise ValueError("Security error: Access to this file is blocked for security reasons.")
+    return abs_path
+
+
 # Git supports "remote helper" transports (ext::, fd::) that run an arbitrary program
 # as part of a clone. Only allow well-known network protocols.
 ALLOWED_GIT_CLONE_SCHEMES = ('https://', 'http://', 'git://', 'ssh://')
@@ -900,11 +952,13 @@ async def codex_run_and_fix_impl(args: dict) -> dict:
         return {"error": f"Security error in run_and_fix: {str(val_err)}"}
         
     try:
-        abs_file_path = resolve_within_project(file_path)
+        # Same secret-file gate as read_project_file: this tool reads the file, sends it to
+        # an LLM and overwrites it (#47).
+        abs_file_path = resolve_readable_project_file(file_path)
     except ValueError as val_err:
         return {"error": str(val_err)}
     if not os.path.exists(abs_file_path):
-        return {"error": f"The target file was not found at: {abs_file_path}"}
+        return {"error": f"The target file was not found: {file_path}"}
 
     # Only allow the auto-fixer to overwrite known code/text file types, so a fix can't
     # be steered into writing arbitrary model output to an executable, binary, or an
@@ -957,6 +1011,16 @@ async def codex_run_and_fix_impl(args: dict) -> dict:
                 current_code = f.read()
         except Exception as read_err:
             return {"error": f"Could not read the source file: {str(read_err)}"}
+        if redact_secrets(current_code) != current_code:
+            # The file embeds something secret-shaped: never send it to the LLM, and never
+            # overwrite it with a model rewrite that would have to work around redactions.
+            return {
+                "status": "failed",
+                "error": "Security error: The file contains secret-looking values, so it is not sent to the LLM for an auto-fix.",
+                "output": output,
+                "backup_file": backup_path,
+                "history": history,
+            }
             
         # Ask Gemini to fix it
         prompt = f"""Running the command `{command}` failed for the file `{file_path}`.
@@ -1201,14 +1265,9 @@ async def antigravity_coding_help_impl(args: dict) -> dict:
 
     file_context = ""
     if file_path:
-        lower_path = file_path.lower()
-        if (
-            any(marker in lower_path for marker in SENSITIVE_FILENAME_MARKERS)
-            or lower_path.endswith((".db", ".db-wal", ".db-shm", ".key", ".env"))
-        ):
-            return {"error": "Security error: Access to sensitive files is blocked."}
         try:
-            abs_path = resolve_within_project(file_path)
+            # Resolved-path check, so Windows aliases of secret files are refused too (#53).
+            abs_path = resolve_readable_project_file(file_path)
             if os.path.isfile(abs_path):
                 with open(abs_path, "r", encoding="utf-8", errors="ignore") as f:
                     safe_code = redact_secrets(f.read())

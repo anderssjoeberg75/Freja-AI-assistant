@@ -56,28 +56,18 @@ async def exec_read_project_file(args):
     import os
     from backend.config import PROJECT_ROOT
     from backend.services.codex_service import (
-        resolve_within_project,
+        resolve_readable_project_file,
         redact_secrets,
-        SENSITIVE_FILENAME_MARKERS
     )
 
     file_path = args.get("file_path", "").strip()
     if not file_path:
         return {"error": "File name/path is missing."}
 
-    lower_path = file_path.lower()
-    # First gate: reject on the requested name before touching the filesystem, so a
-    # secret-bearing path is refused even if it does not exist yet.
-    if (
-        any(marker in lower_path for marker in SENSITIVE_FILENAME_MARKERS) or
-        lower_path.endswith(('.db', '.db-wal', '.db-shm', '.key', '.env'))
-    ):
-        return {"error": "Security error: Access to this file is blocked for security reasons."}
-
     try:
-        # Second gate: resolve_within_project() raises if the path escapes PROJECT_ROOT
-        # (e.g. via '..' or a symlink), which is what stops directory traversal.
-        abs_path = resolve_within_project(file_path)
+        # One gate on the RESOLVED path: traversal, Windows aliases of secret files
+        # (keys.db., keys.db::$DATA, 8.3 short names), secret suffixes and hidden dirs (#53).
+        abs_path = resolve_readable_project_file(file_path)
         if not os.path.exists(abs_path):
             return {"error": f"The file '{file_path}' was not found."}
         if os.path.isdir(abs_path):

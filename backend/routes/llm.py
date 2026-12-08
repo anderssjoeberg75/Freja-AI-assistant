@@ -11,6 +11,13 @@ from backend.services import llm_client
 router = APIRouter()
 
 
+@router.get("/api/system/boot-id")
+async def get_boot_id():
+    """Identifies the running server process; changes on every restart (#46, #60)."""
+    from backend.services.update_service import BOOT_ID
+    return {"boot_id": BOOT_ID}
+
+
 @router.get("/api/system/llm-status")
 async def get_llm_status(refresh: bool = Query(False, description="Bypass the short status cache")):
     """Returns the selected LLM provider, per-provider reachability, and which provider
