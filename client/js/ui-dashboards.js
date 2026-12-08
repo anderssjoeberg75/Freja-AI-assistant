@@ -420,7 +420,7 @@ FrejaUIController.prototype.loadCredentialsUI = async function () {
                 if (confirm(`Delete the stored credentials for this domain?`)) {
                     soundSynth.playClick();
                     try {
-                        const delRes = await fetch(`/api/learning/credentials/${cleanDomain}`, { method: "DELETE" });
+                        const delRes = await fetch(`/api/learning/credentials/${encodeURIComponent(cleanDomain)}`, { method: "DELETE" });
                         if (delRes.ok) {
                             self.writeLog(`CREDENTIALS DELETED`, "sys");
                             self.loadCredentialsUI();
@@ -473,8 +473,8 @@ FrejaUIController.prototype.loadLearningVaultUI = async function () {
                 <div style="display: flex; justify-content: space-between; align-items: center;">
                     <h4 style="font-family: var(--font-display); font-size: 12px; color: var(--color-primary); margin: 0; text-transform: uppercase; letter-spacing: 0.5px;">${self.escapeHTML(entry.topic)}</h4>
                     <div style="display: flex; gap: 8px; align-items: center;">
-                        <span style="font-family: var(--font-mono); font-size: 9px; color: var(--color-text-muted);">${entry.timestamp}</span>
-                        <button class="btn-delete-knowledge hud-btn-icon" data-id="${entry.id}" style="height: 20px; width: 20px; font-size: 10px; border-color: rgba(255,59,48,0.3); color: #ff3b30;" title="Delete knowledge" aria-label="Delete knowledge">
+                        <span style="font-family: var(--font-mono); font-size: 9px; color: var(--color-text-muted);">${self.escapeHTML(String(entry.timestamp ?? ''))}</span>
+                        <button class="btn-delete-knowledge hud-btn-icon" data-id="${self.escapeHTML(String(entry.id ?? ''))}" style="height: 20px; width: 20px; font-size: 10px; border-color: rgba(255,59,48,0.3); color: #ff3b30;" title="Delete knowledge" aria-label="Delete knowledge">
                             <i class="fa-solid fa-trash-can"></i>
                         </button>
                     </div>
@@ -484,7 +484,7 @@ FrejaUIController.prototype.loadLearningVaultUI = async function () {
                 <button class="btn-toggle-notes hud-btn btn-secondary" style="height: 22px; font-family: var(--font-display); font-size: 9px; padding: 0 8px; align-self: flex-start;">VISA DETALJERADE ANTECKNINGAR</button>
                 
                 <div class="detailed-notes-container" style="display: none; background: rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.05); padding: 10px; border-radius: 3px; font-family: var(--font-mono); font-size: 11px; line-height: 1.4; color: #eceff1; max-height: 250px; overflow-y: auto; margin-top: 5px;">
-                    ${window.FrejaMarkdown ? window.FrejaMarkdown.parseMarkdown(entry.detailed_notes) : entry.detailed_notes}
+                    ${window.FrejaMarkdown ? window.FrejaMarkdown.parseMarkdown(entry.detailed_notes) : self.escapeHTML(String(entry.detailed_notes ?? ''))}
                     
                     <div style="margin-top: 10px; border-top: 1px dashed rgba(255,255,255,0.1); padding-top: 8px; font-size: 10px; color: var(--color-text-muted);">
                         <strong>Sources:</strong> ${sourcesMarkup || 'No sources given'}

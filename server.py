@@ -70,6 +70,14 @@ async def lifespan(app: FastAPI):
 
     The worker takes a file lock (`.telegram_bot.lock`) so that when uvicorn runs with
     reload or multiple workers, only one process actually polls Telegram."""
+    # uvicorn configures its loggers when the server starts, which drops handlers attached at
+    # import time, so the HUD/security log capture of HTTP access lines is attached here (#49).
+    import logging as _logging
+    from backend.routes.settings import log_handler as _hud_log_handler
+    _access_logger = _logging.getLogger("uvicorn.access")
+    if _hud_log_handler not in _access_logger.handlers:
+        _access_logger.addHandler(_hud_log_handler)
+
     # Startup: Initialize the Telegram background worker
     task = asyncio.create_task(telegram_worker_loop())
     yield

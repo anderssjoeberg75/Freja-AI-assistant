@@ -32,14 +32,20 @@ if (localStorage.getItem('freja_user_email')) {
     localStorage.removeItem('freja_user_email');
 }
 // Drop the formerly hard-coded tokens: they live in git history and must not be reused.
-const RETIRED_CLIENT_TOKENS = [
-    "u0SdB1iCnlTb-GYIFMofn1HS2ZuNCAxU-QfXVJiTRTY",
-    "zwyyuyeLUz4h2xBUjyOo3E3ygJldzPq3X-CDOk-XgJ8",
+// Only their SHA-256 hashes are kept here, so no credential appears in the source (#99, #100).
+const RETIRED_CLIENT_TOKEN_SHA256 = [
+    "b953e9de8345b8acb6d68931f7c7204120cd1a4091f5e43d66f62be469ce09d0",
+    "465bb5a4e094dec6cd3ef7e56d9589b66e669671882747d6eba1eed2f3de1bef",
 ];
 {
     const stored = localStorage.getItem('freja_access_token');
-    if (stored && (isMaskedValue(stored) || RETIRED_CLIENT_TOKENS.includes(stored))) {
+    if (stored && isMaskedValue(stored)) {
         localStorage.removeItem('freja_access_token');
+    } else if (stored && window.crypto && window.crypto.subtle) {
+        window.crypto.subtle.digest('SHA-256', new TextEncoder().encode(stored)).then(buf => {
+            const hex = Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+            if (RETIRED_CLIENT_TOKEN_SHA256.includes(hex)) localStorage.removeItem('freja_access_token');
+        }).catch(() => {});
     }
 }
 

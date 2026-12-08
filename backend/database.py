@@ -11,6 +11,7 @@ debugging anything here:
 """
 
 import datetime
+import hashlib
 import logging
 import secrets
 import sqlite3
@@ -355,11 +356,13 @@ def init_db():
     with get_db_session() as db:
         # Seed a strong random access token on first start, and rotate away from known weak/legacy defaults.
         # The last two were hard-coded in client/app.js + ui-init.js and are in git history.
-        LEGACY_WEAK_TOKENS = (
-            'freja_secret', 'freja1234',
-            'u0SdB1iCnlTb-GYIFMofn1HS2ZuNCAxU-QfXVJiTRTY',
-            'zwyyuyeLUz4h2xBUjyOo3E3ygJldzPq3X-CDOk-XgJ8',
-        )
+        # Stored as SHA-256 hashes so the retired values are not repeated in the source.
+        LEGACY_WEAK_TOKEN_SHA256 = {
+            hashlib.sha256(b'freja_secret').hexdigest(),
+            hashlib.sha256(b'freja1234').hexdigest(),
+            'b953e9de8345b8acb6d68931f7c7204120cd1a4091f5e43d66f62be469ce09d0',
+            '465bb5a4e094dec6cd3ef7e56d9589b66e669671882747d6eba1eed2f3de1bef',
+        }
         row = db.execute(text("SELECT key_value FROM api_keys WHERE key_name = 'freja_access_token' AND (user_id = 1 OR user_id IS NULL)")).fetchone()
         if row is None or not row[0]:
             new_token = secrets.token_urlsafe(32)
@@ -393,7 +396,8 @@ def init_db():
                     "[FREJA] The stored access token could not be decrypted (encryption key "
                     "mismatch). A new access token was generated - see Settings."
                 )
-            elif decrypted_token in LEGACY_WEAK_TOKENS or row[0] in LEGACY_WEAK_TOKENS:
+            elif (hashlib.sha256(decrypted_token.encode()).hexdigest() in LEGACY_WEAK_TOKEN_SHA256
+                  or hashlib.sha256(str(row[0]).encode()).hexdigest() in LEGACY_WEAK_TOKEN_SHA256):
                 new_token = secrets.token_urlsafe(32)
                 db.execute(
                     text("UPDATE api_keys SET key_value = :val WHERE key_name = 'freja_access_token'"),

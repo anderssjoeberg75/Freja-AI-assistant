@@ -54,8 +54,15 @@ def add_system_log(level: str, message: str):
     SYSTEM_LOGS.append(entry)
     try:
         record = logging.LogRecord("freja.system", getattr(logging, level.upper(), logging.INFO), "", 0, json.dumps(entry), (), None)
-        _file_handler.emit(record)
-        _file_handler.close()
+        # Hold the handler lock: calling emit()/close() from several threads without it could
+        # interleave lines and race the rollover (PermissionError on Windows) (#49). The file
+        # is closed after each write so it is never held open (log rotation, external cleanup).
+        _file_handler.acquire()
+        try:
+            _file_handler.emit(record)
+            _file_handler.close()
+        finally:
+            _file_handler.release()
     except Exception:
         pass
 
@@ -81,7 +88,7 @@ class MemoryLogHandler(logging.Handler):
     def emit(self, record):
         try:
             msg = self.format(record)
-            sanitized = re.sub(r'([?&](?:token|key|password|secret)=)[^&\s]+', r'\1[REDACTED]', msg)
+            sanitized = re.sub(r'([?&][^=&\s]*(?:token|key|password|secret|code)=)[^&\s]+', r'\1[REDACTED]', msg)
             add_system_log(record.levelname, sanitized)
         except Exception:
             pass
@@ -271,6 +278,10 @@ async def client_heartbeat(request: Request, _user: User = Depends(get_current_u
     """Periodic endpoint called by the Web HUD client to report activity."""
     global LAST_HEARTBEAT_TIME, LAST_HEARTBEAT_INFO, LAST_CLIENT_HOSTNAME
     import time
+    if _user.id != 1:
+        # Only the owner's HUD describes "the client" in Freja's system prompt; another
+        # account must not rewrite the admin's host and OS (#48).
+        return {"status": "ok"}
     LAST_HEARTBEAT_TIME = time.time()
     LAST_HEARTBEAT_INFO = request.headers.get("user-agent", "Unknown browser")
     
