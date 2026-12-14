@@ -30,7 +30,9 @@ const TOOL_DISPLAY_NAMES = {
     "capture_screen": "Desktop Screen Capture",
     "roburformaai_query": "RoburformaAI Health & Training",
     "roburformaai_log_workout": "Log Workout to RoburformaAI",
-    "roburformaai_log_body_metrics": "Log Body Metrics to RoburformaAI"
+    "roburformaai_log_body_metrics": "Log Body Metrics to RoburformaAI",
+    "familjeliv_query": "Familjeliv (read family calendar, shopping, meals)",
+    "familjeliv_update": "Familjeliv (change family calendar, shopping, meals)"
 };
 
 /** "get_weather" -> "Get weather" - fallback label for unlabelled tools. */
