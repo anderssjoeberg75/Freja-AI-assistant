@@ -188,7 +188,7 @@ that exact call (one-time grants are bound to the approving user and consumed at
 | --- | --- |
 | Calendar | `manage_google_calendar` (list / create / edit / delete) |
 | Web | `google_search`, `get_weather`, `run_web_agent` (Playwright browser agent with an SSRF guard), `learn_topic`, `get_learned_knowledge` |
-| Desktop | `run_windows_command`, `capture_screen` |
+| Desktop | `run_windows_command`, `capture_screen`, `desktop_state`, `desktop_action`, `run_desktop_agent`, `run_powershell`, `manage_files` (see [Desktop control](#desktop-control)) |
 | Media | `take_selfie`, `send_video_message` |
 | Health | `roburformaai_query`, `roburformaai_log_workout`, `roburformaai_log_body_metrics` |
 | Family | `familjeliv_query` (calendar, shopping list, meal plan, notes, recipes, members), `familjeliv_update` (add/delete events, add/check off shopping items, set dinner, write notes). Not allowed by default: the HUD asks until you choose **Allow always**. A read-only Familjeliv key makes `familjeliv_update` fail with a clear error. |
@@ -196,6 +196,24 @@ that exact call (one-time grants are bound to the approving user and consumed at
 
 `git push` and `run_windows_command`'s `run_cmd` action have their own permission and are
 always confirmed separately.
+
+### Desktop control
+
+Freja can operate Windows programs the way [Windows-Use](https://github.com/CursorTouch/Windows-Use)
+does: through the Windows UI Automation API rather than a vision model, so it also works with
+the local model. Install the Windows-only dependency with `pip install -r requirements.txt`
+(it pulls in `uiautomation`) and restart Freja.
+
+| Tool | What it does |
+| --- | --- |
+| `desktop_state` | Reads the active window, the open windows and a numbered list of interactive elements (buttons, fields, links, menu/list items, taskbar) with their screen position. Optionally attaches a screenshot. |
+| `desktop_action` | One step: `click` (left/right/middle, double, hover), `type` (clear, Enter, caret), `scroll`, `move`, `drag`, `shortcut`, `wait`, `multi_select`, `multi_edit`, `launch_app` (Start menu name), `switch_app`, `resize_app`, `virtual_desktop` (create/next/previous/close). Targets are element numbers from `desktop_state` or `[x, y]`. |
+| `run_desktop_agent` | A whole task in desktop apps: Freja reads the screen, picks one action, performs it and repeats (at most 30 steps, 10 minutes). Screen content is treated as untrusted data; she stops and asks instead of logging in, paying, sending or deleting anything the task did not ask for. |
+| `run_powershell` | One PowerShell command in the home folder. Every call must be approved; **Allow always** is never offered. |
+| `manage_files` | read, write, append, list, exists, info, mkdir, delete, move, copy, limited to your home folder. Hidden folders, AppData, secret-looking files and Freja's own project folder are refused, and delete removes only files and empty folders. Reading and changing are separate permissions. |
+
+All five tools are off by default. `Ctrl+Alt+Del` and `Win+L` are blocked, and points outside
+the screen are refused. Renaming virtual desktops is not supported (Windows has no shortcut for it).
 
 ### Codex sandbox
 

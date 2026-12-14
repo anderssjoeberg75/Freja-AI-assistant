@@ -22,5 +22,9 @@ pillow>=10.0,<13
 edge-tts>=7.0,<8
 # Desktop screen capture for /api/optics/screen-snapshot (falls back to PIL.ImageGrab)
 mss>=9.0,<11
+# Windows desktop control (desktop_state / desktop_action / run_desktop_agent) via the
+# UI Automation API. Windows only; psutil names the process behind each window.
+uiautomation>=2.0.20,<3; sys_platform == "win32"
+psutil>=5.9,<8; sys_platform == "win32"
 # Optional, not installed by default: google-genai enables the Gemini Computer Use path in
 # web_agent_service.py; without it the web agent falls back to the local LLM.

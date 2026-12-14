@@ -13,6 +13,15 @@ Status: `todo · in-progress · review · blocked · done` · Priority: `P1 · P
 
 ## Active
 
+### [T-125] Desktop control like Windows-Use (UI Automation)
+- Owner: claude
+- Status: review
+- Priority: P2
+- Created-by: anders
+- Files: `backend/services/desktop_service.py`, `backend/services/desktop_agent_service.py`, `backend/services/desktop_files.py`, `backend/services/tool_registry/desktop.py`, `backend/services/tool_registry/__init__.py`, `backend/routes/tools.py`, `backend/services/converse_service.py`, `backend/services/telegram_service.py`, `client/js/ui-tools.js`, `client/gemini.js`, `requirements.txt`, `README.md`, `tests/test_desktop_control.py`
+- Spec: Ported Windows-Use's abilities: `desktop_state` (UIA element list), `desktop_action` (click/type/scroll/move/drag/shortcut/wait/multi_select/multi_edit/launch/switch/resize apps/virtual desktops), `run_desktop_agent` (observe-decide-act loop via llm_client), `run_powershell` (confirmed per call, server-enforced) and `manage_files` (home folder only, mutating actions gated separately). All off by default. Suite green (641 passed, 6 skipped). The Windows backend could not run in CI (Linux).
+- ▶ Antigravity prompt: "On Anders' Windows PC: git pull, pip install -r requirements.txt (adds uiautomation), restart the one Freja instance (stop the old server.py first). In the HUD on http://localhost:8888 verify: (1) 'vad finns på skärmen just nu, lista knapparna' calls desktop_state and lists numbered elements of the foreground window; (2) 'öppna Anteckningar och skriv hej' works via desktop_action or run_desktop_agent and text appears in Notepad; (3) 'Öppna Anteckningar, skriv en inköpslista med mjölk och bröd och spara den på skrivbordet som lista.txt' via run_desktop_agent ends with the file on the Desktop; (4) run_powershell shows a confirmation with only Allow once / Deny; (5) manage_files 'lista filerna på skrivbordet' works and deleting a file asks for its own permission. Report coordinate offsets on a scaled (125%/150%) display, if any, on this board task."
+
 ### [T-124] Remove Instagram support
 - Owner: claude
 - Status: done
