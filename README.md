@@ -136,6 +136,7 @@ Almost everything is configured in the HUD's **Settings** and stored in `keys.db
 | `freja_telegram_bot_token`, `freja_telegram_chat_id`, `freja_telegram_user_id` | Telegram bot. In a group chat the sender must match `freja_telegram_user_id`. |
 | `freja_google_calendar_client_id` / `_client_secret` | Google Calendar OAuth (PKCE). |
 | `freja_roburformaai_api_key` | RoburformaAI health/training data (no key is shipped). |
+| `freja_familjeliv_mcp_url`, `freja_familjeliv_api_key` | Familjeliv family organiser: the server's MCP address (`https://<server>/mcp`) and an API key created there under Hushåll → Kopplingar (API). Nothing is shipped. |
 | `freja_omniroute_api_key` | OmniRoute coding gateway (optional). |
 | `freja_tool_<name>_allowed` | "Allow always" flags for individual tools. |
 
@@ -190,6 +191,7 @@ that exact call (one-time grants are bound to the approving user and consumed at
 | Desktop | `run_windows_command`, `capture_screen` |
 | Media | `take_selfie`, `send_video_message` |
 | Health | `roburformaai_query`, `roburformaai_log_workout`, `roburformaai_log_body_metrics` |
+| Family | `familjeliv_query` (calendar, shopping list, meal plan, notes, recipes, members), `familjeliv_update` (add/delete events, add/check off shopping items, set dinner, write notes). Not allowed by default: the HUD asks until you choose **Allow always**. A read-only Familjeliv key makes `familjeliv_update` fail with a clear error. |
 | Projects & code | `manage_projects`, `read_project_file`, `antigravity_coding_help`, `codex_audit_codebase`, `codex_run_and_fix`, `codex_git_ops`, `execute_codex_code`, `system_update` |
 
 `git push` and `run_windows_command`'s `run_cmd` action have their own permission and are
