@@ -576,7 +576,13 @@ async def telegram_worker_loop():
                         "Note that tools run on the backend server machine, not the client web browser. If the backend server is running on "
                         "a different OS (e.g., Linux/Docker/WSL) than the client machine (which is Windows), or if the tool returns a platform "
                         "error, you must explain this distinction clearly to the user: tell them that while their browser/client runs on Windows, "
-                        "the backend server runs on Linux/Docker/WSL, and program execution happens on the backend machine."
+                        "the backend server runs on Linux/Docker/WSL, and program execution happens on the backend machine.\n\n"
+
+                        "[DIRECTIVE: DESKTOP CONTROL]\n"
+                        "To operate programs on the Windows desktop (click, type, fill in forms, use menus), use 'desktop_state' "
+                        "to see the screen as numbered elements and 'desktop_action' for single steps. For tasks needing many "
+                        "steps, call 'run_desktop_agent' with the full task instead. Use 'manage_files' for files in the user's "
+                        "home folder and 'run_powershell' only when a command is clearly the better way."
                     )
 
                     # Tell the model whether the browser HUD is currently running, so it can answer

@@ -32,8 +32,25 @@ const TOOL_DISPLAY_NAMES = {
     "roburformaai_log_workout": "Log Workout to RoburformaAI",
     "roburformaai_log_body_metrics": "Log Body Metrics to RoburformaAI",
     "familjeliv_query": "Familjeliv (read family calendar, shopping, meals)",
-    "familjeliv_update": "Familjeliv (change family calendar, shopping, meals)"
+    "familjeliv_update": "Familjeliv (change family calendar, shopping, meals)",
+    "desktop_state": "Read the Windows desktop (windows & elements)",
+    "desktop_action": "Control the Windows desktop (mouse & keyboard)",
+    "run_desktop_agent": "Autonomous Windows desktop agent",
+    "run_powershell": "Run PowerShell command",
+    "manage_files": "Files in your home folder"
 };
+
+// Actions with their own "Allow always" key, so allowing a harmless action of a tool never
+// also allows its risky ones (#21). Mirrors SEPARATELY_GATED_ACTIONS in
+// backend/routes/tools.py, which is the authority.
+const SEPARATELY_GATED_ACTIONS = {
+    "run_windows_command": ["run_cmd"],
+    "manage_files": ["write", "append", "mkdir", "delete", "move", "copy"]
+};
+
+// Tools that must be confirmed on every call ("Allow always" is never offered). Mirrors
+// ALWAYS_CONFIRM_TOOLS in backend/routes/tools.py.
+const ALWAYS_CONFIRM_TOOLS = ["run_powershell"];
 
 /** "get_weather" -> "Get weather" - fallback label for unlabelled tools. */
 function humanizeToolName(name) {
@@ -180,20 +197,23 @@ FrejaUIController.prototype.handleToolCall = async function(call) {
     // (see is_tool_execution_authorized in backend/routes/tools.py) since the client
     // check is only a UX convenience, not the authority.
     const isGitPush = call.name === "codex_git_ops" && (call.args?.action || "").toLowerCase() === "push";
+    // false, "git_push" or "per_call": how the gateway explains an always-confirm call.
+    const confirmKind = isGitPush ? "git_push" : (ALWAYS_CONFIRM_TOOLS.includes(call.name) ? "per_call" : false);
 
     // run_windows_command run_cmd has its own "Allow always" key (#21), so permanently
     // allowing e.g. open_url never also allows arbitrary commands. Mirrors
     // action_permission_key() in backend/routes/tools.py, which is the authority.
     const actionName = String(call.args?.action_type || call.args?.action || "").toLowerCase();
-    const permissionKey = (call.name === "run_windows_command" && actionName === "run_cmd")
-        ? "freja_tool_run_windows_command_run_cmd_allowed"
+    // e.g. freja_tool_run_windows_command_run_cmd_allowed, freja_tool_manage_files_delete_allowed
+    const permissionKey = (SEPARATELY_GATED_ACTIONS[call.name] || []).includes(actionName)
+        ? `freja_tool_${call.name}_${actionName}_allowed`
         : tool.permissionKey;
 
     // Check permission (true/false from localStorage). Companion media and the read-only
     // RoburformaAI health query default to allowed while unset.
     const storedPerm = localStorage.getItem(permissionKey);
     const isDefaultAllowed = tool.name === "take_selfie" || tool.name === "send_video_message" || tool.name === "roburformaai_query";
-    const isAllowed = !isGitPush && (storedPerm === "true" || (storedPerm === null && isDefaultAllowed));
+    const isAllowed = !confirmKind && (storedPerm === "true" || (storedPerm === null && isDefaultAllowed));
 
     // The local "Allow always" flag is only a cache. If the backend (the authority) refuses
     // with 403, the cached flag is stale: drop it and ask the user again (#49.10).
@@ -231,7 +251,7 @@ FrejaUIController.prototype.handleToolCall = async function(call) {
         
         // We return a Promise that resolves when the user allows or denies
         const allowed = await new Promise((resolve) => {
-            this.appendPermissionRequest({ ...tool, permissionKey, toolPermissionKey: tool.permissionKey }, call.args, resolve, isGitPush);
+            this.appendPermissionRequest({ ...tool, permissionKey, toolPermissionKey: tool.permissionKey }, call.args, resolve, confirmKind);
         });
         
         if (allowed) {
@@ -264,7 +284,7 @@ FrejaUIController.prototype.handleToolCall = async function(call) {
     }
 };
 
-FrejaUIController.prototype.appendPermissionRequest = function(tool, args, resolvePromise, isGitPush) {
+FrejaUIController.prototype.appendPermissionRequest = function(tool, args, resolvePromise, confirmKind) {
     const chatHistory = document.getElementById('chat-history');
     const msgDiv = document.createElement('div');
     msgDiv.className = 'chat-msg system-msg permission-request-msg';
@@ -275,12 +295,15 @@ FrejaUIController.prototype.appendPermissionRequest = function(tool, args, resol
         : String(argsStr).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
     const safeToolName = String(tool.displayName || tool.name || '').replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-    const warningText = isGitPush
+    const warningText = confirmKind === "git_push"
         ? `FREJA wants to run <strong>git push</strong> and publish local commits to the remote. This is not easily reversible and always requires confirmation, regardless of earlier settings for Git operations.`
+        : confirmKind === "per_call"
+        ? `FREJA wants to use <strong>${safeToolName}</strong>. It can change anything on your computer, so every call needs your confirmation. Check the command below.`
         : `FREJA is requesting access to the <strong>${safeToolName}</strong> tool in order to complete your request.`;
 
-    // git push can never be permanently allowed from this dialog - only "allow once" or "deny".
-    const allowAlwaysButton = isGitPush ? '' :
+    // Always-confirm calls (git push, PowerShell) can never be permanently allowed from this
+    // dialog - only "allow once" or "deny".
+    const allowAlwaysButton = confirmKind ? '' :
         `<button class="hud-btn btn-secondary btn-allow-always" style="font-size: 10px; padding: 4px 10px;">Allow always</button>`;
 
     msgDiv.innerHTML = `

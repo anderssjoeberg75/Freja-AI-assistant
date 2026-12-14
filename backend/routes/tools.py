@@ -94,6 +94,15 @@ def _is_git_push(name: str, args: dict) -> bool:
     return name == "codex_git_ops" and action_str == "push"
 
 
+# Tools that run arbitrary commands on the user's computer. Like git push, every call needs a
+# fresh one-time grant; "Allow always" never covers them.
+ALWAYS_CONFIRM_TOOLS = {"run_powershell"}
+
+
+def requires_per_call_confirmation(name: str, args: dict = None) -> bool:
+    return _is_git_push(name, args) or name in ALWAYS_CONFIRM_TOOLS
+
+
 def _safe_tool_error(exc: BaseException) -> str:
     """Bounded, secret-scrubbed text for a failed background tool task."""
     try:
@@ -127,7 +136,12 @@ def _grant_key(name: str, args: dict) -> str:
 # Actions whose permanent "Allow always" is stored per action instead of per tool (#21):
 # allowing run_windows_command open_url once must not also permanently allow run_cmd.
 # The tool-level setting still covers that tool's other actions.
-SEPARATELY_GATED_ACTIONS = {"run_windows_command": {"run_cmd"}}
+# manage_files: allowing reads (list/read/exists/info) must not also allow writing, moving
+# or deleting files; each changing action has its own key.
+SEPARATELY_GATED_ACTIONS = {
+    "run_windows_command": {"run_cmd"},
+    "manage_files": {"write", "append", "mkdir", "delete", "move", "copy"},
+}
 
 
 def action_permission_key(name: str, args: dict = None):
@@ -155,7 +169,7 @@ def is_tool_execution_authorized(name: str, args: dict = None, user_id: int = OW
     """Server-side authority for whether a tool call may run right now."""
     args = args or {}
     grant_key = _grant_key(name, args)
-    if _is_git_push(name, args):
+    if requires_per_call_confirmation(name, args):
         # Never satisfied by the permanent allow-list; always needs a fresh one-time grant.
         return consume_one_time_grant(grant_key, user_id)
     if is_call_permanently_allowed(name, args):
