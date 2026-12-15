@@ -1,3 +1,5 @@
+import hashlib
+import json
 import threading
 import time
 import uuid
@@ -113,6 +115,12 @@ def _safe_tool_error(exc: BaseException) -> str:
     return f"{type(exc).__name__}: {message[:300]}" if message else type(exc).__name__
 
 
+def _args_digest(args: dict) -> str:
+    """Stable digest of a call's arguments (same JSON object -> same digest)."""
+    canonical = json.dumps(args or {}, sort_keys=True, ensure_ascii=False, separators=(",", ":"), default=str)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:32]
+
+
 def _grant_key(name: str, args: dict) -> str:
     """Derives the ONE_TIME_GRANTS key for a tool call.
 
@@ -125,8 +133,13 @@ def _grant_key(name: str, args: dict) -> str:
     keeps its own explicit branch for clarity, though it's now also covered by the rule below.
     """
     args = args or {}
-    if _is_git_push(name, args):
-        return f"{name}:push"
+    if requires_per_call_confirmation(name, args):
+        # Per-call tools (PowerShell, git push) promise that the user approved THIS call.
+        # Keying the grant by name alone let an approval for one command authorize any other
+        # command of that tool within the TTL (a concurrent HUD/Telegram turn, or a second
+        # call the model issued), so the grant is bound to a digest of the exact arguments.
+        prefix = f"{name}:push" if _is_git_push(name, args) else name
+        return f"{prefix}:{_args_digest(args)}"
     action = str(args.get("action") or args.get("action_type") or "").strip().lower()
     if action:
         return f"{name}:{action}"

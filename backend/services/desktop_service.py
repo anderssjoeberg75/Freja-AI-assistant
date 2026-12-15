@@ -28,6 +28,7 @@ import difflib
 import io
 import logging
 import os
+import re
 import subprocess
 import threading
 import time
@@ -84,6 +85,41 @@ _MODIFIERS = {"Ctrl", "Alt", "Shift", "Win"}
 # attention sequence. The agent has no reason to send them and a prompt-injected page
 # should not be able to make it.
 BLOCKED_SHORTCUTS = frozenset({"ctrl+alt+delete", "ctrl+alt+del", "win+l", "windows+l"})
+
+# Command shells. run_powershell needs the user's confirmation for EVERY call; the GUI tools
+# (desktop_action, run_desktop_agent - which can be "Allow always" and read untrusted screen
+# text) must not offer a way around that by opening a shell or the Run dialog and typing a
+# command into it.
+SHELL_PROCESSES = frozenset({
+    "powershell.exe", "pwsh.exe", "powershell_ise.exe", "cmd.exe", "windowsterminal.exe",
+    "wt.exe", "conhost.exe", "openconsole.exe", "bash.exe", "wsl.exe", "wslhost.exe",
+    "mshta.exe", "wscript.exe", "cscript.exe", "regedit.exe",
+})
+SHELL_APP_MARKERS = ("powershell", "pwsh", "terminal", "command prompt", "kommandotolken",
+                     "cmd", "wsl", "ubuntu", "bash", "registry editor", "registereditorn",
+                     "regedit")
+# Win+R (Run dialog) and Win+X (power-user menu with Terminal (Admin)) start commands directly.
+SHELL_SHORTCUTS = frozenset({"win+r", "windows+r", "win+x", "windows+x"})
+# Typed text that starts like a command line (e.g. into File Explorer's address bar, which
+# runs it). Matched on the first word, case-insensitively.
+_COMMAND_LINE_START = re.compile(
+    r"^\s*[\"']?(?:[a-z]:\\[^\s]*\\)?(?:powershell|pwsh|cmd|wt|wsl|bash|mshta|wscript|cscript|"
+    r"rundll32|regsvr32|certutil|bitsadmin|msiexec|curl|reg|schtasks|sc|net|ftp)(?:\.exe)?(?=[\s\"'/]|$)",
+    re.IGNORECASE,
+)
+
+
+def is_shell_process(process: str) -> bool:
+    return (process or "").strip().lower() in SHELL_PROCESSES
+
+
+def is_shell_app_name(name: str) -> bool:
+    low = (name or "").strip().lower()
+    return any(re.search(r"(?<![a-z])" + re.escape(m) + r"(?![a-z])", low) for m in SHELL_APP_MARKERS)
+
+
+def looks_like_command_line(text: str) -> bool:
+    return bool(_COMMAND_LINE_START.match(text or ""))
 
 # Virtual desktop operations through the built-in Windows shortcuts (no COM needed).
 VIRTUAL_DESKTOP_SHORTCUTS = {
@@ -513,6 +549,14 @@ class DesktopController:
         return await asyncio.get_running_loop().run_in_executor(self._executor, _run)
 
     # --- validation ---
+    async def _refuse_in_shell(self, action: str):
+        """Keyboard input into a console window would run commands without run_powershell's
+        per-call confirmation."""
+        active = await self._call("foreground_window") or {}
+        if is_shell_process(active.get("process")):
+            raise DesktopError(f"'{action}' is blocked while a command shell ({active.get('process')}) "
+                               "is the active window. Use run_powershell, which asks the user first.")
+
     async def _check_point(self, x: int, y: int):
         left, top, width, height = await self._call("screen_bounds")
         if not (left <= x < left + width and top <= y < top + height):
@@ -607,11 +651,17 @@ class DesktopController:
             raise DesktopError("'text' is required for type.")
         if len(text) > MAX_TEXT_CHARS:
             raise DesktopError(f"'text' is longer than {MAX_TEXT_CHARS} characters.")
+        if looks_like_command_line(text):
+            raise DesktopError("Typing a command line is blocked in desktop control. "
+                               "Use run_powershell, which asks the user first.")
         has_target = args.get("element") is not None or args.get("loc") is not None
         label = "the focused field"
+        await self._refuse_in_shell("type")
         if has_target:
             x, y, label = await self._target(args)
             await self._call("click", x, y, "left", 1)
+            # The click may have focused a console window.
+            await self._refuse_in_shell("type")
         caret = str(args.get("caret_position") or "idle").lower()
         if caret == "start":
             await self._call("send_keys", "{Home}")
@@ -655,6 +705,10 @@ class DesktopController:
         shortcut = str(args.get("shortcut") or args.get("text") or "").strip()
         if is_blocked_shortcut(shortcut):
             raise DesktopError(f"The shortcut '{shortcut}' is blocked (it locks, signs out or opens the security screen).")
+        if normalize_shortcut(shortcut) in SHELL_SHORTCUTS:
+            raise DesktopError(f"The shortcut '{shortcut}' is blocked (it opens a command prompt). "
+                               "Use run_powershell, which asks the user first.")
+        await self._refuse_in_shell("shortcut")
         await self._call("send_keys", shortcut_to_sendkeys(shortcut))
         return f"Pressed {normalize_shortcut(shortcut)}."
 
@@ -701,10 +755,16 @@ class DesktopController:
         name = str(args.get("name") or "").strip()
         if not name:
             raise DesktopError("'name' (the app's Start menu name) is required for launch_app.")
+        if is_shell_app_name(name):
+            raise DesktopError(f"Launching '{name}' is blocked (a command shell). "
+                               "Use run_powershell, which asks the user first.")
         apps = await self._call("start_apps")
         match = best_match(name, list(apps.keys()))
         if not match:
             raise DesktopError(f"No Start menu app matches '{name}'.")
+        if is_shell_app_name(match):
+            raise DesktopError(f"Launching '{match}' is blocked (a command shell). "
+                               "Use run_powershell, which asks the user first.")
         await self._call("launch", apps[match])
         return f"Launched '{match}'. Wait a moment and call desktop_state to see its window."
 

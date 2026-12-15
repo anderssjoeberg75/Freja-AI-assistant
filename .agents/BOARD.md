@@ -13,6 +13,14 @@ Status: `todo · in-progress · review · blocked · done` · Priority: `P1 · P
 
 ## Active
 
+### [T-126] Scheduled security audit 2026-12-15: P1 fixes + issues for the rest
+- Owner: claude
+- Status: done
+- Priority: P1
+- Created-by: anders (scheduled routine)
+- Files: `backend/routes/tools.py`, `backend/services/desktop_service.py`, `backend/services/codex_service.py`, `backend/middleware/auth.py`, `backend/services/telegram_service.py`, `tests/test_audit_fixes_2026_12_15.py`
+- Spec: Fixed the five P1 findings: (1) one-time grants for run_powershell / git push are bound to a digest of the approved arguments; (2) desktop_action / run_desktop_agent can no longer launch a shell, press Win+R/Win+X, type into a console window or type a command line (no bypass of run_powershell's per-call confirmation); (3) the execute_codex_code AST check blocks OS access through allowed modules' attributes (contextlib.os, typing.sys, random._os, attrgetter, Formatter.get_field) and `operator` is no longer importable; (4) cross-site requests carrying `?token=` can no longer trip the 127.0.0.1 lockout; (5) Telegram loop NameError (`user_text`) that broke voice replies and dropped batched updates. P2/P3 findings filed as GitHub issues. Suite green (668 passed, 6 skipped).
+
 ### [T-125] Desktop control like Windows-Use (UI Automation)
 - Owner: claude
 - Status: review

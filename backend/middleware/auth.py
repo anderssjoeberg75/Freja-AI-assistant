@@ -263,7 +263,6 @@ class FrejaAuthMiddleware(BaseHTTPMiddleware):
             and not any(h in request.headers for h in FORWARDING_HEADERS)
             and not request.headers.get("Authorization")
             and not request.headers.get("X-Freja-Token")
-            and not request.query_params.get("token")
             and is_browser_cross_site(request)
         ):
             logger.warning("Freja auth: blocked cross-site/rebinding request to %s", path)

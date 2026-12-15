@@ -80,7 +80,7 @@ def test_git_push_never_satisfied_by_permanent_allowlist():
         assert tools_route.is_tool_execution_authorized("codex_git_ops", {"action": "status"})
         assert not tools_route.is_tool_execution_authorized("codex_git_ops", {"action": "push"})
 
-        tools_route.ONE_TIME_GRANTS["codex_git_ops:push"] = time.time() + 60
+        tools_route.ONE_TIME_GRANTS[tools_route._grant_key("codex_git_ops", {"action": "push"})] = time.time() + 60
         assert tools_route.is_tool_execution_authorized("codex_git_ops", {"action": "push"})
         # The grant is single-use.
         assert not tools_route.is_tool_execution_authorized("codex_git_ops", {"action": "push"})

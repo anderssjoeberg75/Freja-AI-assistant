@@ -675,7 +675,7 @@ async def telegram_worker_loop():
                         await send_telegram_photo(token, chat_id, photo_url)
                     
                     # GirlfriendGPT feature: If user asked for voice or voice note, send as Telegram voice memo
-                    if re.search(r'\b(röst|prata|röstmemo|röstmeddelande|ljud)\b', user_text, re.IGNORECASE):
+                    if re.search(r'\b(röst|prata|röstmemo|röstmeddelande|ljud)\b', text, re.IGNORECASE):
                         print("[TELEGRAM] Transmitting Edge TTS voice note to chat...")
                         await send_telegram_voice(token, chat_id, reply_text)
                     

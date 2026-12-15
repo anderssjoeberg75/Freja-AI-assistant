@@ -437,7 +437,7 @@ def test_powershell_always_needs_a_fresh_grant(monkeypatch):
     import backend.routes.tools as tools_mod
     monkeypatch.setattr(tools_mod, "is_call_permanently_allowed", lambda *a, **k: True)
     assert tools_mod.is_tool_execution_authorized("run_powershell", {"command": "dir"}) is False
-    tools_mod.issue_one_time_grant("run_powershell", tools_mod.OWNER_USER_ID)
+    tools_mod.issue_one_time_grant(tools_mod._grant_key("run_powershell", {"command": "dir"}), tools_mod.OWNER_USER_ID)
     assert tools_mod.is_tool_execution_authorized("run_powershell", {"command": "dir"}) is True
     assert tools_mod.is_tool_execution_authorized("run_powershell", {"command": "dir"}) is False
 

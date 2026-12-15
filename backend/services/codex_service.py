@@ -81,10 +81,23 @@ ALLOWED_PYTHON_MODULES = frozenset({
     'math', 'cmath', 'decimal', 'fractions', 'numbers', 'random', 'statistics',
     'datetime', 'calendar', 'time', 'zoneinfo',
     'json', 're', 'string', 'textwrap', 'unicodedata', 'difflib', 'pprint', 'reprlib',
-    'collections', 'itertools', 'functools', 'operator', 'heapq', 'bisect', 'array',
+    # 'operator' is NOT here: operator.attrgetter/methodcaller are getattr with a computed name.
+    'collections', 'itertools', 'functools', 'heapq', 'bisect', 'array',
     'copy', 'enum', 'dataclasses', 'typing', 'abc', 'contextlib',
     'hashlib', 'hmac', 'base64', 'binascii', 'uuid', 'struct', 'zlib',
     'csv', 'html', 'ipaddress', 'secrets',
+})
+
+
+# Attribute names that reach the OS or the interpreter through an ALLOWED module's own imports
+# (contextlib.os, typing.sys.modules, random._os, ...) or that work like getattr with a computed
+# name (attrgetter, methodcaller, string.Formatter.get_field), plus frame/traceback internals.
+BLOCKED_PYTHON_ATTRIBUTES = frozenset({
+    'os', 'sys', 'subprocess', 'shutil', 'pty', 'socket', 'ctypes', 'importlib', 'builtins',
+    '_os', '_sys', 'nt', 'posix', 'modules', 'system', 'popen', 'spawnv', 'execv', 'startfile',
+    'attrgetter', 'methodcaller', 'get_field', 'get_value',
+    'f_globals', 'f_builtins', 'f_locals', 'f_back', 'gi_frame', 'cr_frame', 'ag_frame',
+    'tb_frame', 'tb_next',
 })
 
 
@@ -141,6 +154,8 @@ def verify_safe_python_code(code: str):
                 if node.func.attr in blocked_calls or node.func.attr.startswith('__'):
                     raise ValueError(f"Security error: Calling the attribute/method '{node.func.attr}' is blocked.")
         elif isinstance(node, ast.Attribute):
+            if node.attr in BLOCKED_PYTHON_ATTRIBUTES:
+                raise ValueError(f"Security error: Access to the attribute '{node.attr}' is blocked.")
             if node.attr.startswith('__') or node.attr in blocked_calls:
                 raise ValueError(f"Security error: Access to the dunder attribute '{node.attr}' is blocked.")
         elif isinstance(node, ast.Name):
