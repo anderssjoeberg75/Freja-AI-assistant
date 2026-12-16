@@ -64,6 +64,55 @@ def split_attached_image(result):
     return result, None
 
 
+# Server-side tool loops (Telegram, /api/chat/converse) put tool results into the prompt as
+# text. Base64 screenshots (run_web_agent returns 100-250 KB) overflowed the llama.cpp context
+# and cost tens of thousands of Gemini tokens (#136); the HUD shows them from the raw result.
+_BINARY_RESULT_KEYS = ("screenshot_b64", "image_b64", "audio_b64", "video_b64")
+MAX_TOOL_RESULT_STRING = 8000
+
+
+def compact_tool_result(result, max_string: int = MAX_TOOL_RESULT_STRING, _depth: int = 0):
+    """Copy of a tool result fit for an LLM prompt: binary blobs dropped, long strings capped."""
+    if _depth > 8:
+        return "(nested too deeply)"
+    if isinstance(result, dict):
+        out = {}
+        for key, value in result.items():
+            if key in _BINARY_RESULT_KEYS:
+                if value:
+                    out[key.replace("_b64", "")] = "omitted (binary data)"
+                continue
+            out[key] = compact_tool_result(value, max_string, _depth + 1)
+        return out
+    if isinstance(result, list):
+        return [compact_tool_result(v, max_string, _depth + 1) for v in result[:200]]
+    if isinstance(result, str) and len(result) > max_string:
+        return result[:max_string] + f"... (truncated, {len(result)} characters)"
+    return result
+
+
+async def execute_tool_for_loop(name: str, args: dict, executed: list, runner=None) -> dict:
+    """Runs a tool for a server-side tool loop and never raises (#135).
+
+    A raising tool used to escape the loop as a plain Exception; with provider `auto` the
+    dispatcher then failed over and replayed the conversation on the other provider, running
+    every earlier tool of the turn a second time. The error now goes back to the model as the
+    tool's result, and the tool counts as executed either way."""
+    try:
+        result = await (runner or execute_tool)(name, args)
+    except Exception as exc:
+        try:
+            from backend.services.codex_service import redact_secrets
+            message = redact_secrets(str(exc))[:300]
+        except Exception:
+            message = ""
+        print(f"[TOOLS] '{name}' raised {type(exc).__name__} inside a tool loop: {message}")
+        result = {"error": f"{type(exc).__name__}: {message}" if message else type(exc).__name__}
+    finally:
+        executed.append(name)
+    return result
+
+
 async def execute_tool(name: str, args: dict, progress_callback=None) -> dict:
     """Dispatches a tool call through the registry (arg hygiene + optional schema validation).
 

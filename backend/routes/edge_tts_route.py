@@ -37,16 +37,21 @@ async def proxy_edge_tts(request: Request):
     except Exception:
         raise HTTPException(status_code=400, detail="Invalid JSON payload")
 
-    text = (payload.get("text") or payload.get("input") or "").strip()
-    if not text:
-        raise HTTPException(status_code=400, detail="Empty text provided.")
-
+    # Validate the shape first; a list body or a non-string field used to raise a 500 (#147).
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=400, detail="The request body must be a JSON object.")
+    text = payload.get("text") or payload.get("input") or ""
     voice = payload.get("voice") or "sv-SE-SofieNeural"
-    if voice.startswith("edge:"):
-        voice = voice.replace("edge:", "", 1)
-
     pitch = payload.get("pitch") or "-6Hz"
     rate = payload.get("rate") or "-3%"
+    if not all(isinstance(v, str) for v in (text, voice, pitch, rate)):
+        raise HTTPException(status_code=400, detail="'text', 'voice', 'pitch' and 'rate' must be strings.")
+
+    text = text.strip()
+    if not text:
+        raise HTTPException(status_code=400, detail="Empty text provided.")
+    if voice.startswith("edge:"):
+        voice = voice.replace("edge:", "", 1)
 
     # Cache check
     hash_input = f"edgetts_{voice}_{pitch}_{rate}_{text}".encode("utf-8")

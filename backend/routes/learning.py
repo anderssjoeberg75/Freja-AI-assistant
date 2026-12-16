@@ -110,9 +110,12 @@ async def post_learning_credentials(request: Request, current_user: User = Depen
         raise HTTPException(status_code=403, detail="Åtkomst nekad: Endast administratören kan hantera domäninloggningar.")
     try:
         body = await request.json()
-        domain = body.get("domain", "").strip()
-        username = body.get("username", "").strip()
-        password = body.get("password", "").strip()
+        if not isinstance(body, dict):
+            raise HTTPException(status_code=400, detail="The request body must be a JSON object.")
+        fields = [body.get(k) or "" for k in ("domain", "username", "password")]
+        if not all(isinstance(v, str) for v in fields):
+            raise HTTPException(status_code=400, detail="Domain, username and password must be strings.")
+        domain, username, password = (v.strip() for v in fields)
         
         if not domain or not username or not password:
             raise HTTPException(status_code=400, detail="Domain, username and password are required.")
@@ -140,6 +143,10 @@ async def post_learning_credentials(request: Request, current_user: User = Depen
         set_api_key(pass_key, password)
 
         return {"status": "success", "message": f"Credentials for {domain} saved."}
+    except HTTPException:
+        raise
+    except ValueError:
+        raise HTTPException(status_code=400, detail="The request body must be valid JSON.")
     except Exception as e:
         raise internal_error("learning.post_learning_credentials", e, 500)
 

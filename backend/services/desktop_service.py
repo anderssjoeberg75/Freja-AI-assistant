@@ -109,6 +109,23 @@ _COMMAND_LINE_START = re.compile(
 )
 
 
+
+
+def _coerce_int(value, default: int) -> int:
+    """Model-chosen numbers can be null or words; fall back instead of raising (#128)."""
+    try:
+        return int(float(value))
+    except (TypeError, ValueError, OverflowError):
+        return default
+
+
+def _coerce_float(value, default: float) -> float:
+    try:
+        result = float(value)
+        return result if result == result else default  # NaN
+    except (TypeError, ValueError, OverflowError):
+        return default
+
 def is_shell_process(process: str) -> bool:
     return (process or "").strip().lower() in SHELL_PROCESSES
 
@@ -637,7 +654,7 @@ class DesktopController:
         button = str(args.get("button") or "left").lower()
         if button not in ("left", "right", "middle"):
             raise DesktopError("'button' must be left, right or middle.")
-        clicks = int(args.get("clicks", 1))
+        clicks = _coerce_int(args.get("clicks"), 1)
         if clicks not in (0, 1, 2):
             raise DesktopError("'clicks' must be 0 (hover), 1 or 2.")
         x, y, label = await self._target(args)
@@ -678,7 +695,7 @@ class DesktopController:
         direction = str(args.get("direction") or "down").lower()
         if direction not in ("up", "down", "left", "right"):
             raise DesktopError("'direction' must be up, down, left or right.")
-        times = max(1, min(MAX_WHEEL_TIMES, int(args.get("wheel_times") or 3)))
+        times = max(1, min(MAX_WHEEL_TIMES, _coerce_int(args.get("wheel_times"), 3) or 3))
         label = "the cursor position"
         if args.get("element") is not None or args.get("loc") is not None:
             x, y, label = await self._target(args)
@@ -713,7 +730,7 @@ class DesktopController:
         return f"Pressed {normalize_shortcut(shortcut)}."
 
     async def _do_wait(self, args):
-        seconds = max(0.0, min(float(MAX_WAIT_SECONDS), float(args.get("seconds") or 2)))
+        seconds = max(0.0, min(float(MAX_WAIT_SECONDS), _coerce_float(args.get("seconds"), 2.0) or 2.0))
         await asyncio.sleep(seconds)
         return f"Waited {seconds:g} seconds."
 
