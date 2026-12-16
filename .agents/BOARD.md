@@ -13,6 +13,15 @@ Status: `todo · in-progress · review · blocked · done` · Priority: `P1 · P
 
 ## Active
 
+### [T-127] Scheduled audit 2026-12-16: markdown image/link XSS (P1) + 17 issues
+- Owner: claude
+- Status: review
+- Priority: P1
+- Created-by: scheduled audit
+- Files: `client/markdown.js`, `tests/test_markdown_xss.py`
+- Spec: Fixed P1 #134: the markdown link pass ran over the `<img alt="...">` produced by the image pass, so `![[a](u) [x](https://e/x/onerror=...)` closed the alt attribute and created an `onerror` handler (stored zero-click XSS via web-agent page titles in the `**Källa:**` link, search titles, chat history). Image cards now go behind NUL placeholders and alt text is sanitised; verified in headless Chromium (payload ran before, no handlers after). Documented only: #135-#151 (P2: tool-loop failover re-runs tools, web-agent screenshot overflowing Ollama context, Gemini Computer Use stopping after step 1, manage_files action_type bypass and copy into the project root, pytest @argfile, `*.local` DNS rebinding of the localhost bypass, auto-loading remote markdown images, unescaped tool name; P3 batch). P1s from 2026-12-15 are still in draft PR #133.
+- ▶ Antigravity prompt: "Pull the branch and in the HUD on http://localhost:8888 check that an assistant reply containing an image (e.g. a selfie) and a normal link still render, and that chat history loads without console errors."
+
 ### [T-126] Scheduled security audit 2026-12-15: P1 fixes + issues for the rest
 - Owner: claude
 - Status: done
