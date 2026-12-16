@@ -64,6 +64,12 @@ RUN_AND_FIX_MAX_RETRIES = 5
 _PYTEST_SAFE_FLAGS = {"-q", "-v", "-vv", "-x", "-s", "-l", "--lf", "--ff", "--no-header",
                       "--tb=short", "--tb=line", "--tb=no", "--tb=long", "--tb=native"}
 _PYTHON_ALIASES = {"python", "python3", "py"}
+# Folders run_and_fix may run tests or scripts from. Everything the model can write without a
+# confirmation (projects/ via manage_projects, backend/cache/ via git clone) is outside them, so
+# a planted conftest.py / script / pytest @argfile can't be executed (#118, #140).
+_RUN_AND_FIX_TEST_ROOTS = ("tests",)
+_RUN_AND_FIX_SCRIPT_ROOTS = ("tests", "scripts")
+_SAFE_ARG_RE = re.compile(r"^[A-Za-z0-9_./\-]+(::[A-Za-z0-9_.\[\]-]+)*$")
 
 
 def redact_secrets(text: str) -> str:
@@ -471,6 +477,13 @@ def verify_safe_shell_command(cmd_str: str):
     if '$(' in cmd_str or '`' in cmd_str:
         raise ValueError("Security error: Command substitution ($() or `) is blocked.")
 
+    # cmd.exe drops carets (p^owershell), POSIX shells build names from variables ($a$b) and
+    # a backslash splits a token (c\url) - each one hid a blocked command from the denylist
+    # below (#124). Local mode is a convenience, not a sandbox; refuse these characters outright.
+    for ch in ('^', '$', '\\'):
+        if ch in cmd_str:
+            raise ValueError(f"Security error: The character '{ch}' is blocked in shell commands.")
+
     if '>' in cmd_str or '<' in cmd_str:
         raise ValueError("Security error: Redirection (> or <) is blocked.")
 
@@ -743,12 +756,14 @@ async def codex_git_ops_impl(args: dict) -> dict:
     git_env = {"GIT_ALLOW_PROTOCOL": "http:https:git:ssh"}
 
     # Commit is two steps: stage everything, then commit with the message as a single argv element.
+    # Only tracked files are staged (`git add -u`): `git add .` also committed any new local
+    # file (a config, an export) and the next push - approved as just "push" - published it (#130).
     if action == "commit":
-        add_res = await run_subprocess_exec(["git", "add", "."], extra_env=git_env)
+        add_res = await run_subprocess_exec(["git", "add", "-u"], extra_env=git_env)
         if add_res["exit_code"] != 0:
-            return _git_result(action, "git add .", add_res)
+            return _git_result(action, "git add -u", add_res)
         res = await run_subprocess_exec(["git", "commit", "-m", argument], extra_env=git_env)
-        return _git_result(action, f"git add . && git commit -m '{argument}'", res)
+        return _git_result(action, f"git add -u && git commit -m '{argument}'", res)
 
     # Checkout is restricted to existing local branches: `git checkout <file>` would
     # silently discard uncommitted changes in that file, which the AI must not be
@@ -914,13 +929,19 @@ def parse_run_and_fix_command(command: str) -> list:
     if not tokens:
         raise ValueError("Security error: Empty command.")
 
+    # pytest expands any argument starting with '@' from a file (pytest >= 8.2), including the
+    # value after -k, so a planted args file could smuggle --basetemp / -p / --rootdir (#140).
+    for tok in tokens:
+        if tok.startswith("@"):
+            raise ValueError("Security error: '@file' arguments are not allowed in run_and_fix.")
+
     head = tokens[0].lower()
     if head == "pytest":
         rest = tokens[1:]
     elif head in _PYTHON_ALIASES and tokens[1:3] == ["-m", "pytest"]:
         rest = tokens[3:]
     elif head in _PYTHON_ALIASES and len(tokens) == 2 and tokens[1].endswith(".py") and not tokens[1].startswith("-"):
-        resolve_within_project(tokens[1])
+        _require_run_root(tokens[1], _RUN_AND_FIX_SCRIPT_ROOTS, must_be_file=True)
         return [sys.executable, tokens[1]]
     else:
         raise ValueError(
@@ -928,6 +949,7 @@ def parse_run_and_fix_command(command: str) -> list:
         )
 
     argv = [sys.executable, "-m", "pytest"]
+    has_path = False
     i = 0
     while i < len(rest):
         tok = rest[i]
@@ -942,10 +964,33 @@ def parse_run_and_fix_command(command: str) -> list:
         elif tok.startswith("-"):
             raise ValueError(f"Security error: The pytest option '{tok}' is not allowed in run_and_fix.")
         else:
-            resolve_within_project(tok.split("::", 1)[0])
+            if not _SAFE_ARG_RE.match(tok):
+                raise ValueError(f"Security error: The test path '{tok}' contains characters that are not allowed.")
+            _require_run_root(tok.split("::", 1)[0], _RUN_AND_FIX_TEST_ROOTS, must_be_file=False)
             argv.append(tok)
+            has_path = True
         i += 1
+    if not has_path:
+        # A bare `pytest` collects from the project root, including projects/ and
+        # backend/cache/, which would import planted conftest.py files (#118).
+        argv.append(_RUN_AND_FIX_TEST_ROOTS[0])
     return argv
+
+
+def _require_run_root(rel_path: str, roots: tuple, must_be_file: bool) -> str:
+    """Resolves a run_and_fix path and requires it to exist under one of `roots`."""
+    abs_path = resolve_within_project(rel_path)
+    project_root_real = os.path.realpath(PROJECT_ROOT)
+    allowed = [os.path.join(project_root_real, r) for r in roots]
+    if not any(abs_path == root or abs_path.startswith(root + os.sep) for root in allowed):
+        raise ValueError(
+            f"Security error: run_and_fix only runs files under {', '.join(r + '/' for r in roots)} ('{rel_path}' is outside)."
+        )
+    if must_be_file and not os.path.isfile(abs_path):
+        raise ValueError(f"Security error: '{rel_path}' is not an existing file.")
+    if not must_be_file and not os.path.exists(abs_path):
+        raise ValueError(f"Security error: '{rel_path}' does not exist.")
+    return abs_path
 
 
 async def codex_run_and_fix_impl(args: dict) -> dict:
@@ -1315,9 +1360,11 @@ async def antigravity_coding_help_impl(args: dict) -> dict:
                 "provider": "antigravity-cli (with OmniRoute MCP)",
                 "model": agy_res.get("model", "antigravity"),
                 "file_path": file_path or None,
-                "response": agy_res["response"],
+                # The CLI reads the project with the owner's credentials; its output goes back
+                # to the model, so scrub anything that looks like a secret (#151).
+                "response": redact_secrets(agy_res["response"]),
             }
-        agy_error = agy_res.get("error")
+        agy_error = redact_secrets(str(agy_res.get("error") or ""))[:500] or None
 
     # Automatic failover (or direct call when engine == 'omniroute') to OmniRoute on 192.168.107.15:20128
     for combo_name in (DEFAULT_OMNIROUTE_CODING_MODEL, "auto"):

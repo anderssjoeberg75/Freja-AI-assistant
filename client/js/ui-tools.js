@@ -51,6 +51,10 @@ const SEPARATELY_GATED_ACTIONS = {
 // Tools that must be confirmed on every call ("Allow always" is never offered). Mirrors
 // ALWAYS_CONFIRM_TOOLS in backend/routes/tools.py.
 const ALWAYS_CONFIRM_TOOLS = ["run_powershell"];
+// Actions of a tool that need a fresh confirmation on every call. Mirrors PER_CALL_ACTIONS in
+// backend/routes/tools.py (the authority): "Allow always" for opening URLs must not also cover
+// launching an arbitrary program (#119).
+const PER_CALL_ACTIONS = { run_windows_command: ["open_app"] };
 
 /** "get_weather" -> "Get weather" - fallback label for unlabelled tools. */
 function humanizeToolName(name) {
@@ -198,21 +202,21 @@ FrejaUIController.prototype.handleToolCall = async function(call) {
     // check is only a UX convenience, not the authority.
     const isGitPush = call.name === "codex_git_ops" && (call.args?.action || "").toLowerCase() === "push";
     // false, "git_push" or "per_call": how the gateway explains an always-confirm call.
-    const confirmKind = isGitPush ? "git_push" : (ALWAYS_CONFIRM_TOOLS.includes(call.name) ? "per_call" : false);
-
     // run_windows_command run_cmd has its own "Allow always" key (#21), so permanently
-    // allowing e.g. open_url never also allows arbitrary commands. Mirrors
-    // action_permission_key() in backend/routes/tools.py, which is the authority.
-    const actionName = String(call.args?.action_type || call.args?.action || "").toLowerCase();
+    // allowing e.g. open_url never also allows arbitrary commands. Mirrors call_action() and
+    // action_permission_key() in backend/routes/tools.py, which are the authority.
+    const actionName = String(call.args?.action || call.args?.action_type || "").trim().toLowerCase();
+    const isPerCallAction = (PER_CALL_ACTIONS[call.name] || []).includes(actionName);
+    const confirmKind = isGitPush ? "git_push" : ((ALWAYS_CONFIRM_TOOLS.includes(call.name) || isPerCallAction) ? "per_call" : false);
     // e.g. freja_tool_run_windows_command_run_cmd_allowed, freja_tool_manage_files_delete_allowed
     const permissionKey = (SEPARATELY_GATED_ACTIONS[call.name] || []).includes(actionName)
         ? `freja_tool_${call.name}_${actionName}_allowed`
         : tool.permissionKey;
 
-    // Check permission (true/false from localStorage). Companion media and the read-only
-    // RoburformaAI health query default to allowed while unset.
+    // Check permission (true/false from localStorage). Video messages and the read-only
+    // RoburformaAI health query default to allowed while unset (camera/screen tools ask, #121).
     const storedPerm = localStorage.getItem(permissionKey);
-    const isDefaultAllowed = tool.name === "take_selfie" || tool.name === "send_video_message" || tool.name === "roburformaai_query";
+    const isDefaultAllowed = tool.name === "send_video_message" || tool.name === "roburformaai_query";
     const isAllowed = !confirmKind && (storedPerm === "true" || (storedPerm === null && isDefaultAllowed));
 
     // The local "Allow always" flag is only a cache. If the backend (the authority) refuses

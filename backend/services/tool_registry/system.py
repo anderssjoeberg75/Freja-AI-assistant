@@ -164,6 +164,11 @@ async def exec_run_windows_command(args):
             return {"error": "Security error: Only http://, https:// and mailto: URLs are allowed."}
         if target.startswith("\\\\"):
             return {"error": "Security error: UNC network paths are not allowed."}
+        # Win32 strips trailing dots/spaces ("evil.bat." runs evil.bat) and "::" names an NTFS
+        # stream, so both would slip past the extension check below (#119).
+        is_link = target_lower.startswith(("http://", "https://", "mailto:"))
+        if not is_link and (target.endswith((".", " ")) or "::" in target or target.count(":") > 1):
+            return {"error": "Security error: Targets ending in a dot or space, or naming a file stream, are not allowed."}
         app_base = os.path.basename(target.lower()).rsplit(".", 1)[0]
         BLOCKED_APPS = {
             "powershell", "pwsh", "cmd", "cscript", "wscript", "mshta", "rundll32",
@@ -174,7 +179,10 @@ async def exec_run_windows_command(args):
             return {"error": f"Security error: '{app_base}' is not allowed via open_app."}
         BLOCKED_EXTENSIONS = {
             ".bat", ".cmd", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".wsh", ".hta", ".ps1", ".psm1", ".scr", ".pif",
-            ".msi", ".msp", ".lnk", ".reg", ".cpl", ".inf", ".diagcab", ".py", ".pyw", ".jar", ".com"
+            ".msi", ".msp", ".lnk", ".reg", ".cpl", ".inf", ".diagcab", ".py", ".pyw", ".jar", ".com",
+            ".chm", ".msc", ".url", ".appref-ms", ".settingcontent-ms", ".application", ".gadget", ".xbap",
+            ".scf", ".library-ms", ".search-ms", ".searchconnector-ms", ".theme", ".themepack", ".appx",
+            ".appxbundle", ".msix", ".msixbundle",
         }
         ext = os.path.splitext(target.lower())[1]
         if ext in BLOCKED_EXTENSIONS:

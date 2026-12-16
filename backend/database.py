@@ -406,13 +406,12 @@ def init_db():
 
     _persist_bootstrap_jwt_secret()
 
-    # Default Antigravity + OmniRoute coding assistance companion media, workspace/browser/optics, and RoburformaAI health tools to enabled if unset.
+    # Tools enabled by default when unset. Outbound/agentic and camera/screen tools
+    # (run_web_agent, capture_screen, take_selfie, antigravity_coding_help) are NOT: together
+    # they let a prompt injection read data and send it out with no prompt (#121, #151). They
+    # ask once per call until the user chooses "Allow always". Existing settings are kept.
     for default_tool_key in (
-        "freja_tool_antigravity_coding_help_allowed",
-        "freja_tool_run_web_agent_allowed",
         "freja_tool_manage_projects_allowed",
-        "freja_tool_capture_screen_allowed",
-        "freja_tool_take_selfie_allowed",
         "freja_tool_send_video_message_allowed",
         "freja_tool_roburformaai_query_allowed",
         "freja_tool_roburformaai_log_workout_allowed",
