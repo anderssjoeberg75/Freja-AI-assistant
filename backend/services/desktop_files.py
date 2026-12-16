@@ -34,6 +34,13 @@ _BLOCKED_DIR_NAMES = {"appdata", "application data", "local settings", "ntuser.d
 _SECRET_NAME_MARKERS = ("secret", "token", "credential", "password", "passwd", "apikey", "api_key",
                         "id_rsa", "id_ed25519", "id_ecdsa", "keys.db")
 _SECRET_SUFFIXES = (".env", ".key", ".pem", ".p12", ".pfx", ".kdbx", ".ppk", ".keychain")
+# Files Windows runs on their own or that a shell/PowerShell loads at start. Writing or
+# copying them would plant code that runs outside every confirmation (#151).
+_AUTORUN_SUFFIXES = (".ps1", ".psm1", ".psd1", ".bat", ".cmd", ".vbs", ".vbe", ".js", ".jse", ".wsf",
+                     ".wsh", ".hta", ".lnk", ".url", ".scr", ".pif", ".com", ".exe", ".msi", ".reg",
+                     ".inf", ".scf", ".cpl", ".appref-ms", ".settingcontent-ms")
+# Folders whose content runs automatically (PowerShell profiles, Startup).
+_AUTORUN_DIR_NAMES = {"windowspowershell", "powershell", "startup", "start menu"}
 _URI_SCHEME = re.compile(r"^[a-z][a-z0-9+.-]+:", re.IGNORECASE)
 _DRIVE = re.compile(r"^[a-z]:", re.IGNORECASE)
 
@@ -92,6 +99,36 @@ def resolve_user_path(raw: str) -> Path:
     if any(m in name for m in _SECRET_NAME_MARKERS) or name.endswith(_SECRET_SUFFIXES):
         raise FileAccessError(f"'{resolved.name}' looks like a file holding secrets and is not accessible.")
     return resolved
+
+
+def _check_writable(path: Path) -> None:
+    """Extra checks for a path that will be created or changed (#151)."""
+    if path.name.lower().endswith(_AUTORUN_SUFFIXES):
+        raise FileAccessError(f"Writing script or executable files ('{path.name}') is not allowed.")
+    try:
+        parts = path.relative_to(home_dir()).parts
+    except ValueError:
+        parts = path.parts
+    for part in parts[:-1]:
+        if part.lower() in _AUTORUN_DIR_NAMES:
+            raise FileAccessError(f"'{part}' holds start-up scripts and cannot be changed.")
+
+
+def _check_tree(root: Path, *, writable: bool) -> None:
+    """Vets every entry under a folder that is copied or moved (#125, #139).
+
+    Links and junctions are refused outright: copytree would otherwise copy the files they point
+    at (a protected folder, Freja's project) into an allowed place. Every other entry must pass
+    the same checks as a path the model named directly."""
+    for current, dirs, files in os.walk(root, followlinks=False):
+        for name in list(dirs) + files:
+            entry = Path(current) / name
+            is_junction = getattr(entry, "is_junction", lambda: False)()
+            if entry.is_symlink() or is_junction:
+                raise FileAccessError(f"'{entry}' is a link or junction; folders containing links cannot be copied or moved.")
+            vetted = resolve_user_path(str(entry))
+            if writable and vetted.is_file():
+                _check_writable(vetted)
 
 
 def _display(path: Path) -> str:
@@ -175,6 +212,7 @@ def _run(action, target: Path, destination, content, encoding, overwrite) -> dic
                 "truncated": size > MAX_READ_BYTES}
 
     if action in ("write", "append"):
+        _check_writable(target)
         if content is None:
             return {"error": f"'content' is required for {action}."}
         if len(content) > MAX_WRITE_CHARS:
@@ -214,6 +252,16 @@ def _run(action, target: Path, destination, content, encoding, overwrite) -> dic
         return {"error": f"'{target}' does not exist."}
     if dest.is_dir():
         dest = dest / target.name
+    # The final destination (after appending the source name) gets the same checks as a path
+    # the model named itself; otherwise copying a folder called like Freja's project folder
+    # into its parent merged into, and overwrote, Freja's own code (#139).
+    dest = resolve_user_path(str(dest))
+    if target.is_dir():
+        _check_tree(target, writable=True)
+        if dest.exists():
+            _check_tree(dest, writable=False)
+    else:
+        _check_writable(dest)
     if dest.exists() and not overwrite:
         return {"error": f"'{dest}' already exists. Set overwrite=true to replace it."}
     if _is_within(dest, target):

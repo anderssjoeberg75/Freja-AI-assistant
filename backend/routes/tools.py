@@ -1,3 +1,5 @@
+import hashlib
+import json
 import threading
 import time
 import uuid
@@ -99,8 +101,41 @@ def _is_git_push(name: str, args: dict) -> bool:
 ALWAYS_CONFIRM_TOOLS = {"run_powershell"}
 
 
+def call_action(args: dict) -> str:
+    """The risk-discriminating action of a call, read the same way everywhere (#120, #138).
+
+    Tools declare either `action` or `action_type`, and some executors accept the other name
+    as an alias. Grants, permission keys and executors must agree on one value, so callers
+    first reject calls whose two fields disagree (see `has_conflicting_action`)."""
+    args = args or {}
+    value = args.get("action")
+    if value is None or str(value).strip() == "":
+        value = args.get("action_type")
+    return str(value).strip().lower() if value is not None else ""
+
+
+def has_conflicting_action(args: dict) -> bool:
+    """True when a call carries both `action` and `action_type` with different values.
+
+    Such a call let a model pass the permission check for one action (e.g. a permanently
+    allowed manage_files read) while the executor ran the other (a write)."""
+    args = args or {}
+    a, b = args.get("action"), args.get("action_type")
+    if a is None or b is None or str(a).strip() == "" or str(b).strip() == "":
+        return False
+    return str(a).strip().lower() != str(b).strip().lower()
+
+
+# run_windows_command actions that open or run something chosen by the model: every call needs
+# a fresh one-time grant, so "Allow always" for opening URLs/folders doesn't also cover launching
+# an arbitrary .exe (#119).
+PER_CALL_ACTIONS = {"run_windows_command": {"open_app"}}
+
+
 def requires_per_call_confirmation(name: str, args: dict = None) -> bool:
-    return _is_git_push(name, args) or name in ALWAYS_CONFIRM_TOOLS
+    if _is_git_push(name, args) or name in ALWAYS_CONFIRM_TOOLS:
+        return True
+    return call_action(args) in PER_CALL_ACTIONS.get(name, ())
 
 
 def _safe_tool_error(exc: BaseException) -> str:
@@ -111,6 +146,12 @@ def _safe_tool_error(exc: BaseException) -> str:
     except Exception:
         message = ""
     return f"{type(exc).__name__}: {message[:300]}" if message else type(exc).__name__
+
+
+def _args_digest(args: dict) -> str:
+    """Stable digest of a call's arguments (same JSON object -> same digest)."""
+    canonical = json.dumps(args or {}, sort_keys=True, ensure_ascii=False, separators=(",", ":"), default=str)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:32]
 
 
 def _grant_key(name: str, args: dict) -> str:
@@ -125,9 +166,14 @@ def _grant_key(name: str, args: dict) -> str:
     keeps its own explicit branch for clarity, though it's now also covered by the rule below.
     """
     args = args or {}
-    if _is_git_push(name, args):
-        return f"{name}:push"
-    action = str(args.get("action") or args.get("action_type") or "").strip().lower()
+    if requires_per_call_confirmation(name, args):
+        # Per-call tools (PowerShell, git push) promise that the user approved THIS call.
+        # Keying the grant by name alone let an approval for one command authorize any other
+        # command of that tool within the TTL (a concurrent HUD/Telegram turn, or a second
+        # call the model issued), so the grant is bound to a digest of the exact arguments.
+        prefix = f"{name}:push" if _is_git_push(name, args) else name
+        return f"{prefix}:{_args_digest(args)}"
+    action = call_action(args)
     if action:
         return f"{name}:{action}"
     return name
@@ -146,7 +192,7 @@ SEPARATELY_GATED_ACTIONS = {
 
 def action_permission_key(name: str, args: dict = None):
     """Permission key for a separately gated action, else None."""
-    action = str((args or {}).get("action_type") or (args or {}).get("action") or "").strip().lower()
+    action = call_action(args)
     if action and action in SEPARATELY_GATED_ACTIONS.get(name, ()):
         return f"freja_tool_{name}_{action}_allowed"
     return None
@@ -168,6 +214,9 @@ def is_call_permanently_allowed(name: str, args: dict = None) -> bool:
 def is_tool_execution_authorized(name: str, args: dict = None, user_id: int = OWNER_USER_ID) -> bool:
     """Server-side authority for whether a tool call may run right now."""
     args = args or {}
+    if has_conflicting_action(args):
+        print(f"[TOOLS] Refused '{name}': 'action' and 'action_type' disagree ({args.get('action')!r} vs {args.get('action_type')!r}).")
+        return False
     grant_key = _grant_key(name, args)
     if requires_per_call_confirmation(name, args):
         # Never satisfied by the permanent allow-list; always needs a fresh one-time grant.
@@ -217,6 +266,17 @@ async def run_tool_background(task_id: str, name: str, args: dict):
         }
         print(f"[Tool Background] Task {task_id} ('{name}') failed: {e}")
 
+async def _json_object(request: Request) -> dict:
+    """Request body as a JSON object; anything else is a 400, not a 500 (#147)."""
+    try:
+        body = await request.json()
+    except Exception:
+        raise HTTPException(status_code=400, detail="The request body must be valid JSON.")
+    if not isinstance(body, dict):
+        raise HTTPException(status_code=400, detail="The request body must be a JSON object.")
+    return body
+
+
 @router.get("/api/tools/declarations")
 async def get_tools_declarations():
     """Returns the list of Gemini-compatible tool function declarations."""
@@ -242,11 +302,11 @@ async def get_tools_metadata():
 async def post_execute_tool(request: Request, background_tasks: BackgroundTasks, _admin: User = Depends(require_admin)):
     """Starts a tool in the background and returns a task_id immediately."""
     try:
-        body = await request.json()
+        body = await _json_object(request)
         name = body.get("name")
         args = body.get("args", {})
         
-        if not name:
+        if not name or not isinstance(name, str):
             raise HTTPException(status_code=400, detail="The tool name (name) is missing.")
 
         if not isinstance(args, dict):
@@ -298,10 +358,10 @@ async def post_grant_once(request: Request, current_user: User = Depends(get_cur
     """
     if not current_user.is_active or current_user.id != 1:
         raise HTTPException(status_code=403, detail="Endast administratören kan godkänna verktygskörning.")
-    body = await request.json()
+    body = await _json_object(request)
     name = body.get("name")
     args = body.get("args", {})
-    if not name:
+    if not name or not isinstance(name, str):
         raise HTTPException(status_code=400, detail="The tool name (name) is missing.")
     if not isinstance(args, dict):
         raise HTTPException(status_code=400, detail="'args' must be a JSON object.")

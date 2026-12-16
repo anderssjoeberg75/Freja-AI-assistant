@@ -13,6 +13,32 @@ Status: `todo · in-progress · review · blocked · done` · Priority: `P1 · P
 
 ## Active
 
+### [T-128] Issue sweep 2026-12-16: all open issues #113-#151 + merge of PRs #133/#152
+- Owner: claude
+- Status: done
+- Priority: P1
+- Created-by: anders
+- Files: `backend/routes/tools.py`, `backend/middleware/auth.py`, `backend/routes/auth.py`, `backend/services/codex_service.py`, `backend/services/desktop_files.py`, `backend/services/project_service.py`, `backend/services/web_agent_service.py`, `backend/services/telegram_service.py`, `backend/services/tool_registry/**`, `backend/services/update_service.py`, `backend/services/sync_status.py`, `backend/services/mcp_http.py` (new), `backend/routes/voicestudio_proxy.py`, `backend/routes/edge_tts_route.py`, `backend/routes/learning.py`, `backend/routes/gemini_proxy.py`, `backend/routes/sync.py`, `backend/database.py`, `server.py`, `client/markdown.js`, `client/app.js`, `client/gemini.js`, `client/index.html`, `client/js/intel-scanner.js`, `client/js/ui-tools.js`, `tests/test_issue_sweep_2026_12.py` (new)
+- Spec: Merged the P1 fix PRs #133 (#113-#117) and #152 (#134) and fixed every remaining open issue (#118-#132, #135-#151). Highlights: one shared action field for grants/permissions (conflicting `action`/`action_type` refused); `open_app` needs a confirmation per call; manage_files re-checks the final copy destination, refuses folders with links and autostart scripts; run_and_fix only runs `tests/`/`scripts/` and no `@argfiles`; projects save only inert file types; web agent fetches over connections pinned to the validated IP (DNS rebinding), Computer Use thought parts no longer end the task; Telegram tool loops never re-run tools on failover and drop screenshots from prompts; loopback bypass requires a loopback Host/Origin; browser-driven junk tokens no longer lock out 127.0.0.1; `X-Frame-Options: DENY`; hard-coded VoiceStudio key removed (new Settings field); remote markdown images render as links; updates are serialised. Outbound/camera tools (`run_web_agent`, `capture_screen`, `take_selfie`, `antigravity_coding_help`) are no longer enabled by default on new installs (existing settings kept). Suite green (733 passed, 6 skipped); pinned web-agent fetching verified in headless Chromium.
+- Notes for Anders: (1) Rotate the VoiceStudio API key (the old one is public in git history) and enter the new key in Settings > Voice Synthesis. (2) After `git pull`, restart the one `server.py` instance.
+
+### [T-127] Scheduled audit 2026-12-16: markdown image/link XSS (P1) + 17 issues
+- Owner: claude
+- Status: done
+- Priority: P1
+- Created-by: scheduled audit
+- Files: `client/markdown.js`, `tests/test_markdown_xss.py`
+- Spec: Fixed P1 #134: the markdown link pass ran over the `<img alt="...">` produced by the image pass, so `![[a](u) [x](https://e/x/onerror=...)` closed the alt attribute and created an `onerror` handler (stored zero-click XSS via web-agent page titles in the `**Källa:**` link, search titles, chat history). Image cards now go behind NUL placeholders and alt text is sanitised; verified in headless Chromium (payload ran before, no handlers after). Documented only: #135-#151 (P2: tool-loop failover re-runs tools, web-agent screenshot overflowing Ollama context, Gemini Computer Use stopping after step 1, manage_files action_type bypass and copy into the project root, pytest @argfile, `*.local` DNS rebinding of the localhost bypass, auto-loading remote markdown images, unescaped tool name; P3 batch). P1s from 2026-12-15 are still in draft PR #133.
+- ▶ Antigravity prompt: "Pull the branch and in the HUD on http://localhost:8888 check that an assistant reply containing an image (e.g. a selfie) and a normal link still render, and that chat history loads without console errors."
+
+### [T-126] Scheduled security audit 2026-12-15: P1 fixes + issues for the rest
+- Owner: claude
+- Status: done
+- Priority: P1
+- Created-by: anders (scheduled routine)
+- Files: `backend/routes/tools.py`, `backend/services/desktop_service.py`, `backend/services/codex_service.py`, `backend/middleware/auth.py`, `backend/services/telegram_service.py`, `tests/test_audit_fixes_2026_12_15.py`
+- Spec: Fixed the five P1 findings: (1) one-time grants for run_powershell / git push are bound to a digest of the approved arguments; (2) desktop_action / run_desktop_agent can no longer launch a shell, press Win+R/Win+X, type into a console window or type a command line (no bypass of run_powershell's per-call confirmation); (3) the execute_codex_code AST check blocks OS access through allowed modules' attributes (contextlib.os, typing.sys, random._os, attrgetter, Formatter.get_field) and `operator` is no longer importable; (4) cross-site requests carrying `?token=` can no longer trip the 127.0.0.1 lockout; (5) Telegram loop NameError (`user_text`) that broke voice replies and dropped batched updates. P2/P3 findings filed as GitHub issues. Suite green (668 passed, 6 skipped).
+
 ### [T-125] Desktop control like Windows-Use (UI Automation)
 - Owner: claude
 - Status: review

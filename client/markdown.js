@@ -14,6 +14,7 @@ window.FrejaMarkdown = {
     parseMarkdown(text) {
         const codeBlocks = [];
         const inlineSpans = [];
+        const imageCards = [];
         // Placeholders are wrapped in NUL characters, which are stripped from the input first,
         // so model/web text can never forge a placeholder or smuggle one into a link URL.
         let html = String(text || "").replace(/\u0000/g, "");
@@ -45,9 +46,24 @@ window.FrejaMarkdown = {
         // 5b. Parse images: ![alt](url). No inline JS handler: the text is already HTML-escaped,
         //     and the browser decodes entities such as &#039; back inside an onclick attribute,
         //     so a URL inside onclick="..." could break out into script. A plain link is used.
+        //     The finished card is stored behind a placeholder: the link pass (6) must never run
+        //     over generated attributes, or a `[label](url)` starting inside the alt text injects
+        //     a quote that closes alt="" and turns the link URL into <img> attributes (onerror=).
         html = html.replace(/!\[([^\]]*)\]\(((?:https?:\/\/|\/(?![\/\\]))[^\s)\u0000]+)\)/g, (match, alt, url) => {
+            // Only same-origin media (e.g. /media/selfies/...) is shown inline. A remote image is
+            // fetched the moment the message renders - and again on every history reload - so a
+            // prompt-injected reply could leak chat data in its URL with no click (#142). Remote
+            // images become a plain link instead (handled by the link pass below).
+            if (/^https?:\/\//i.test(url)) {
+                const linkText = (alt || 'Image').replace(/<[^>]*>/g, '').replace(/\u0000[A-Z_0-9]+\u0000/g, '').replace(/[\[\]"]/g, '') || 'Image';
+                return `[${linkText}](${url})`;
+            }
             const safeUrl = url.replace(/"/g, '%22').replace(/</g, '%3C').replace(/>/g, '%3E');
-            return `<div class="chat-image-card" style="margin: 10px 0; text-align: center;"><a href="${safeUrl}" target="_blank" rel="noopener noreferrer"><img src="${safeUrl}" alt="${alt || 'Image'}" class="chat-selfie-img" style="max-width: 100%; max-height: 400px; border-radius: 10px; border: 1px solid var(--color-primary-dim, #00f0ff44); box-shadow: 0 4px 20px rgba(0,0,0,0.5); cursor: pointer; transition: transform 0.2s;" /></a></div>`;
+            // Alt text is attribute content: no generated tags, code placeholders, quotes or brackets.
+            const safeAlt = (alt || 'Image').replace(/<[^>]*>/g, '').replace(/\u0000[A-Z_0-9]+\u0000/g, '').replace(/[\[\]"]/g, '') || 'Image';
+            const id = `\u0000IMAGE_CARD_${imageCards.length}\u0000`;
+            imageCards.push(`<div class="chat-image-card" style="margin: 10px 0; text-align: center;"><a href="${safeUrl}" target="_blank" rel="noopener noreferrer"><img src="${safeUrl}" alt="${safeAlt}" class="chat-selfie-img" style="max-width: 100%; max-height: 400px; border-radius: 10px; border: 1px solid var(--color-primary-dim, #00f0ff44); box-shadow: 0 4px 20px rgba(0,0,0,0.5); cursor: pointer; transition: transform 0.2s;" /></a></div>`);
+            return id;
         });
 
         // 6. Parse links: [label](url) - supports both http(s) and same-origin relative URLs
@@ -69,6 +85,11 @@ window.FrejaMarkdown = {
         
         // 8. Replace newlines with <br>
         html = html.replace(/\n/g, '<br>');
+
+        // 9a. Restore image cards (their alt text has code placeholders stripped, see 5b).
+        imageCards.forEach((card, index) => {
+            html = html.split(`\u0000IMAGE_CARD_${index}\u0000`).join(card);
+        });
 
         // 9. Restore inline code spans. split/join instead of String.replace: a replacement
         //    string would expand `$&`, `$'` and `` $` `` patterns inside the code (XSS).

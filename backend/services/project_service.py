@@ -210,6 +210,8 @@ class ProjectManager:
                     continue
         return results
 
+    SAVEABLE_EXTENSIONS = {"md", "txt", "json", "csv"}
+
     def save_project_file(
         self,
         filename: str,
@@ -222,6 +224,11 @@ class ProjectManager:
         safe_fname = _sanitize_name(filename, fallback=f"note-{int(time.time())}.md")
         if "." not in safe_fname:
             safe_fname += ".md"
+        # Only inert document types. manage_projects runs without a prompt, so a planted
+        # conftest.py / script / pytest args file must not be writable here (#118, #140).
+        ext = safe_fname.rsplit(".", 1)[-1].lower()
+        if ext not in self.SAVEABLE_EXTENSIONS:
+            safe_fname = f"{safe_fname}.txt" if ext not in ("py", "pyw") else f"{safe_fname.rsplit('.', 1)[0]}.txt"
         target_dir = self._contained(project_path / safe_sub)
         target_dir.mkdir(parents=True, exist_ok=True)
         file_path = self._contained(target_dir / safe_fname)
@@ -276,7 +283,10 @@ class ProjectManager:
         all_files = []
         for root, _, files in os.walk(project_path):
             for file in files:
-                if file == "project.json":
+                # The chat log is the user's conversation, not workspace content: putting it
+                # into a context any prompt-injected turn can read handed the whole history to
+                # whatever outbound tool came next (#121).
+                if file in ("project.json", "chat_history.jsonl"):
                     continue
                 fpath = Path(root) / file
                 try:

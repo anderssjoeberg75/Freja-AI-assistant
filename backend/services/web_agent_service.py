@@ -79,51 +79,222 @@ def chromium_launch_args() -> List[str]:
     return args
 
 
+# --- IP-pinned fetching (#123) -----------------------------------------------------------
+# Checking a host with getaddrinfo and then letting Playwright's route.fetch() resolve it again
+# left a DNS-rebinding window: a TTL-0 name could answer a public IP to the check and a LAN IP
+# (the LLM server, the router) to the fetch. Every routed request is therefore fetched here,
+# connecting to exactly the IP that passed the check (Host header and TLS SNI/certificate
+# check still use the real hostname), and the result is handed to the browser with fulfill().
+_MAX_PINNED_BODY_BYTES = 30 * 1024 * 1024
+_MAX_REDIRECT_HOPS = 10
+_REQUEST_HEADERS_DROPPED = {
+    "host", "connection", "keep-alive", "proxy-connection", "proxy-authorization", "transfer-encoding",
+    "upgrade", "te", "trailer", "content-length", "accept-encoding",
+}
+_RESPONSE_HEADERS_DROPPED = {"content-encoding", "content-length", "transfer-encoding", "connection", "keep-alive"}
+# Test hook: an httpx transport used instead of the network.
+_PINNED_TRANSPORT = None
+
+
+class PinnedResponse:
+    __slots__ = ("status", "headers", "body")
+
+    def __init__(self, status: int, headers: List[tuple], body: bytes):
+        self.status = status
+        self.headers = headers
+        self.body = body
+
+    def header(self, name: str) -> Optional[str]:
+        name = name.lower()
+        for key, value in self.headers:
+            if key.lower() == name:
+                return value
+        return None
+
+
+async def resolve_pinned_ip(host: str) -> str:
+    """The single public IP to connect to for `host`, or ValueError if any address is not public."""
+    host = (host or "").strip("[]").lower()
+    if not host or host == "localhost" or host.endswith((".localhost", ".local", ".lan", ".internal", ".home")):
+        raise ValueError(f"Blocked: '{host}' is a local/private address and is off-limits to the web agent.")
+    try:
+        literal = ipaddress.ip_address(host)
+    except ValueError:
+        literal = None
+    if literal is not None:
+        if not literal.is_global:
+            raise ValueError(f"Blocked: '{host}' is a local/private address and is off-limits to the web agent.")
+        return str(literal)
+    try:
+        infos = await asyncio.to_thread(socket.getaddrinfo, host, None)
+        addrs = sorted({info[4][0].split("%")[0] for info in infos})
+    except (socket.gaierror, OSError) as err:
+        raise ValueError(f"Could not resolve '{host}': {err}")
+    if not addrs or not all(ipaddress.ip_address(a).is_global for a in addrs):
+        raise ValueError(f"Blocked: '{host}' is a local/private address and is off-limits to the web agent.")
+    # Prefer IPv4: the backend host may have no IPv6 route.
+    v4 = [a for a in addrs if ":" not in a]
+    return (v4 or addrs)[0]
+
+
+async def pinned_fetch(url: str, method: str = "GET", headers: Optional[dict] = None, body: Optional[bytes] = None) -> PinnedResponse:
+    """Fetches `url` (no redirects followed) over a connection pinned to a validated public IP."""
+    parsed = urlparse(url)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        raise ValueError(f"Only http(s) URLs are allowed, got '{parsed.scheme or url}'.")
+    ip = await resolve_pinned_ip(parsed.hostname)
+    port = parsed.port
+    ip_netloc = f"[{ip}]" if ":" in ip else ip
+    host_header = parsed.hostname if ":" not in parsed.hostname else f"[{parsed.hostname}]"
+    if port:
+        ip_netloc += f":{port}"
+        host_header += f":{port}"
+    target = parsed._replace(netloc=ip_netloc).geturl()
+    req_headers = {
+        k: v for k, v in (headers or {}).items()
+        if k.lower() not in _REQUEST_HEADERS_DROPPED and not k.startswith(":")
+    }
+    req_headers["Host"] = host_header
+    extensions = {"sni_hostname": parsed.hostname} if parsed.scheme == "https" else {}
+    client_kwargs = {"follow_redirects": False, "timeout": 30.0, "trust_env": False}
+    if _PINNED_TRANSPORT is not None:
+        client_kwargs["transport"] = _PINNED_TRANSPORT
+    async with httpx.AsyncClient(**client_kwargs) as client:
+        async with client.stream(method or "GET", target, headers=req_headers, content=body, extensions=extensions) as resp:
+            chunks, size = [], 0
+            async for chunk in resp.aiter_bytes():
+                size += len(chunk)
+                if size > _MAX_PINNED_BODY_BYTES:
+                    raise ValueError(f"Response from {parsed.hostname} is larger than the web agent's limit.")
+                chunks.append(chunk)
+            out_headers = [(k, v) for k, v in resp.headers.multi_items() if k.lower() not in _RESPONSE_HEADERS_DROPPED]
+            return PinnedResponse(resp.status_code, out_headers, b"".join(chunks))
+
+
+def _fulfill_headers(headers: List[tuple]) -> Dict[str, str]:
+    merged: Dict[str, str] = {}
+    for key, value in headers:
+        k = key.lower()
+        if k in merged:
+            # Playwright splits Set-Cookie on newlines; other repeated headers are comma-joined.
+            merged[k] += ("\n" if k == "set-cookie" else ", ") + value
+        else:
+            merged[k] = value
+    return merged
+
+
+async def _request_parts(request) -> tuple:
+    method = getattr(request, "method", "GET") or "GET"
+    headers = {}
+    try:
+        all_headers = getattr(request, "all_headers", None)
+        headers = await all_headers() if all_headers else dict(getattr(request, "headers", {}) or {})
+    except Exception:
+        headers = dict(getattr(request, "headers", {}) or {})
+    body = getattr(request, "post_data_buffer", None)
+    return method, headers, body
+
+
+def _redirect_page(next_url: str) -> bytes:
+    """A tiny page that sends the browser on to `next_url` as a NEW (routed) navigation.
+
+    A fulfilled 3xx is followed by the browser without routing the next hop again, so it would
+    resolve that host itself. Turning the hop into a fresh navigation keeps every hop pinned."""
+    safe = (next_url.replace("&", "&amp;").replace('"', "&quot;").replace("<", "&lt;").replace(">", "&gt;"))
+    js_url = json.dumps(next_url).replace("<", "\\u003c")
+    return (
+        f'<!doctype html><meta http-equiv="refresh" content="0;url={safe}">'
+        f"<script>location.replace({js_url});</script>"
+    ).encode("utf-8")
+
+
 async def guard_route(route, *, on_block=None) -> None:
     """Playwright route handler that only lets requests to public hosts through.
 
-    Redirects are fetched with max_redirects=0 and every hop is validated here, because the
-    browser follows a fulfilled 3xx itself without routing the next hop again (#39)."""
+    Each request is fetched by `pinned_fetch` (connection pinned to the IP that passed the
+    check, #123) and never follows redirects blindly: every Location hop is validated (#39).
+    Navigations continue to the next hop as a new routed navigation; sub-resources follow the
+    validated chain server-side."""
     def _block(msg: str) -> None:
         if on_block:
             on_block(msg)
 
-    url = route.request.url
+    request = route.request
+    url = request.url
     try:
         await assert_public_url(url)
+        method, headers, body = await _request_parts(request)
+        response = await pinned_fetch(url, method, headers, body)
+        current_url = url
+        hops = 0
+        while 300 <= response.status < 400 and response.header("location"):
+            next_url = urljoin(current_url, response.header("location"))
+            await assert_public_url(next_url)
+            is_nav = False
+            try:
+                is_nav = bool(request.is_navigation_request())
+            except Exception:
+                is_nav = False
+            if is_nav:
+                await route.fulfill(status=200, headers={"content-type": "text/html; charset=utf-8"},
+                                    body=_redirect_page(next_url))
+                return
+            hops += 1
+            if hops > _MAX_REDIRECT_HOPS:
+                raise ValueError(f"Too many redirects starting at {url}.")
+            keep_method = response.status in (307, 308)
+            response = await pinned_fetch(next_url, method if keep_method else "GET", headers,
+                                          body if keep_method else None)
+            current_url = next_url
     except ValueError as err:
-        _block(str(err))
-        await route.abort("blockedbyclient")
-        return
-    try:
-        response = await route.fetch(max_redirects=0)
-        if 300 <= response.status < 400:
-            await _assert_redirect_chain_is_public(route, url, response)
-    except ValueError as err:
-        _block(f"Redirect from {url} refused: {err}")
+        _block(f"Request to {url} refused: {err}")
         await route.abort("blockedbyclient")
         return
     except Exception as err:
         logger.debug("Web agent fetch failed for %s: %s", url, err)
         await route.abort("failed")
         return
-    await route.fulfill(response=response)
+    await route.fulfill(status=response.status, headers=_fulfill_headers(response.headers), body=response.body)
 
 
-async def _assert_redirect_chain_is_public(route, url: str, response, max_hops: int = 10) -> None:
-    """Raises ValueError if any hop of the redirect chain starting at response is non-public."""
-    current_url, current = url, response
-    for _ in range(max_hops):
-        location = current.headers.get("location")
-        if not location:
-            return
-        next_url = urljoin(current_url, location)
-        await assert_public_url(next_url)
-        current_url = next_url
-        current = await route.fetch(url=next_url, max_redirects=0)
-        if not (300 <= current.status < 400):
-            return
-    raise ValueError(f"Too many redirects starting at {url}.")
+def _safe_int(value, default: int) -> int:
+    """LLM-chosen numbers can be null, "large" or 1e9; never let them crash the loop (#128)."""
+    try:
+        return int(float(value))
+    except (TypeError, ValueError, OverflowError):
+        return default
+
+
+def parse_computer_use_parts(parts) -> Optional[Dict[str, Any]]:
+    """Turns Gemini Computer Use response parts into one agent decision (#137).
+
+    With include_thoughts the first part is the model's reasoning, and Computer Use models often
+    add a short text ("I'll click the search box") before the call. A function call anywhere in
+    the parts wins; text only means "done" when there is no call, and thought parts never do."""
+    parts = list(parts or [])
+    for p in parts:
+        call = getattr(p, "function_call", None)
+        if call:
+            args = dict(getattr(call, "args", None) or {})
+            return {
+                "action": getattr(call, "name", "") or "",
+                "x": args.get("x"),
+                "y": args.get("y"),
+                "destination_x": args.get("destination_x"),
+                "destination_y": args.get("destination_y"),
+                "url": args.get("url"),
+                "text": args.get("text"),
+                "keys": args.get("keys"),
+                "press_enter": args.get("press_enter", True),
+                "clear_before": args.get("clear_before_typing", True),
+                "direction": args.get("direction", "down"),
+                "magnitude": args.get("magnitude"),
+                "reason": f"Gemini Computer Use ({getattr(call, 'name', '')})",
+            }
+    texts = [p.text for p in parts if getattr(p, "text", None) and not getattr(p, "thought", False)]
+    if texts:
+        return {"action": "task_done", "answer": "\n".join(texts)}
+    return None
 
 
 async def assert_public_url(url: str) -> None:
@@ -461,7 +632,9 @@ class WebAgentService:
 
                 # 6. Scrolling (ADA V2: scroll_at)
                 elif norm_action in ("scroll", "scroll_at"):
-                    delta_y = int(amount if amount != 450 else (magnitude or 5) * 100)
+                    amount_px = _safe_int(amount, 450)
+                    delta_y = amount_px if amount_px != 450 else max(1, min(10, _safe_int(magnitude, 5) or 5)) * 100
+                    delta_y = max(-5000, min(5000, delta_y))
                     if direction == "up":
                         delta_y = -delta_y
                     self._log_action("SCROLL", f"{direction} ({delta_y}px)")
@@ -558,22 +731,9 @@ class WebAgentService:
                         if resp and resp.candidates:
                             candidate = resp.candidates[0]
                             parts = candidate.content.parts if candidate.content else []
-                            for p in parts:
-                                if p.function_call:
-                                    call = p.function_call
-                                    args = call.args or {}
-                                    return {
-                                        "action": call.name,
-                                        "x": args.get("x"),
-                                        "y": args.get("y"),
-                                        "url": args.get("url"),
-                                        "text": args.get("text"),
-                                        "press_enter": args.get("press_enter", True),
-                                        "direction": args.get("direction", "down"),
-                                        "reason": f"Gemini Computer Use ({call.name})",
-                                    }
-                                if p.text:
-                                    return {"action": "task_done", "answer": p.text}
+                            decision = parse_computer_use_parts(parts)
+                            if decision:
+                                return decision
                     except Exception as m_err:
                         logger.debug("Gemini computer use call failed on %s: %s", model_id, m_err)
             except Exception as cu_err:
@@ -734,12 +894,30 @@ class WebAgentService:
                     press_enter=decision.get("press_enter", True),
                     clear_before=decision.get("clear_before", True),
                 )
-            elif act in ("scroll_at", "scroll"):
+            elif act in ("scroll_at", "scroll", "scroll_document"):
+                magnitude = _safe_int(decision.get("magnitude"), 5)
+                if magnitude > 10:
+                    # Computer Use sends magnitudes on its 0-999 scale.
+                    magnitude = magnitude // 100
+                direction = str(decision.get("direction") or "down").lower()
                 await self.execute_action(
                     "scroll_at",
-                    direction=decision.get("direction", "down"),
-                    magnitude=int(decision.get("magnitude", 5)),
+                    direction="up" if direction == "up" else "down",
+                    magnitude=max(1, min(10, magnitude)),
                 )
+            elif act in ("hover_at", "hover"):
+                await self.execute_action("hover_at", x=decision.get("x"), y=decision.get("y"))
+            elif act == "drag_and_drop":
+                await self.execute_action(
+                    "drag_and_drop",
+                    x=decision.get("x"), y=decision.get("y"),
+                    destination_x=decision.get("destination_x"), destination_y=decision.get("destination_y"),
+                )
+            elif act in ("key_combination", "press_key"):
+                combo = decision.get("keys") or decision.get("text") or "Enter"
+                await self.execute_action("key_combination", key_combination=str(combo))
+            elif act == "search":
+                await self.execute_action("search", text=decision.get("text") or "")
             elif act in ("navigate", "open_web_browser"):
                 target_nav = decision.get("url") or decision.get("text")
                 if target_nav:

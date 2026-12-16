@@ -80,7 +80,7 @@ def test_git_push_never_satisfied_by_permanent_allowlist():
         assert tools_route.is_tool_execution_authorized("codex_git_ops", {"action": "status"})
         assert not tools_route.is_tool_execution_authorized("codex_git_ops", {"action": "push"})
 
-        tools_route.ONE_TIME_GRANTS["codex_git_ops:push"] = time.time() + 60
+        tools_route.ONE_TIME_GRANTS[tools_route._grant_key("codex_git_ops", {"action": "push"})] = time.time() + 60
         assert tools_route.is_tool_execution_authorized("codex_git_ops", {"action": "push"})
         # The grant is single-use.
         assert not tools_route.is_tool_execution_authorized("codex_git_ops", {"action": "push"})
@@ -120,7 +120,7 @@ def test_run_and_fix_rejects_empty_ai_response(monkeypatch, tmp_path):
     result = {}
     try:
         result = asyncio.run(codex_run_and_fix_impl({
-            "command": "pytest backend/cache/run_and_fix_missing_test_xyz.py",
+            "command": "pytest -q tests/test_codex_execution.py::test_run_and_fix_missing_xyz",
             "file_path": "backend/cache/run_and_fix_target.py",
             "max_retries": 1,
         }))
@@ -150,7 +150,7 @@ def test_run_and_fix_rejects_js_and_html_targets():
             f.write(content)
         try:
             result = asyncio.run(codex_run_and_fix_impl({
-                "command": "pytest backend/cache/run_and_fix_missing_test_xyz.py",
+                "command": "pytest -q tests/test_codex_execution.py::test_run_and_fix_missing_xyz",
                 "file_path": rel_path,
                 "max_retries": 1,
             }))
@@ -179,7 +179,7 @@ def test_run_and_fix_backup_path_is_unique_per_call(monkeypatch):
     try:
         for _ in range(2):
             result = asyncio.run(codex_run_and_fix_impl({
-                "command": "pytest backend/cache/run_and_fix_missing_test_xyz.py",
+                "command": "pytest -q tests/test_codex_execution.py::test_run_and_fix_missing_xyz",
                 "file_path": "backend/cache/run_and_fix_target.py",
                 "max_retries": 1,
             }))

@@ -1,5 +1,6 @@
 """Authentication middleware for protecting Freja's API endpoints."""
 
+import ipaddress
 import logging
 import os
 import secrets
@@ -104,6 +105,65 @@ def is_browser_cross_site(request: Request) -> bool:
     return False
 
 
+def _is_loopback_hostname(hostname: str) -> bool:
+    hostname = (hostname or "").strip().lower().strip("[]")
+    if hostname == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(hostname).is_loopback
+    except ValueError:
+        return False
+
+
+def _loopback_host_and_origin(request: Request) -> bool:
+    """Host (and Origin, when present) name this machine's loopback interface.
+
+    The loopback bypass used the CORS notion of "trusted", which includes `*.local` and LAN
+    ranges. A LAN attacker could answer mDNS for `attacker.local`, let the owner's browser
+    load it and then rebind the name to 127.0.0.1: the page became same-origin with a trusted
+    Host and read the master token (#141). The bypass now requires a loopback name."""
+    host = (request.headers.get("host") or "").strip()
+    try:
+        if not host or not _is_loopback_hostname(urlparse(f"//{host}").hostname or ""):
+            return False
+    except ValueError:
+        return False
+    origin = request.headers.get("origin")
+    if origin is not None:
+        try:
+            if not _is_loopback_hostname(urlparse(origin).hostname or ""):
+                return False
+        except ValueError:
+            return False
+    return True
+
+
+def _bypass_enabled() -> bool:
+    return os.environ.get("FREJA_ALLOW_LOCALHOST_BYPASS", "").lower() in ("true", "1", "yes")
+
+
+def is_browser_driven_loopback(request: Request) -> bool:
+    """A loopback request (bypass on, no proxy) that a web page in the owner's browser is
+    driving - cross-site, rebinding or a non-loopback Host. Such requests never count toward
+    the lockout, whatever credentials they carry, so a hostile page can't lock the owner out
+    of their own HUD (#116, #145)."""
+    return (
+        _bypass_enabled()
+        and _client_ip(request) in ("127.0.0.1", "::1", "localhost")
+        and not any(h in request.headers for h in FORWARDING_HEADERS)
+        and (is_browser_cross_site(request) or not _loopback_host_and_origin(request))
+    )
+
+
+def _token_matches(token_val: str, expected_val: str) -> bool:
+    """Constant-time compare on bytes: compare_digest raises TypeError for non-ASCII str,
+    which turned `X-Freja-Token: é` into an uncounted 500 (#129)."""
+    return secrets.compare_digest(
+        (token_val or "").encode("utf-8", "surrogateescape"),
+        (expected_val or "").encode("utf-8", "surrogateescape"),
+    )
+
+
 def is_local_bypass(request: Request) -> bool:
     """True only for a genuine loopback caller with the bypass explicitly enabled.
 
@@ -111,13 +171,13 @@ def is_local_bypass(request: Request) -> bool:
     would otherwise skip authentication entirely (issue #4). A proxy normally adds a
     forwarding header, so a request carrying one is never treated as a local caller.
     """
-    if os.environ.get("FREJA_ALLOW_LOCALHOST_BYPASS", "").lower() not in ("true", "1", "yes"):
+    if not _bypass_enabled():
         return False
     if any(h in request.headers for h in FORWARDING_HEADERS):
         return False
     if _client_ip(request) not in ("127.0.0.1", "::1", "localhost"):
         return False
-    return not is_browser_cross_site(request)
+    return not is_browser_cross_site(request) and _loopback_host_and_origin(request)
 
 
 def _is_locked_out(ip: str) -> bool:
@@ -257,17 +317,22 @@ class FrejaAuthMiddleware(BaseHTTPMiddleware):
         #     it (cross-site / DNS rebinding) is rejected outright and NOT counted as a failed
         #     login: otherwise a hostile page could trip the lockout for 127.0.0.1 and lock the
         #     real user out of their own HUD.
+        browser_driven = is_browser_driven_loopback(request)
         if (
-            os.environ.get("FREJA_ALLOW_LOCALHOST_BYPASS", "").lower() in ("true", "1", "yes")
-            and ip in ("127.0.0.1", "::1", "localhost")
-            and not any(h in request.headers for h in FORWARDING_HEADERS)
+            browser_driven
             and not request.headers.get("Authorization")
             and not request.headers.get("X-Freja-Token")
-            and not request.query_params.get("token")
-            and is_browser_cross_site(request)
         ):
             logger.warning("Freja auth: blocked cross-site/rebinding request to %s", path)
             return JSONResponse(status_code=403, content={"detail": "Forbidden: cross-site request to the local backend."})
+
+        def record_failure():
+            # Browser-driven loopback requests carrying junk credentials are rejected but not
+            # counted (#145).
+            if browser_driven:
+                logger.warning("Freja auth: rejected browser-driven loopback request to %s (not counted)", path)
+            else:
+                _record_failure(ip, path)
 
         # 4. Check for Bearer JWT token or X-Freja-Token header / 'token' query param
         auth_header = request.headers.get("Authorization")
@@ -281,7 +346,7 @@ class FrejaAuthMiddleware(BaseHTTPMiddleware):
                 _record_success(ip)
                 return await call_next(request)
             except Exception:
-                _record_failure(ip, path)
+                record_failure()
                 return _cors_response(
                     request=request,
                     status_code=401,
@@ -300,8 +365,8 @@ class FrejaAuthMiddleware(BaseHTTPMiddleware):
         token_val = token.strip() if token else ""
         expected_val = expected_token if expected_token else ""
 
-        if not expected_token or not token or not secrets.compare_digest(token_val, expected_val):
-            _record_failure(ip, path)
+        if not expected_token or not token or not _token_matches(token_val, expected_val):
+            record_failure()
             return _cors_response(
                 request=request,
                 status_code=401,

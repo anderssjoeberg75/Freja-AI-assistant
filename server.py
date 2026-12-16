@@ -140,6 +140,11 @@ app.add_middleware(GZipMiddleware, minimum_size=1000)
 @app.middleware("http")
 async def add_static_cache_headers(request: Request, call_next):
     response = await call_next(request)
+    # The HUD must never be framed: a framed copy on any site gets the localhost bypass and
+    # starts with Face Lock off (localStorage is partitioned), so clicks on "Allow always" or
+    # Update could be tricked through an overlay (#146).
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Content-Security-Policy"] = "frame-ancestors 'none'"
     if request.url.path.startswith("/models/"):
         response.headers.setdefault("Cache-Control", "public, max-age=86400")
     elif request.url.path.endswith(".js") or request.url.path.endswith(".html") or request.url.path == "/":

@@ -13,6 +13,7 @@ import jwt
 from backend.config import JWT_SECRET, JWT_ALGORITHM, JWT_EXPIRATION_MINUTES
 from backend.database import get_db_session
 from backend.models import User
+from backend.middleware.auth import _token_matches
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login", auto_error=False)
@@ -124,6 +125,7 @@ def _owner_user() -> User:
         user = db.query(User).filter(User.id == 1).first()
         if user is None:
             import secrets
+            from sqlalchemy.exc import IntegrityError
             db.add(User(
                 id=1,
                 email="admin@freja.local",
@@ -132,8 +134,14 @@ def _owner_user() -> User:
                 created_at=datetime.datetime.now(datetime.timezone.utc).isoformat(),
                 is_active=1,
             ))
-            db.commit()
-            print("[AUTH] Created the administrator account row (user id 1) for the owner.")
+            try:
+                db.commit()
+                print("[AUTH] Created the administrator account row (user id 1) for the owner.")
+            except IntegrityError:
+                # The HUD's parallel boot requests can race to create the row on a fresh
+                # install; the loser just reads the winner's row instead of failing (#148).
+                db.rollback()
+                print("[AUTH] Administrator row was created concurrently; using it.")
             user = db.query(User).filter(User.id == 1).first()
         if user is None or not user.is_active:
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required")
@@ -154,10 +162,9 @@ def _resolve_user(request: Request | None, token: str | None) -> User:
         # Header only: a token in the URL leaks into server/proxy logs, browser history and Referer.
         freja_token = (request.headers.get("X-Freja-Token") or "").strip()
         if freja_token:
-            import secrets
             from backend.database import get_api_key
             expected = (get_api_key("freja_access_token") or "").strip()
-            if expected and secrets.compare_digest(freja_token, expected):
+            if expected and _token_matches(freja_token, expected):
                 return _owner_user()
 
     raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required")
@@ -192,7 +199,6 @@ def _registration_allowed(request: Request) -> bool:
     either FREJA_ALLOW_REGISTRATION=true or the master X-Freja-Token (admin creating users).
     """
     import os
-    import secrets
     if os.environ.get("FREJA_ALLOW_REGISTRATION", "").lower() in ("true", "1", "yes"):
         return True
     supplied = (request.headers.get("X-Freja-Token") or "").strip()
@@ -203,7 +209,7 @@ def _registration_allowed(request: Request) -> bool:
         expected = (get_api_key("freja_access_token") or "").strip()
     except Exception:
         return False
-    return bool(expected) and secrets.compare_digest(supplied, expected)
+    return bool(expected) and _token_matches(supplied, expected)
 
 
 def _reserve_admin_user_id(db) -> None:
@@ -314,13 +320,12 @@ def verify_unlock(req: UnlockRequest, request: Request, user: User = Depends(get
 
     The manual unlock used to open the HUD with no credential at all. The comparison is
     constant-time and failures count towards the same rate limit as logins."""
-    import secrets
     from backend.database import get_api_key
     from backend.middleware.auth import _client_ip
     ip = _client_ip(request)
     _check_auth_rate_limit(f"unlock:{ip}", max_attempts=5, window_secs=300)
     expected = (get_api_key("freja_access_token") or "").strip()
-    if not expected or not secrets.compare_digest(req.access_token.strip(), expected):
+    if not expected or not _token_matches(req.access_token.strip(), expected):
         _record_auth_failure(f"unlock:{ip}")
         raise HTTPException(status_code=401, detail="Wrong access token.")
     return {"status": "unlocked"}

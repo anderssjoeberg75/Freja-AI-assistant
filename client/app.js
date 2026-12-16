@@ -456,8 +456,12 @@ class FrejaUIController {
         let sentenceSpokenIndex = 0;
         let speechBuffer = "";
 
-        // Request response from AI with token-level streaming
-        const response = await this.gemini.generateResponse(text, attachImage, (chunk, isDone, fullText) => {
+        // Request response from AI with token-level streaming. A failure on the tool path (LLM
+        // server down, HTTP 4xx/5xx) used to reject here unhandled: the bubble kept a blinking
+        // cursor and the visualizer stayed in PROCESSING with nothing shown (#150).
+        let response;
+        try {
+        response = await this.gemini.generateResponse(text, attachImage, (chunk, isDone, fullText) => {
             if (assistantBubble) {
                 assistantBubble.update(fullText || chunk);
             }
@@ -484,6 +488,18 @@ class FrejaUIController {
                 }
             }
         });
+        } catch (err) {
+            console.error("[FREJA] Response generation failed:", err);
+            const reason = (err && err.message) ? String(err.message).slice(0, 200) : "unknown error";
+            this.writeLog(`RESPONSE FAILED: ${reason}`, "err");
+            if (assistantBubble) {
+                assistantBubble.finalize(`[ANOMALY] Freja could not complete the reply: ${reason}`);
+            }
+            if (window.visualizer) {
+                window.visualizer.state = (this.speech && this.speech.isListening) ? 'LISTENING' : 'SLEEPING';
+            }
+            return;
+        }
         
         this.writeLog("RESPONSE SECURED. FINALIZING AUDIO", "gemini");
         let finalResponseText = response;

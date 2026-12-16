@@ -13,7 +13,9 @@ from backend.config import PROJECT_ROOT
 
 from backend.services.reply_language import reply_language_name
 from backend.services.llm_client import ToolsAlreadyExecutedError
-from backend.services.tool_registry import TOOL_DECLARATIONS, execute_tool, split_attached_image
+from backend.services.tool_registry import (
+    TOOL_DECLARATIONS, compact_tool_result, execute_tool, execute_tool_for_loop, split_attached_image,
+)
 if os.name == 'nt':
     import msvcrt
 else:
@@ -287,11 +289,11 @@ async def query_gemini_with_tools(contents, api_key, system_prompt):
                     print(f"[TELEGRAM BOT] Tool execution denied: {func_name} (unauthorized)")
                     result = {"error": f"Tool execution unauthorized: {func_name} is disabled by the owner."}
                 else:
-                    result = await execute_tool(func_name, func_args)
-                    executed.append(func_name)
+                    result = await execute_tool_for_loop(func_name, func_args, executed, runner=execute_tool)
                 # An image a tool returns (e.g. capture_screen) goes in as an inlineData part
                 # after the responses, so the model sees it.
                 result, image = split_attached_image(result)
+                result = compact_tool_result(result)
                 response_parts.append({"functionResponse": {"name": func_name, "response": {"result": result}}})
                 if image:
                     images.append({"inlineData": image})
@@ -364,14 +366,19 @@ async def _telegram_tool_loop_ollama(contents, system_prompt):
                 print(f"[TELEGRAM BOT] Tool execution denied: {func_name} (unauthorized)")
                 result = {"error": f"Tool execution unauthorized: {func_name} is disabled by the owner."}
             else:
-                result = await execute_tool(func_name, func_args)
-                executed.append(func_name)
+                result = await execute_tool_for_loop(func_name, func_args, executed, runner=execute_tool)
 
             result, image = split_attached_image(result)
+            try:
+                content = json.dumps(compact_tool_result(result), ensure_ascii=False, default=str)
+            except Exception as err:
+                # Never let serialising one result escape as a plain error after tools ran:
+                # failover would re-run them (#135).
+                raise ToolsAlreadyExecutedError(f"Could not serialise the {func_name} result: {err}", executed) from err
             tool_message = {
                 "role": "tool",
                 "tool_name": func_name,
-                "content": json.dumps(result),
+                "content": content,
             }
             # Each result must carry the id of ITS call; without it the normaliser gave every
             # result the last call's id when one turn had several calls (#60).
@@ -675,7 +682,7 @@ async def telegram_worker_loop():
                         await send_telegram_photo(token, chat_id, photo_url)
                     
                     # GirlfriendGPT feature: If user asked for voice or voice note, send as Telegram voice memo
-                    if re.search(r'\b(röst|prata|röstmemo|röstmeddelande|ljud)\b', user_text, re.IGNORECASE):
+                    if re.search(r'\b(röst|prata|röstmemo|röstmeddelande|ljud)\b', text, re.IGNORECASE):
                         print("[TELEGRAM] Transmitting Edge TTS voice note to chat...")
                         await send_telegram_voice(token, chat_id, reply_text)
                     

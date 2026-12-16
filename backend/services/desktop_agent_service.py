@@ -107,7 +107,12 @@ class DesktopAgent:
         task = (task or "").strip()[:MAX_TASK_CHARS]
         if not task:
             return {"error": "The 'task' parameter is required."}
-        max_steps = max(1, min(MAX_STEPS_LIMIT, int(max_steps or DEFAULT_MAX_STEPS)))
+        # Model-chosen; "many" or null must not crash the tool (#128).
+        try:
+            max_steps = int(float(max_steps or DEFAULT_MAX_STEPS))
+        except (TypeError, ValueError, OverflowError):
+            max_steps = DEFAULT_MAX_STEPS
+        max_steps = max(1, min(MAX_STEPS_LIMIT, max_steps))
         if self._run_lock.locked():
             logger.info("[DESKTOP-AGENT] Another desktop task is running; queuing this one.")
         async with self._run_lock:

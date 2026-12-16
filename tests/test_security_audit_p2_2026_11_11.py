@@ -162,7 +162,11 @@ def test_run_and_fix_builds_argv_with_own_interpreter():
     assert parse_run_and_fix_command("pytest -q -x tests/test_search.py -k 'foo and bar'") == [
         sys.executable, "-m", "pytest", "-q", "-x", "tests/test_search.py", "-k", "foo and bar"]
     assert parse_run_and_fix_command("python -m pytest tests") == [sys.executable, "-m", "pytest", "tests"]
-    assert parse_run_and_fix_command("python backend/cache/x.py") == [sys.executable, "backend/cache/x.py"]
+    assert parse_run_and_fix_command("python scripts/migrate_db.py") == [sys.executable, "scripts/migrate_db.py"]
+    # Scripts outside tests/ and scripts/ (e.g. backend/cache, projects/) are refused (#118).
+    import pytest as _pytest
+    with _pytest.raises(ValueError):
+        parse_run_and_fix_command("python backend/cache/x.py")
 
 
 def test_run_and_fix_clamps_max_retries(monkeypatch):

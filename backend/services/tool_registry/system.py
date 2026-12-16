@@ -17,18 +17,18 @@ async def exec_system_update(args):
     Gemini (and the user can be told an update is starting) before the process dies.
     Coming back up is the supervisor's job - systemd `Restart=always` on Linux, or the
     Task Scheduler restart settings on Windows. Without a supervisor, Freja stays down."""
-    import asyncio
-    from backend.services.update_service import git_pull_latest, schedule_restart
+    from backend.services.update_service import pull_and_schedule_restart
 
     print("[SYSTEM UPDATE] Initiating remote codebase update via git pull...")
-    result = await git_pull_latest()
+    result = await pull_and_schedule_restart()
 
+    if result.get("busy"):
+        return {"error": result["log"]}
     if not result["ok"]:
         return {"error": f"Git pull failed (exit code {result['exit_code']}): {result['log']}"}
 
-    print("[SYSTEM UPDATE] Git pull successful. Scheduling uvicorn process restart.")
+    print("[SYSTEM UPDATE] Git pull successful. Restart scheduled.")
 
-    asyncio.create_task(schedule_restart())
     return {
         "status": "success",
         "message": "Update downloaded from GitHub. F.R.E.J.A. is restarting to apply the changes...",
@@ -164,6 +164,11 @@ async def exec_run_windows_command(args):
             return {"error": "Security error: Only http://, https:// and mailto: URLs are allowed."}
         if target.startswith("\\\\"):
             return {"error": "Security error: UNC network paths are not allowed."}
+        # Win32 strips trailing dots/spaces ("evil.bat." runs evil.bat) and "::" names an NTFS
+        # stream, so both would slip past the extension check below (#119).
+        is_link = target_lower.startswith(("http://", "https://", "mailto:"))
+        if not is_link and (target.endswith((".", " ")) or "::" in target or target.count(":") > 1):
+            return {"error": "Security error: Targets ending in a dot or space, or naming a file stream, are not allowed."}
         app_base = os.path.basename(target.lower()).rsplit(".", 1)[0]
         BLOCKED_APPS = {
             "powershell", "pwsh", "cmd", "cscript", "wscript", "mshta", "rundll32",
@@ -174,7 +179,10 @@ async def exec_run_windows_command(args):
             return {"error": f"Security error: '{app_base}' is not allowed via open_app."}
         BLOCKED_EXTENSIONS = {
             ".bat", ".cmd", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".wsh", ".hta", ".ps1", ".psm1", ".scr", ".pif",
-            ".msi", ".msp", ".lnk", ".reg", ".cpl", ".inf", ".diagcab", ".py", ".pyw", ".jar", ".com"
+            ".msi", ".msp", ".lnk", ".reg", ".cpl", ".inf", ".diagcab", ".py", ".pyw", ".jar", ".com",
+            ".chm", ".msc", ".url", ".appref-ms", ".settingcontent-ms", ".application", ".gadget", ".xbap",
+            ".scf", ".library-ms", ".search-ms", ".searchconnector-ms", ".theme", ".themepack", ".appx",
+            ".appxbundle", ".msix", ".msixbundle",
         }
         ext = os.path.splitext(target.lower())[1]
         if ext in BLOCKED_EXTENSIONS:

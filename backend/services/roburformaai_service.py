@@ -15,6 +15,7 @@ import httpx
 
 from backend.database import get_api_key
 from backend.services.http_client import shared_client
+from backend.services.mcp_http import mcp_url_problem, untrusted_excerpt
 
 logger = logging.getLogger("freja.roburformaai")
 
@@ -48,6 +49,10 @@ class RoburformaAIService:
         url, api_key = self.get_endpoint_and_key()
         if not api_key:
             return {"ok": False, "error": "No RoburformaAI API key configured."}
+        problem = mcp_url_problem(url, "RoburformaAI")
+        if problem:
+            logger.warning("[ROBURFORMAAI] Refusing to call %r: %s", url, problem)
+            return {"ok": False, "error": problem}
 
         headers = {
             "Authorization": f"Bearer {api_key}",
@@ -76,7 +81,7 @@ class RoburformaAIService:
                 return {
                     "ok": False,
                     "status_code": res.status_code,
-                    "error": f"RoburformaAI server returned HTTP {res.status_code}: {res.text[:300]}",
+                    "error": f"RoburformaAI server returned HTTP {res.status_code}.{untrusted_excerpt(res.text)}",
                 }
 
             data = res.json()
