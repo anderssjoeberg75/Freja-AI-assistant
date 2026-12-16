@@ -18,6 +18,7 @@ import httpx
 
 from backend.database import get_api_key
 from backend.services.http_client import shared_client
+from backend.services.mcp_http import mcp_url_problem, untrusted_excerpt
 
 logger = logging.getLogger("freja.familjeliv")
 
@@ -43,6 +44,10 @@ class FamiljelivService:
             return {"ok": False, "error": f"Familjeliv is not configured: set '{URL_SETTING}' in Settings."}
         if not api_key:
             return {"ok": False, "error": f"No Familjeliv API key configured: set '{KEY_SETTING}' in Settings."}
+        problem = mcp_url_problem(url, "Familjeliv")
+        if problem:
+            logger.warning("[FAMILJELIV] Refusing to call %r: %s", url, problem)
+            return {"ok": False, "error": problem}
 
         headers = {
             "Authorization": f"Bearer {api_key}",
@@ -71,13 +76,13 @@ class FamiljelivService:
             return {
                 "ok": False,
                 "error": (
-                    f"Familjeliv refused the API key (HTTP {res.status_code}): {res.text[:200]}. "
+                    f"Familjeliv refused the API key (HTTP {res.status_code}).{untrusted_excerpt(res.text)} "
                     "Check that the key exists in Familjeliv and may write if this was a change."
                 ),
             }
         if res.status_code != 200:
             logger.warning(f"[FAMILJELIV] Tool '{name}' failed with HTTP {res.status_code}: {res.text[:200]}")
-            return {"ok": False, "error": f"Familjeliv returned HTTP {res.status_code}: {res.text[:300]}"}
+            return {"ok": False, "error": f"Familjeliv returned HTTP {res.status_code}.{untrusted_excerpt(res.text)}"}
 
         try:
             data = res.json()

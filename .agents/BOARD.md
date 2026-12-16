@@ -13,9 +13,18 @@ Status: `todo · in-progress · review · blocked · done` · Priority: `P1 · P
 
 ## Active
 
+### [T-128] Issue sweep 2026-12-16: all open issues #113-#151 + merge of PRs #133/#152
+- Owner: claude
+- Status: done
+- Priority: P1
+- Created-by: anders
+- Files: `backend/routes/tools.py`, `backend/middleware/auth.py`, `backend/routes/auth.py`, `backend/services/codex_service.py`, `backend/services/desktop_files.py`, `backend/services/project_service.py`, `backend/services/web_agent_service.py`, `backend/services/telegram_service.py`, `backend/services/tool_registry/**`, `backend/services/update_service.py`, `backend/services/sync_status.py`, `backend/services/mcp_http.py` (new), `backend/routes/voicestudio_proxy.py`, `backend/routes/edge_tts_route.py`, `backend/routes/learning.py`, `backend/routes/gemini_proxy.py`, `backend/routes/sync.py`, `backend/database.py`, `server.py`, `client/markdown.js`, `client/app.js`, `client/gemini.js`, `client/index.html`, `client/js/intel-scanner.js`, `client/js/ui-tools.js`, `tests/test_issue_sweep_2026_12.py` (new)
+- Spec: Merged the P1 fix PRs #133 (#113-#117) and #152 (#134) and fixed every remaining open issue (#118-#132, #135-#151). Highlights: one shared action field for grants/permissions (conflicting `action`/`action_type` refused); `open_app` needs a confirmation per call; manage_files re-checks the final copy destination, refuses folders with links and autostart scripts; run_and_fix only runs `tests/`/`scripts/` and no `@argfiles`; projects save only inert file types; web agent fetches over connections pinned to the validated IP (DNS rebinding), Computer Use thought parts no longer end the task; Telegram tool loops never re-run tools on failover and drop screenshots from prompts; loopback bypass requires a loopback Host/Origin; browser-driven junk tokens no longer lock out 127.0.0.1; `X-Frame-Options: DENY`; hard-coded VoiceStudio key removed (new Settings field); remote markdown images render as links; updates are serialised. Outbound/camera tools (`run_web_agent`, `capture_screen`, `take_selfie`, `antigravity_coding_help`) are no longer enabled by default on new installs (existing settings kept). Suite green (733 passed, 6 skipped); pinned web-agent fetching verified in headless Chromium.
+- Notes for Anders: (1) Rotate the VoiceStudio API key (the old one is public in git history) and enter the new key in Settings > Voice Synthesis. (2) After `git pull`, restart the one `server.py` instance.
+
 ### [T-127] Scheduled audit 2026-12-16: markdown image/link XSS (P1) + 17 issues
 - Owner: claude
-- Status: review
+- Status: done
 - Priority: P1
 - Created-by: scheduled audit
 - Files: `client/markdown.js`, `tests/test_markdown_xss.py`

@@ -95,15 +95,16 @@ async def exec_roburformaai_query(args: dict) -> dict:
             params["days"] = int(days)
         return await roburformaai_service.call_mcp("get_nutrition_summary", params)
 
-    # Fallback: pass action directly as MCP tool name
-    params = {}
-    if days:
-        params["days"] = int(days)
-    if limit:
-        params["limit"] = int(limit)
-    if target_date:
-        params["date"] = str(target_date)
-    return await roburformaai_service.call_mcp(action, params)
+    # No pass-through of other names: roburformaai_query is allowed by default and presented as
+    # read-only, so a model-chosen action must never reach arbitrary (possibly writing) remote
+    # MCP tools (#144). Writes go through roburformaai_log_workout / _log_body_metrics.
+    return {
+        "ok": False,
+        "error": (
+            f"Unknown action '{action}'. Use one of: get_overview, get_health_summary, list_activities, "
+            "get_training_plan, get_profile, get_body_composition, get_nutrition_summary."
+        ),
+    }
 
 
 class LogWorkoutArgs(BaseModel):

@@ -380,12 +380,13 @@
                 } else if (toolName === "run_web_agent") {
                     targetBadge.innerHTML = '<i class="fa-solid fa-compass"></i> BROWSER AGENT';
                 } else {
-                    targetBadge.innerHTML = `<i class="fa-solid fa-microchip"></i> ${toolName.toUpperCase()}`;
+                    // The tool name comes from the model; never let it into HTML unescaped (#143).
+                    targetBadge.innerHTML = `<i class="fa-solid fa-microchip"></i> ${esc(String(toolName || '').toUpperCase())}`;
                 }
             }
 
             if (taskBox) taskBox.style.display = 'block';
-            if (taskType) taskType.textContent = toolName === "google_search" ? "GOOGLE WEB SEARCH" : toolName.toUpperCase();
+            if (taskType) taskType.textContent = toolName === "google_search" ? "GOOGLE WEB SEARCH" : String(toolName || '').toUpperCase();
             if (taskQuery) taskQuery.textContent = query ? `"${query}"` : "(No query specified)";
 
             // Start timer counter

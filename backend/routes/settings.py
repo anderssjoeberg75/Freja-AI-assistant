@@ -198,10 +198,14 @@ async def update_from_github(current_user: User = Depends(get_current_user_from_
     if not current_user.is_active or current_user.id != 1:
         raise HTTPException(status_code=403, detail="Åtkomst nekad: Endast administratören kan uppdatera systemet.")
     try:
-        from backend.services.update_service import git_pull_latest, schedule_restart
+        from backend.services.update_service import pull_and_schedule_restart
 
         add_system_log("INFO", "Starting update from GitHub (git pull)...")
-        result = await git_pull_latest()
+        result = await pull_and_schedule_restart()
+
+        if result.get("busy"):
+            add_system_log("WARNING", result["log"])
+            return {"status": "error", "message": result["log"], "log": result["log"]}
 
         if not result["ok"]:
             add_system_log("ERROR", f"Git pull failed: {result['log']}")
@@ -213,9 +217,6 @@ async def update_from_github(current_user: User = Depends(get_current_user_from_
 
         add_system_log("INFO", f"Git pull completed: {result['log']}")
         add_system_log("INFO", "The server is restarting...")
-
-        # Trigger delayed process exit so systemd/uvicorn restarts the server
-        asyncio.create_task(schedule_restart())
 
         return {
             "status": "success",

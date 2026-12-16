@@ -342,13 +342,21 @@ async def proxy_gemini_generate(
                     }]
             if tool_calls and len(tool_calls) > 0:
                 tc = tool_calls[0]
-                func = tc.get("function", {})
+                func = tc.get("function", {}) or {}
+                # Tool names come from the model and reach the HUD's DOM; only plain identifiers
+                # are passed on (#143). Anything else is dropped and the text reply is used.
+                if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", str(func.get("name") or "")):
+                    logger.warning("Dropped a tool call with an invalid name from the model.")
+                    tool_calls = []
+            if tool_calls and len(tool_calls) > 0:
                 raw_args = func.get("arguments", {})
                 if isinstance(raw_args, str):
                     try:
                         raw_args = json.loads(raw_args or "{}")
                     except Exception:
                         raw_args = {}
+                if not isinstance(raw_args, dict):
+                    raw_args = {}
                 logger.info("Llama requested tool call: %s", func.get("name", "unknown"))
                 return {
                     "candidates": [{

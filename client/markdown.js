@@ -50,6 +50,14 @@ window.FrejaMarkdown = {
         //     over generated attributes, or a `[label](url)` starting inside the alt text injects
         //     a quote that closes alt="" and turns the link URL into <img> attributes (onerror=).
         html = html.replace(/!\[([^\]]*)\]\(((?:https?:\/\/|\/(?![\/\\]))[^\s)\u0000]+)\)/g, (match, alt, url) => {
+            // Only same-origin media (e.g. /media/selfies/...) is shown inline. A remote image is
+            // fetched the moment the message renders - and again on every history reload - so a
+            // prompt-injected reply could leak chat data in its URL with no click (#142). Remote
+            // images become a plain link instead (handled by the link pass below).
+            if (/^https?:\/\//i.test(url)) {
+                const linkText = (alt || 'Image').replace(/<[^>]*>/g, '').replace(/\u0000[A-Z_0-9]+\u0000/g, '').replace(/[\[\]"]/g, '') || 'Image';
+                return `[${linkText}](${url})`;
+            }
             const safeUrl = url.replace(/"/g, '%22').replace(/</g, '%3C').replace(/>/g, '%3E');
             // Alt text is attribute content: no generated tags, code placeholders, quotes or brackets.
             const safeAlt = (alt || 'Image').replace(/<[^>]*>/g, '').replace(/\u0000[A-Z_0-9]+\u0000/g, '').replace(/[\[\]"]/g, '') || 'Image';

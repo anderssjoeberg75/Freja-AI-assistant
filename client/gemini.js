@@ -383,6 +383,13 @@ class GeminiClient {
                         console.warn(`[GEMINI] Reached MAX_TOOL_TURNS (${MAX_TOOL_TURNS}); stopping tool loop.`);
                         delete payload.tools;
                     }
+                    if (toolTurns > MAX_TOOL_TURNS) {
+                        // The backend can still extract [TOOL_CALL:...] from plain text after
+                        // tools were removed, so the loop needs its own hard stop (#150).
+                        finalReply = finalReply || "I stopped after too many tool calls in a row.";
+                        if (onChunk) onChunk(finalReply, true);
+                        break;
+                    }
 
                     const response = await fetch(endpoint, {
                         method: "POST",

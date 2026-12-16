@@ -28,6 +28,40 @@ async def git_pull_latest() -> dict:
     return {"ok": exit_code == 0, "log": full_log, "exit_code": exit_code}
 
 
+# One update at a time (#126): a system_update tool call racing POST /api/system/update ran two
+# `git pull`s (the second failed on index.lock) and scheduled two restarts. Once a pull has
+# succeeded the restart is pending and further updates are refused until the new process runs.
+_update_lock = asyncio.Lock()
+_restart_pending = False
+# The event loop only keeps weak references to tasks; without a strong one the restart task
+# could be garbage-collected during its sleep, so the pull succeeded but nothing restarted.
+_background_tasks = set()
+
+UPDATE_BUSY_MESSAGE = "An update is already in progress; Freja restarts as soon as it is done."
+
+
+def start_restart_task(delay_seconds: float = 1.5) -> asyncio.Task:
+    task = asyncio.create_task(schedule_restart(delay_seconds))
+    _background_tasks.add(task)
+    task.add_done_callback(_background_tasks.discard)
+    return task
+
+
+async def pull_and_schedule_restart() -> dict:
+    """git pull, then a (strongly referenced) delayed restart. Serialised across callers.
+
+    Returns git_pull_latest()'s dict, plus "busy": True when another update is running."""
+    global _restart_pending
+    if _update_lock.locked() or _restart_pending:
+        return {"ok": False, "busy": True, "log": UPDATE_BUSY_MESSAGE, "exit_code": -1}
+    async with _update_lock:
+        result = await git_pull_latest()
+        if result.get("ok"):
+            _restart_pending = True
+            start_restart_task()
+        return result
+
+
 # Changes every time the server process starts. The HUD compares it before and after an
 # update, so it only reloads once the NEW server answers (#46, #60).
 import uuid as _uuid
@@ -100,6 +134,11 @@ def wait_for_port_release(port: int, timeout: float = 30.0) -> bool:
     deadline = time.time() + timeout
     while time.time() < deadline:
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+            if os.name != "nt":
+                # Matches uvicorn, which sets SO_REUSEADDR: without it TIME_WAIT connections of
+                # the old server failed the probe and added a needless 30 s wait (#131). (On
+                # Windows SO_REUSEADDR would let the probe bind a port that is still in use.)
+                sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             try:
                 sock.bind(("0.0.0.0", port))
                 return True

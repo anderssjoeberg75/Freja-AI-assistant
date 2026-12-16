@@ -162,7 +162,6 @@ def _resolve_user(request: Request | None, token: str | None) -> User:
         # Header only: a token in the URL leaks into server/proxy logs, browser history and Referer.
         freja_token = (request.headers.get("X-Freja-Token") or "").strip()
         if freja_token:
-            import secrets
             from backend.database import get_api_key
             expected = (get_api_key("freja_access_token") or "").strip()
             if expected and _token_matches(freja_token, expected):
@@ -200,7 +199,6 @@ def _registration_allowed(request: Request) -> bool:
     either FREJA_ALLOW_REGISTRATION=true or the master X-Freja-Token (admin creating users).
     """
     import os
-    import secrets
     if os.environ.get("FREJA_ALLOW_REGISTRATION", "").lower() in ("true", "1", "yes"):
         return True
     supplied = (request.headers.get("X-Freja-Token") or "").strip()
@@ -322,7 +320,6 @@ def verify_unlock(req: UnlockRequest, request: Request, user: User = Depends(get
 
     The manual unlock used to open the HUD with no credential at all. The comparison is
     constant-time and failures count towards the same rate limit as logins."""
-    import secrets
     from backend.database import get_api_key
     from backend.middleware.auth import _client_ip
     ip = _client_ip(request)

@@ -17,18 +17,18 @@ async def exec_system_update(args):
     Gemini (and the user can be told an update is starting) before the process dies.
     Coming back up is the supervisor's job - systemd `Restart=always` on Linux, or the
     Task Scheduler restart settings on Windows. Without a supervisor, Freja stays down."""
-    import asyncio
-    from backend.services.update_service import git_pull_latest, schedule_restart
+    from backend.services.update_service import pull_and_schedule_restart
 
     print("[SYSTEM UPDATE] Initiating remote codebase update via git pull...")
-    result = await git_pull_latest()
+    result = await pull_and_schedule_restart()
 
+    if result.get("busy"):
+        return {"error": result["log"]}
     if not result["ok"]:
         return {"error": f"Git pull failed (exit code {result['exit_code']}): {result['log']}"}
 
-    print("[SYSTEM UPDATE] Git pull successful. Scheduling uvicorn process restart.")
+    print("[SYSTEM UPDATE] Git pull successful. Restart scheduled.")
 
-    asyncio.create_task(schedule_restart())
     return {
         "status": "success",
         "message": "Update downloaded from GitHub. F.R.E.J.A. is restarting to apply the changes...",

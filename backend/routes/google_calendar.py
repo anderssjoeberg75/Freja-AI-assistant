@@ -124,7 +124,7 @@ async def run_google_calendar_sync_task(user_id: int = 1):
 
         if not access_token or access_token == "MOCK_ACCESS_TOKEN":
             # If Google Calendar is not connected or mock token is present, finish without inserting fake seed data
-            set_sync_state("google_calendar", "success")
+            set_sync_state("google_calendar", "success", user_id=user_id)
             return
 
         # Real Google API Sync
@@ -222,15 +222,15 @@ async def run_google_calendar_sync_task(user_id: int = 1):
                     cursor.execute(f"DELETE FROM google_calendar_events WHERE id = ? AND {_OWNED_BY}", (db_id, user_id, user_id))
                     
             conn.commit()
-        set_sync_state("google_calendar", "success")
+        set_sync_state("google_calendar", "success", user_id=user_id)
     except Exception as e:
         print(f"[GOOGLE CALENDAR SYNC TASK ERROR]: {e}")
-        set_sync_state("google_calendar", "error", str(e))
+        set_sync_state("google_calendar", "error", str(e), user_id=user_id)
 
 @router.get("/api/google_calendar/sync")
 async def get_google_calendar_sync(background_tasks: BackgroundTasks, current_user: User = Depends(get_current_user)):
     """Triggers a background sync of the caller's own Google Calendar."""
-    set_sync_state("google_calendar", "syncing")
+    set_sync_state("google_calendar", "syncing", user_id=current_user.id)
     background_tasks.add_task(run_google_calendar_sync_task, current_user.id)
     return {
         "status": "syncing",
