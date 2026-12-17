@@ -54,7 +54,12 @@ window.FrejaMarkdown = {
             // fetched the moment the message renders - and again on every history reload - so a
             // prompt-injected reply could leak chat data in its URL with no click (#142). Remote
             // images become a plain link instead (handled by the link pass below).
-            if (/^https?:\/\//i.test(url)) {
+            // Same-origin URLs are only shown inline for generated media files: an <img> pointing
+            // at /api/... would be an authenticated GET (localhost bypass) that a prompt-injected
+            // reply could aim at any route, e.g. one that makes the backend fetch an attacker URL
+            // carrying chat data. Everything else goes through the link pass and its doc guard.
+            const isInlineMedia = /^\/media\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-][A-Za-z0-9_.-]*\.(?:png|jpe?g|webp|gif)$/i.test(url) && !url.includes('..');
+            if (/^https?:\/\//i.test(url) || !isInlineMedia) {
                 const linkText = (alt || 'Image').replace(/<[^>]*>/g, '').replace(/\u0000[A-Z_0-9]+\u0000/g, '').replace(/[\[\]"]/g, '') || 'Image';
                 return `[${linkText}](${url})`;
             }
