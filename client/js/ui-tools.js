@@ -33,6 +33,8 @@ const TOOL_DISPLAY_NAMES = {
     "roburformaai_log_body_metrics": "Log Body Metrics to RoburformaAI",
     "familjeliv_query": "Familjeliv (read family calendar, shopping, meals)",
     "familjeliv_update": "Familjeliv (change family calendar, shopping, meals)",
+    "pfsense_query": "pfSense Firewall (status, rules, logs, DHCP, audit)",
+    "pfsense_manage": "pfSense Firewall (create/delete/apply rules)",
     "desktop_state": "Read the Windows desktop (windows & elements)",
     "desktop_action": "Control the Windows desktop (mouse & keyboard)",
     "run_desktop_agent": "Autonomous Windows desktop agent",

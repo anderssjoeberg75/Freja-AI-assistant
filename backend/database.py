@@ -416,6 +416,7 @@ def init_db():
         "freja_tool_roburformaai_query_allowed",
         "freja_tool_roburformaai_log_workout_allowed",
         "freja_tool_roburformaai_log_body_metrics_allowed",
+        "freja_tool_pfsense_query_allowed",
     ):
         if get_api_key(default_tool_key) is None:
             set_api_key(default_tool_key, "true")

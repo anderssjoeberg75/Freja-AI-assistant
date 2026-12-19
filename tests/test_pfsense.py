@@ -1,0 +1,235 @@
+"""Unit and integration tests for pfSense REST API v2 integration in F.R.E.J.A."""
+
+import os
+import sys
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import httpx
+import pytest
+
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+
+from backend.services.pfsense_service import PfSenseService, pfsense_service
+from backend.services.tool_registry import EXECUTOR_MAP, TOOL_DECLARATIONS, TOOL_PERMISSION_KEYS, execute_tool
+
+
+def _mock_response(status_code: int, json_body=None, text: str = ""):
+    res = MagicMock()
+    res.status_code = status_code
+    res.text = text or ""
+    if json_body is not None:
+        res.json.return_value = json_body
+    else:
+        res.json.side_effect = ValueError("not json")
+    return res
+
+
+def test_pfsense_tools_registered():
+    names = {t["name"] for t in TOOL_DECLARATIONS}
+    assert {"pfsense_query", "pfsense_manage"} <= names
+    assert TOOL_PERMISSION_KEYS["pfsense_query"] == "freja_tool_pfsense_query_allowed"
+    assert TOOL_PERMISSION_KEYS["pfsense_manage"] == "freja_tool_pfsense_manage_allowed"
+    assert "pfsense_query" in EXECUTOR_MAP
+    assert "pfsense_manage" in EXECUTOR_MAP
+
+    for decl in TOOL_DECLARATIONS:
+        if decl["name"].startswith("pfsense_"):
+            params = decl["parameters"]
+            assert params["type"] == "OBJECT"
+            assert "action" in params["properties"]
+
+
+def test_pfsense_has_no_hardcoded_key(monkeypatch):
+    monkeypatch.delenv("FREJA_PFSENSE_API_KEY", raising=False)
+    monkeypatch.delenv("PFSENSE_API_KEY", raising=False)
+    monkeypatch.delenv("FREJA_PFSENSE_HOST", raising=False)
+    monkeypatch.delenv("PFSENSE_HOST", raising=False)
+    monkeypatch.setattr("backend.services.pfsense_service.get_api_key", lambda name: None)
+    host, key = PfSenseService().get_host_and_key()
+    assert key == ""
+    assert host == ""
+
+
+@pytest.mark.asyncio
+async def test_pfsense_missing_config_returns_clear_error(monkeypatch):
+    monkeypatch.delenv("FREJA_PFSENSE_API_KEY", raising=False)
+    monkeypatch.delenv("PFSENSE_API_KEY", raising=False)
+    monkeypatch.setenv("FREJA_PFSENSE_HOST", "http://192.168.0.1")
+    monkeypatch.setattr("backend.services.pfsense_service.get_api_key", lambda name: None)
+
+    res = await PfSenseService().request("GET", "/api/v2/status/system")
+    assert res["ok"] is False
+    assert "freja_pfsense_api_key" in res["error"]
+
+    monkeypatch.delenv("FREJA_PFSENSE_HOST", raising=False)
+    monkeypatch.delenv("PFSENSE_HOST", raising=False)
+    monkeypatch.setenv("FREJA_PFSENSE_API_KEY", "test-key")
+    res2 = await PfSenseService().request("GET", "/api/v2/status/system")
+    assert res2["ok"] is False
+    assert "freja_pfsense_host" in res2["error"]
+
+
+@pytest.mark.asyncio
+async def test_pfsense_settings_win_over_environment(monkeypatch):
+    monkeypatch.setenv("FREJA_PFSENSE_HOST", "http://env.local")
+    monkeypatch.setenv("FREJA_PFSENSE_API_KEY", "env-key")
+    values = {
+        "freja_pfsense_host": "http://192.168.0.1",
+        "freja_pfsense_api_key": "db-key",
+    }
+    monkeypatch.setattr("backend.services.pfsense_service.get_api_key", values.get)
+
+    mock_client = AsyncMock()
+    mock_client.request = AsyncMock(return_value=_mock_response(200, {"data": {"uptime": "2 days"}}))
+    mock_cm = AsyncMock()
+    mock_cm.__aenter__.return_value = mock_client
+
+    with patch("backend.services.pfsense_service.httpx.AsyncClient", return_value=mock_cm):
+        res = await PfSenseService().request("GET", "/api/v2/status/system")
+
+    assert res == {"ok": True, "data": {"uptime": "2 days"}}
+    call_args = mock_client.request.call_args
+    assert call_args.args == ("GET", "http://192.168.0.1/api/v2/status/system")
+    assert call_args.kwargs["headers"]["X-API-Key"] == "db-key"
+
+
+@pytest.mark.asyncio
+async def test_pfsense_query_system_status_and_rules(monkeypatch):
+    monkeypatch.setenv("FREJA_PFSENSE_HOST", "http://192.168.0.1")
+    monkeypatch.setenv("FREJA_PFSENSE_API_KEY", "test-key")
+    monkeypatch.setattr("backend.services.pfsense_service.get_api_key", lambda name: None)
+
+    async def fake_request(method, path, *, params=None, json_body=None):
+        if path == "/api/v2/status/system":
+            return {"ok": True, "data": {"cpu_usage": 5}}
+        if path == "/api/v2/status/interfaces":
+            return {"ok": True, "data": [{"name": "wan", "status": "up"}]}
+        if path == "/api/v2/firewall/rules":
+            return {
+                "ok": True,
+                "data": [
+                    {"id": 1, "interface": ["wan"], "type": "pass"},
+                    {"id": 2, "interface": ["lan"], "type": "pass"},
+                ],
+            }
+        return {"ok": False, "error": f"unexpected {path}"}
+
+    with patch.object(pfsense_service, "request", side_effect=fake_request):
+        status_res = await execute_tool("pfsense_query", {"action": "system_status"})
+        assert status_res["ok"] is True
+        assert status_res["data"]["system"] == {"cpu_usage": 5}
+        assert status_res["data"]["interfaces"] == [{"name": "wan", "status": "up"}]
+
+        rules_res = await execute_tool("pfsense_query", {"action": "firewall_rules", "interface": "wan"})
+        assert rules_res["ok"] is True
+        assert rules_res["data"] == [{"id": 1, "interface": ["wan"], "type": "pass"}]
+
+
+@pytest.mark.asyncio
+async def test_pfsense_query_analyze_logs_and_audit_rules():
+    sample_logs = [
+        {"text": "1,1677,,,em0,match,block,in,4,0x0,,64,1,0,0,TCP,6,60,203.0.113.10,192.168.0.1,12345,22,"},
+        {"text": "2,1678,,,em0,match,block,in,4,0x0,,64,1,0,0,TCP,6,60,203.0.113.10,192.168.0.1,12346,443,"},
+    ]
+    sample_rules = [
+        {"id": 1, "interface": ["wan"], "type": "pass", "source": "any", "destination": "any", "descr": "Bad WAN rule"},
+        {"id": 2, "interface": ["wan"], "type": "block", "source": "any", "destination": "any", "log": False, "descr": "Quiet block"},
+        {"id": 3, "interface": ["lan"], "type": "pass", "disabled": True, "descr": "Old rule"},
+    ]
+
+    async def fake_request(method, path, *, params=None, json_body=None):
+        if path == "/api/v2/status/logs/firewall":
+            return {"ok": True, "data": sample_logs}
+        if path == "/api/v2/firewall/rules":
+            return {"ok": True, "data": sample_rules}
+        return {"ok": False, "error": "unexpected"}
+
+    with patch.object(pfsense_service, "request", side_effect=fake_request):
+        log_res = await execute_tool("pfsense_query", {"action": "analyze_logs", "limit": 50})
+        assert log_res["ok"] is True
+        assert log_res["data"]["total_entries"] == 2
+        assert log_res["data"]["blocked_count"] == 2
+        assert log_res["data"]["top_blocked_source_ips"][0]["ip"] == "203.0.113.10"
+
+        audit_res = await execute_tool("pfsense_query", {"action": "audit_rules"})
+        assert audit_res["ok"] is True
+        findings = audit_res["data"]["findings"]
+        severities = {f["severity"] for f in findings}
+        assert "high" in severities
+        assert "low" in severities
+
+
+@pytest.mark.asyncio
+async def test_pfsense_manage_safe_mode_and_confirmed(monkeypatch):
+    monkeypatch.setattr("backend.services.pfsense_service.get_api_key", lambda name: None)
+    monkeypatch.delenv("FREJA_PFSENSE_SAFE_MODE", raising=False)
+    monkeypatch.delenv("PFSENSE_SAFE_MODE", raising=False)
+
+    with patch.object(pfsense_service, "request", new_callable=AsyncMock) as mock_req:
+        dry = await execute_tool(
+            "pfsense_manage",
+            {
+                "action": "create_rule",
+                "interface": "lan",
+                "rule_type": "pass",
+                "protocol": "tcp",
+                "source": "any",
+                "destination": "192.168.0.10",
+                "dst_port": "443",
+                "confirm": False,
+            },
+        )
+        assert dry["ok"] is True
+        assert dry["data"]["status"] == "confirmation_required"
+        mock_req.assert_not_called()
+
+        mock_req.side_effect = [
+            {"ok": True, "data": {"id": 99}},
+            {"ok": True, "data": {"applied": True}},
+        ]
+        confirmed = await execute_tool(
+            "pfsense_manage",
+            {
+                "action": "create_rule",
+                "interface": "lan",
+                "rule_type": "pass",
+                "protocol": "tcp",
+                "source": "any",
+                "destination": "192.168.0.10",
+                "dst_port": "443",
+                "apply": True,
+                "confirm": True,
+            },
+        )
+        assert confirmed["ok"] is True
+        assert confirmed["data"]["status"] == "created"
+        assert mock_req.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_pfsense_manage_missing_fields_and_http_errors(monkeypatch):
+    res = await execute_tool("pfsense_manage", {"action": "delete_rule"})
+    assert res["ok"] is False
+    assert "rule_id" in res["error"]
+
+    monkeypatch.setenv("FREJA_PFSENSE_HOST", "http://192.168.0.1")
+    monkeypatch.setenv("FREJA_PFSENSE_API_KEY", "bad-key")
+    monkeypatch.setattr("backend.services.pfsense_service.get_api_key", lambda name: None)
+
+    mock_client = AsyncMock()
+    mock_client.request = AsyncMock(return_value=_mock_response(401, {"message": "Invalid API key"}))
+    mock_cm = AsyncMock()
+    mock_cm.__aenter__.return_value = mock_client
+
+    with patch("backend.services.pfsense_service.httpx.AsyncClient", return_value=mock_cm):
+        err_res = await PfSenseService().request("GET", "/api/v2/status/system")
+    assert err_res["ok"] is False
+    assert "401" in err_res["error"]
+
+
+def test_pfsense_query_allowed_by_default_and_manage_gated():
+    db_path = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "backend", "database.py"))
+    with open(db_path, "r", encoding="utf-8") as f:
+        source = f.read()
+    assert "freja_tool_pfsense_query_allowed" in source
+    assert "freja_tool_pfsense_manage_allowed" not in source

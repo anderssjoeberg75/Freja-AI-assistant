@@ -84,12 +84,14 @@ class GeminiClient {
         const matchFiles = /\b(fil|filer|filen|filerna|mapp|mappen|mappar|dokument|dokumenten|hämtade filer|nedladdningar|flytta|kopiera|radera|ta bort|döp om|byt namn|file|files|folder|folders|documents|downloads|move|copy|delete|rename)\b/i.test(text);
         const matchShell = /\b(powershell|kommando|kommandot|terminal|processer|tjänst|tjänster|diskutrymme|command|process|processes|service|services|disk space)\b/i.test(text);
         const matchLearning = /\b(lär dig|studera|kunskap|ämne|forsk|djupdyk|kurs)\b/i.test(text);
+        const matchPfSense = /\b(pfsense|brandvägg|firewall|router|nätverk|network|dhcp|lease|leases|alias|aliases|port|portar|wan|lan|trafik|traffic|block|blockerad|blockerade|intrång|attack|skanning|scan|ip|regel|regler|rule|rules|audit|säkerhet|security)\b/i.test(text);
         const matchMedia = /\b(selfi|selfie|selfies|selfys|foto|foton|fotograf|bild|bilder|knäpp|plåta|fota|visa dig|visa mig|hur ser du ut|kort på dig|kamera|video|videomeddelande|porträtt|ta bild|ta en bild|skicka bild|skicka selfie|foto på dig)\b/i.test(text);
 
         return allDeclarations.filter(decl => {
             const name = decl.name || "";
             if (recentToolNames.has(name)) return true;
             if (matchMedia && /selfie|video_message|photo/i.test(name)) return true;
+            if (matchPfSense && /^pfsense_/i.test(name)) return true;
             if (matchWebSearch && name === "google_search") return true;
             if (matchScreen && name === "capture_screen") return true;
             if (matchProjects && name === "manage_projects") return true;
@@ -332,6 +334,7 @@ class GeminiClient {
         dynamicSystemPrompt += "\n\n[DIRECTIVE: DESKTOP CONTROL]\nTo operate programs on the Windows desktop (click, type, fill in forms, use menus and shortcuts), call 'desktop_state' to see the screen as numbered elements and 'desktop_action' for a single step. For tasks that need several steps (e.g. 'öppna Anteckningar, skriv en inköpslista och spara den på skrivbordet'), call 'run_desktop_agent' with the whole task instead. Use 'manage_files' to read, write, list, move, copy or delete files in the user's home folder, and 'run_powershell' only when a command is clearly the better way (the user confirms every call).";
         dynamicSystemPrompt += "\n\n[DIRECTIVE: COMPANION MEDIA - SELFIES & FOTON]\nOm Anders ber om en bild på dig, en selfie, frågar hur du ser ut, vad du har på dig, eller ber dig visa dig (t.ex. 'skicka en bild på dig', 'kan jag få en selfie', 'visa hur du ser ut', 'ta en bild', 'ta en selfi', 'selfi'), ska du ALLTID kalla verktyget 'take_selfie' med en detaljerad visuell beskrivning ('description') av fotot (din pose, leende, setting eller klädsel) och en personlig bildtext ('caption').";
         dynamicSystemPrompt += "\n\n[DIRECTIVE: ROBURFORMAAI HEALTH, FITNESS & WORKOUTS]\nWhen Anders asks questions about his workouts, training, exercises, marathon plan, Garmin/Strava/MyWhoosh activities, health metrics (steps, sleep, HRV, resting HR, Body Battery, recovery), body weight/composition, or nutrition, you must ALWAYS call the 'roburformaai_query' tool (or 'roburformaai_log_workout' when he logs a session). Never guess his fitness numbers or training schedule without querying RoburformaAI first.";
+        dynamicSystemPrompt += "\n\n[DIRECTIVE: PFSENSE FIREWALL & NETWORK]\nWhen Anders asks about his pfSense firewall, network status, interfaces, firewall rules, aliases, DHCP leases, blocked traffic, firewall logs, or security audit, ALWAYS call 'pfsense_query' first (or 'pfsense_manage' when creating, deleting, or applying firewall rules, respecting safe-mode confirmation).";
         dynamicSystemPrompt += "\n\n[STRIKT SVARSFORMAT: KORTA & KÄRNFULLA REPLIKER]\nHåll ALLTID dina svar korta, naturliga och slagkraftiga – strikt max 2 till 3 korta meningar per svar (ca 25-40 ord)! Skriv ALDRIG långa utläggningar, uppsatser eller punktlistor. UNDANTAG: När du presenterar resultat från webbsökning eller webbläsaragenten ska du presentera alla konkreta fynd, priser och käll-länkar tydligt.";
 
         // Reply language: the single shared setting (Settings > "Freja's reply language",
