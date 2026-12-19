@@ -256,3 +256,17 @@ def test_client_gemini_js_matches_swedish_pfsense_inflections():
         "öppna portarna på routern",
     ):
         assert pattern.search(phrase), f"matchPfSense did not match: {phrase!r}"
+
+
+def test_client_gemini_js_pfsense_directive_asks_before_changing():
+    import os
+    from backend.config import PROJECT_ROOT
+
+    js_path = os.path.join(PROJECT_ROOT, "client", "gemini.js")
+    with open(js_path, "r", encoding="utf-8") as f:
+        src = f.read()
+
+    line = next((ln for ln in src.splitlines() if "[DIRECTIVE: PFSENSE FIREWALL & NETWORK]" in ln), "")
+    assert line, "pfSense directive not found in client/gemini.js"
+    low = line.lower()
+    assert "never" in low and "ask" in low and "present" in low
