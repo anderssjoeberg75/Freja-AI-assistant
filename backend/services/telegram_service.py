@@ -311,7 +311,7 @@ async def query_gemini_with_tools(contents, api_key, system_prompt):
                     if executed:
                         raise ToolsAlreadyExecutedError(f"Tool post-processing failed after tools ran: {err}", executed) from err
                     raise
-            payload["contents"].append({"role": "function", "parts": response_parts + images})
+            payload["contents"].append({"role": "user", "parts": response_parts + images})
 
     # Swedish: delivered straight to the user's Telegram chat (matches Freja's persona).
     return "F.R.E.J.A. avbröt konversationen: för många funktionsanrop (loop limit nådd)."

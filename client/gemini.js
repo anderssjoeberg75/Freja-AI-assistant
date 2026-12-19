@@ -437,7 +437,7 @@ class GeminiClient {
                             }
                             responseParts.push({ functionResponse: { name: call.name, response: toolResult } });
                         }
-                        this.history.push({ role: "function", parts: responseParts.concat(imageParts) });
+                        this.history.push({ role: "user", parts: responseParts.concat(imageParts) });
                         payload.contents = this.history;
                     } else {
                         const textPart = parts.find(p => p.text);
@@ -461,7 +461,7 @@ class GeminiClient {
                                 parts: [{ text: rawModelText || `Searching for ${cleanQuery}...` }]
                             });
                             this.history.push({
-                                role: "function",
+                                role: "user",
                                 parts: [{ functionResponse: { name: "google_search", response: result } }]
                             });
                             payload.contents = this.history;
@@ -568,7 +568,7 @@ class GeminiClient {
                             parts: [{ functionCall: { name: fnName, args: fnArgs } }]
                         });
                         this.history.push({
-                            role: "function",
+                            role: "user",
                             parts: [{ functionResponse: { name: fnName, response: toolResult } }]
                         });
                         try {

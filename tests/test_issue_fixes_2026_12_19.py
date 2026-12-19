@@ -448,3 +448,15 @@ def test_deprecated_gemini_25_flash_default_updated(monkeypatch):
 
     database._migrate_deprecated_gemini_model()
     assert store["freja_gemini_model"] == "gemini-3.5-flash-lite"
+
+
+def test_gemini_function_response_uses_user_role_not_function_role():
+    import os
+    import re
+    from backend.config import PROJECT_ROOT
+
+    for rel in ("client/gemini.js", "backend/services/telegram_service.py"):
+        p = os.path.join(PROJECT_ROOT, *rel.split("/"))
+        with open(p, "r", encoding="utf-8") as f:
+            src = f.read()
+        assert not re.search(r"""["']?role["']?\s*:\s*["']function["']""", src), f"Found invalid role 'function' in {rel}"

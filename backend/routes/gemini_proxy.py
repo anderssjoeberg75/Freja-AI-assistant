@@ -156,11 +156,13 @@ async def proxy_gemini_generate(
         gemini_model = model or gemini_client.get_gemini_model()
         google_url = gemini_client.build_generate_url(gemini_model)
 
-        outbound = payload
+        outbound = dict(payload)
+        if isinstance(outbound.get("contents"), list):
+            outbound["contents"] = [
+                {**t, "role": "user"} if isinstance(t, dict) and t.get("role") == "function" else t
+                for t in outbound["contents"]
+            ]
         if base_system_instruction is not None:
-            # Shallow copy: only the system instruction differs per provider, and the
-            # caller's payload must not be mutated on the way to a possible retry.
-            outbound = dict(payload)
             outbound["systemInstruction"] = {
                 "parts": [{"text": _instruction_for("gemini", gemini_model)}]
             }
