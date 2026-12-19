@@ -13,6 +13,15 @@ Status: `todo · in-progress · review · blocked · done` · Priority: `P1 · P
 
 ## Active
 
+### [T-129] Scheduled audit 2026-12-17: 3 P1 fixes (#154-#156) + 7 issues
+- Owner: claude
+- Status: done
+- Priority: P1
+- Created-by: scheduled audit
+- Files: `client/markdown.js`, `backend/middleware/auth.py`, `backend/routes/telegram.py`, `backend/services/codex_service.py`, `backend/services/codex_sandbox_runner.py` (new), `tests/test_audit_fixes_2026_12_17.py` (new), `tests/test_markdown_xss.py`
+- Spec: Fixed P1 #154: markdown now inlines only `/media/<dir>/<file>.(png|jpg|webp|gif)` images, and the localhost bypass refuses element/navigation requests (`Sec-Fetch-Dest` other than `empty`), so a prompt-injected `![x](/api/...)` no longer makes an authenticated zero-click GET (exfiltration through `/api/system/ollama-models?base_url=`). Fixed P1 #155: saving the Telegram form no longer stores the masked token over the real one. Fixed P1 #156: execute_codex_code's AST check blocks `inspect`/`getmembers` re-exports, and local Python now runs under `codex_sandbox_runner.py` (`-I -S` + PEP 578 audit hook refusing processes, ctypes, sockets and file access outside the sandbox). Documented only: #157-#161 (P2) and #162-#163 (P3). Suite green (745 passed, 6 skipped).
+- Notes for Anders: (1) After `git pull`, restart the one `server.py` instance. (2) Until #161 is fixed, switch run_web_agent / capture_screen / take_selfie / antigravity_coding_help back to "Ask" in Settings if they show "Allow always".
+
 ### [T-128] Issue sweep 2026-12-16: all open issues #113-#151 + merge of PRs #133/#152
 - Owner: claude
 - Status: done

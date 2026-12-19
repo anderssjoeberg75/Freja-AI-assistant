@@ -104,6 +104,10 @@ BLOCKED_PYTHON_ATTRIBUTES = frozenset({
     'attrgetter', 'methodcaller', 'get_field', 'get_value',
     'f_globals', 'f_builtins', 'f_locals', 'f_back', 'gi_frame', 'cr_frame', 'ag_frame',
     'tb_frame', 'tb_next',
+    # inspect re-exported by allowed modules (dataclasses.inspect) is getattr under another
+    # name; get_type_hints/ForwardRef evaluate strings built at runtime.
+    'inspect', 'getmembers', 'getmembers_static', 'getattr_static', 'get_type_hints',
+    'ForwardRef', '_evaluate', 'evaluate', 'linecache', 'types', 'gc', 'weakref',
 })
 
 
@@ -256,6 +260,7 @@ DEFAULT_SUBPROCESS_TIMEOUT = 120
 # legitimately need the real project tree (git ops, run_and_fix on a real test file)
 # still run with cwd=PROJECT_ROOT and are validated separately.
 SHELL_SANDBOX_DIR = os.path.join(PROJECT_ROOT, "backend", "cache", "shell_sandbox")
+SANDBOX_RUNNER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "codex_sandbox_runner.py")
 
 
 def _limit_subprocess_resources():
@@ -665,7 +670,13 @@ async def execute_codex_code_impl(args: dict) -> dict:
                 res = await _run_in_docker("python", code, temp_file_name)
             else:
                 # argv, not a shell string: paths with spaces broke the old f-string (#36).
-                res = await run_subprocess_exec([sys.executable, temp_file], cwd=SHELL_SANDBOX_DIR)
+                # The AST check alone is a bypassable denylist; the runner arms an audit hook
+                # that refuses process creation, sockets, native code and file access outside
+                # the sandbox, whatever path the code takes to reach them.
+                res = await run_subprocess_exec(
+                    [sys.executable, "-I", "-S", SANDBOX_RUNNER, SHELL_SANDBOX_DIR, temp_file],
+                    cwd=SHELL_SANDBOX_DIR,
+                )
         finally:
             if os.path.exists(temp_file):
                 try:

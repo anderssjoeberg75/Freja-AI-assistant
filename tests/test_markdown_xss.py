@@ -72,9 +72,11 @@ def test_protocol_relative_links_are_not_rendered_as_relative_links():
 
 def test_image_url_cannot_break_out_into_script():
     """An image URL with a quote must never end up inside an inline JS handler."""
-    (html,) = render("![x](/media/');alert(1)//)")
+    (html, ok) = render("![x](/media/');alert(1)//)", "![x](/media/selfies/a.jpg)")
     assert "onclick" not in html
-    assert "<img " in html
+    # Only plain generated media file names are shown inline (2026-12-17 audit).
+    assert "<img " not in html
+    assert "<img " in ok and "onclick" not in ok
 
 
 # --- 2026-12-16 audit: link pass rescanned the generated <img alt="..."> ---------------------
