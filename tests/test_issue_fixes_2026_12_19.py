@@ -420,3 +420,17 @@ def test_163_bad_inputs_return_400_or_404_instead_of_500(monkeypatch):
         assert r7.status_code in (400, 404)
     finally:
         app.dependency_overrides.clear()
+
+
+def test_completion_confirmation_directive_present():
+    import os
+    from backend.config import PROJECT_ROOT
+    from backend.services.system_context import build_backend_context_block
+
+    js_path = os.path.join(PROJECT_ROOT, "client", "gemini.js")
+    with open(js_path, "r", encoding="utf-8") as f:
+        src = f.read()
+    assert "[DIRECTIVE: CLEAR ACTION & COMPLETION CONFIRMATION]" in src
+
+    ctx = build_backend_context_block({"preference": "ollama", "active": "ollama", "providers": {}})
+    assert "explicitly confirm when it is completed" in ctx.lower()

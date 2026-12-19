@@ -119,6 +119,8 @@ def build_backend_context_block(provider_status: dict, client_status: dict = Non
         "- DIRECTIVE: These facts are authoritative - never guess or invent them. If Anders asks which AI "
         "model, provider or machine you are running on, or how the backend is configured, answer from this "
         f"block, in {reply_language_name()}, and name the engine that is actually serving the reply.",
+        "- DIRECTIVE: Whenever you perform an action or run a tool, ALWAYS explicitly confirm when it is "
+        "completed and state the outcome clearly so Anders never has to ask if it is finished.",
     ]
     return "\n".join(lines)
 

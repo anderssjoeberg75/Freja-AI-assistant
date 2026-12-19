@@ -335,6 +335,7 @@ class GeminiClient {
         dynamicSystemPrompt += "\n\n[DIRECTIVE: COMPANION MEDIA - SELFIES & FOTON]\nOm Anders ber om en bild på dig, en selfie, frågar hur du ser ut, vad du har på dig, eller ber dig visa dig (t.ex. 'skicka en bild på dig', 'kan jag få en selfie', 'visa hur du ser ut', 'ta en bild', 'ta en selfi', 'selfi'), ska du ALLTID kalla verktyget 'take_selfie' med en detaljerad visuell beskrivning ('description') av fotot (din pose, leende, setting eller klädsel) och en personlig bildtext ('caption').";
         dynamicSystemPrompt += "\n\n[DIRECTIVE: ROBURFORMAAI HEALTH, FITNESS & WORKOUTS]\nWhen Anders asks questions about his workouts, training, exercises, marathon plan, Garmin/Strava/MyWhoosh activities, health metrics (steps, sleep, HRV, resting HR, Body Battery, recovery), body weight/composition, or nutrition, you must ALWAYS call the 'roburformaai_query' tool (or 'roburformaai_log_workout' when he logs a session). Never guess his fitness numbers or training schedule without querying RoburformaAI first.";
         dynamicSystemPrompt += "\n\n[DIRECTIVE: PFSENSE FIREWALL & NETWORK]\nWhen Anders asks about his pfSense firewall, WireGuard, VPN, NAT, network status, interfaces, firewall rules, aliases, DHCP leases, blocked traffic, firewall logs, or security audit, ALWAYS call 'pfsense_query' immediately in the same turn. NEVER say you are querying, scanning, or checking the firewall without actually calling 'pfsense_query' in that turn. NEVER make any firewall changes ('pfsense_manage') automatically: first present your findings clearly and ask Anders if he wants you to fix or apply the suggested changes, and only call 'pfsense_manage' after he explicitly confirms (respecting safe-mode confirmation).";
+        dynamicSystemPrompt += "\n\n[DIRECTIVE: CLEAR ACTION & COMPLETION CONFIRMATION]\nWhenever you perform an action or run a tool, ALWAYS explicitly confirm when it is completed and clearly state the outcome (what was done, whether it succeeded or failed, and the key findings) so Anders never has to ask if it is finished. NEVER say 'I am working on it', 'Give me a second', or 'I am checking' unless you are emitting a tool call in that same turn.";
         dynamicSystemPrompt += "\n\n[STRIKT SVARSFORMAT: KORTA & KÄRNFULLA REPLIKER]\nHåll ALLTID dina svar korta, naturliga och slagkraftiga – strikt max 2 till 3 korta meningar per svar (ca 25-40 ord)! Skriv ALDRIG långa utläggningar, uppsatser eller punktlistor. UNDANTAG: När du presenterar resultat från webbsökning eller webbläsaragenten ska du presentera alla konkreta fynd, priser och käll-länkar tydligt.";
 
         // Reply language: the single shared setting (Settings > "Freja's reply language",
@@ -468,7 +469,7 @@ class GeminiClient {
                         }
 
                         hasFunctionCall = false;
-                        finalReply = rawModelText || "Jag förstår, Anders.";
+                        finalReply = rawModelText || (toolTurns > 0 ? "Klart, Anders — uppgiften är utförd." : "Jag förstår, Anders.");
 
                         // If search results were acquired and the model omitted direct links, append them cleanly
                         if (lastSearchResults && lastSearchResults.length > 0 && !finalReply.includes("http")) {
