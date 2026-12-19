@@ -84,7 +84,7 @@ class GeminiClient {
         const matchFiles = /\b(fil|filer|filen|filerna|mapp|mappen|mappar|dokument|dokumenten|hämtade filer|nedladdningar|flytta|kopiera|radera|ta bort|döp om|byt namn|file|files|folder|folders|documents|downloads|move|copy|delete|rename)\b/i.test(text);
         const matchShell = /\b(powershell|kommando|kommandot|terminal|processer|tjänst|tjänster|diskutrymme|command|process|processes|service|services|disk space)\b/i.test(text);
         const matchLearning = /\b(lär dig|studera|kunskap|ämne|forsk|djupdyk|kurs)\b/i.test(text);
-        const matchPfSense = /\b(pfsense|brandvägg|firewall|router|nätverk|network|dhcp|lease|leases|alias|aliases|port|portar|wan|lan|trafik|traffic|block|blockerad|blockerade|intrång|attack|skanning|scan|ip|regel|regler|rule|rules|audit|säkerhet|security)\b/i.test(text);
+        const matchPfSense = /\b(pfsense|brandvägg[a-zåäö]*|firewall[a-z]*|router[a-zåäö]*|nätverk[a-zåäö]*|network[a-z]*|dhcp|lease[a-z]*|alias[a-zåäö]*|port[a-zåäö]*|wan|lan|trafik[a-zåäö]*|traffic|block[a-zåäö]*|intrång[a-zåäö]*|attack[a-zåäö]*|skanning[a-zåäö]*|scan[a-z]*|ip|regel[a-zåäö]*|regler[a-zåäö]*|rule[a-z]*|audit|säkerhet[a-zåäö]*|security)\b/i.test(text);
         const matchMedia = /\b(selfi|selfie|selfies|selfys|foto|foton|fotograf|bild|bilder|knäpp|plåta|fota|visa dig|visa mig|hur ser du ut|kort på dig|kamera|video|videomeddelande|porträtt|ta bild|ta en bild|skicka bild|skicka selfie|foto på dig)\b/i.test(text);
 
         return allDeclarations.filter(decl => {

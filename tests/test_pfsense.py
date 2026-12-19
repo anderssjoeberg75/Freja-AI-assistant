@@ -233,3 +233,26 @@ def test_pfsense_query_allowed_by_default_and_manage_gated():
         source = f.read()
     assert "freja_tool_pfsense_query_allowed" in source
     assert "freja_tool_pfsense_manage_allowed" not in source
+
+
+def test_client_gemini_js_matches_swedish_pfsense_inflections():
+    import os
+    import re
+    from backend.config import PROJECT_ROOT
+
+    js_path = os.path.join(PROJECT_ROOT, "client", "gemini.js")
+    with open(js_path, "r", encoding="utf-8") as f:
+        src = f.read()
+
+    m = re.search(r"const matchPfSense = /(.+?)/i\.test\(text\);", src)
+    assert m, "matchPfSense regex not found in client/gemini.js"
+    pattern = re.compile(m.group(1), re.IGNORECASE)
+
+    for phrase in (
+        "analysera brandväggen",
+        "kommer du åt brandväggen",
+        "kolla nätverket",
+        "visa reglerna",
+        "öppna portarna på routern",
+    ):
+        assert pattern.search(phrase), f"matchPfSense did not match: {phrase!r}"
