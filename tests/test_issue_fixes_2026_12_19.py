@@ -434,3 +434,17 @@ def test_completion_confirmation_directive_present():
 
     ctx = build_backend_context_block({"preference": "ollama", "active": "ollama", "providers": {}})
     assert "explicitly confirm when it is completed" in ctx.lower()
+
+
+def test_deprecated_gemini_25_flash_default_updated(monkeypatch):
+    from backend.services import gemini_client
+    from backend import database
+
+    assert gemini_client.DEFAULT_GEMINI_MODEL == "gemini-3.5-flash-lite"
+
+    store = {"freja_gemini_model": "gemini-2.5-flash"}
+    monkeypatch.setattr(database, "get_api_key", lambda k: store.get(k))
+    monkeypatch.setattr(database, "set_api_key", lambda k, v: store.__setitem__(k, v))
+
+    database._migrate_deprecated_gemini_model()
+    assert store["freja_gemini_model"] == "gemini-3.5-flash-lite"

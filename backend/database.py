@@ -427,6 +427,16 @@ def init_db():
     _warn_if_leaked_omniroute_key()
     _purge_removed_instagram_keys()
     _migrate_legacy_tool_permissions_121()
+    _migrate_deprecated_gemini_model()
+
+
+def _migrate_deprecated_gemini_model() -> None:
+    """Replace retired gemini-2.5-flash default with gemini-3.5-flash-lite."""
+    if get_api_key("freja_gemini_model") == "gemini-2.5-flash":
+        set_api_key("freja_gemini_model", "gemini-3.5-flash-lite")
+        logging.getLogger("freja").info(
+            "[FREJA DB] Migrated deprecated freja_gemini_model 'gemini-2.5-flash' -> 'gemini-3.5-flash-lite'."
+        )
 
 
 def _migrate_legacy_tool_permissions_121() -> None:
