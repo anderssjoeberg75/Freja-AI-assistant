@@ -268,12 +268,17 @@ class FrejaUIController {
                 document.querySelectorAll('[id^="key-"]').forEach(el => {
                     const keyName = el.id.replace(/^key-/, '');
                     const val = keyFieldAliases[keyName] !== undefined ? keyFieldAliases[keyName] : keys[keyName];
-                    if (val !== undefined && !isMaskedValue(val)) {
-                        if (el.type === 'checkbox') {
-                            el.checked = val === 'true' || val === true;
-                        } else {
-                            el.value = val;
+                    if (val === undefined) return;
+                    if (isMaskedValue(val)) {
+                        if (el.type !== 'checkbox') {
+                            el.value = '••••••••';
                         }
+                        return;
+                    }
+                    if (el.type === 'checkbox') {
+                        el.checked = val === 'true' || val === true;
+                    } else {
+                        el.value = val;
                     }
                 });
 

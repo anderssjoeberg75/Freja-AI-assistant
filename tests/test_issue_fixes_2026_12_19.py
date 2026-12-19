@@ -482,3 +482,17 @@ def test_gemini_proxy_drops_orphaned_function_response_turns():
     cleaned_valid = _sanitize_gemini_contents(valid)
     assert len(cleaned_valid) == 4
     assert cleaned_valid[2]["role"] == "user"
+
+
+def test_client_app_js_preserves_masked_keys_in_settings_inputs():
+    import os
+    from backend.config import PROJECT_ROOT
+
+    app_path = os.path.join(PROJECT_ROOT, "client", "app.js")
+    with open(app_path, "r", encoding="utf-8") as f:
+        src = f.read()
+
+    idx = src.find('document.querySelectorAll(\'[id^="key-"]\')')
+    assert idx != -1
+    block = src[idx:idx + 600]
+    assert "el.value = '••••••••'" in block or 'el.value = "••••••••"' in block
