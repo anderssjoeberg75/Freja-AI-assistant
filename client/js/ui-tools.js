@@ -56,7 +56,10 @@ const ALWAYS_CONFIRM_TOOLS = ["run_powershell"];
 // Actions of a tool that need a fresh confirmation on every call. Mirrors PER_CALL_ACTIONS in
 // backend/routes/tools.py (the authority): "Allow always" for opening URLs must not also cover
 // launching an arbitrary program (#119).
-const PER_CALL_ACTIONS = { run_windows_command: ["open_app"] };
+const PER_CALL_ACTIONS = {
+    run_windows_command: ["open_app"],
+    desktop_action: ["type", "shortcut"],
+};
 
 /** "get_weather" -> "Get weather" - fallback label for unlabelled tools. */
 function humanizeToolName(name) {

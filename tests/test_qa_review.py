@@ -139,8 +139,8 @@ class TestToolAuthorization:
         # Every action-bearing tool call is namespaced by its action now, not just push - a
         # grant for one action (e.g. `status`) must not double as a grant for another
         # (`push`, or any other action of the same tool) it was never issued for.
-        assert tools._grant_key("codex_git_ops", {"action": "status"}) == "codex_git_ops:status"
-        assert tools._grant_key("get_weather", {}) == "get_weather"
+        assert tools._grant_key("codex_git_ops", {"action": "status"}).startswith("codex_git_ops:status:")
+        assert tools._grant_key("get_weather", {}).startswith("get_weather:")
 
     def test_ungated_tool_is_denied_not_allowed(self):
         """A tool without a permission key must fail CLOSED.

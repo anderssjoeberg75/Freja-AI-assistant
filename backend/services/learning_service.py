@@ -108,9 +108,11 @@ async def _learn_topic(topic: str, run: "LearningRun", progress_callback=None) -
         # Every request - the result link, its redirects and sub-resources - must go to a public
         # host. A page that ranks for a topic could otherwise redirect the scraper to the LLM
         # server, the router or localhost:8888 and have the response stored and re-prompted (#25).
-        context = await browser.new_context()
+        context = await browser.new_context(service_workers="block")
         await context.route("**/*", lambda route: guard_route(
             route, on_block=lambda msg: print(f"[Learning Service] {msg}")))
+        if hasattr(context, "route_web_socket"):
+            await context.route_web_socket("**/*", lambda ws: ws.close())
         
         for idx, res in enumerate(top_results):
             if run.aborted:

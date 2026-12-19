@@ -257,8 +257,13 @@ async def query_gemini_with_tools(contents, api_key, system_prompt):
                     raise ToolsAlreadyExecutedError(str(err), executed) from err
                 raise err
 
-            res_json = res.json()
-            candidates = res_json.get("candidates", [])
+            try:
+                res_json = res.json()
+                candidates = res_json.get("candidates", [])
+            except Exception as err:
+                if executed:
+                    raise ToolsAlreadyExecutedError(f"Gemini response error after tools ran: {err}", executed) from err
+                raise
             if not candidates:
                 # Swedish: delivered straight to the user's Telegram chat.
                 return "Inget svar returnerades från Gemini."
@@ -283,20 +288,29 @@ async def query_gemini_with_tools(contents, api_key, system_prompt):
             response_parts = []
             images = []
             for func_call in func_calls:
-                func_name = func_call.get("name")
-                func_args = func_call.get("args", {}) or {}
-                if not is_tool_execution_authorized(func_name, func_args):
-                    print(f"[TELEGRAM BOT] Tool execution denied: {func_name} (unauthorized)")
-                    result = {"error": f"Tool execution unauthorized: {func_name} is disabled by the owner."}
-                else:
-                    result = await execute_tool_for_loop(func_name, func_args, executed, runner=execute_tool)
-                # An image a tool returns (e.g. capture_screen) goes in as an inlineData part
-                # after the responses, so the model sees it.
-                result, image = split_attached_image(result)
-                result = compact_tool_result(result)
-                response_parts.append({"functionResponse": {"name": func_name, "response": {"result": result}}})
-                if image:
-                    images.append({"inlineData": image})
+                try:
+                    func_name = func_call.get("name")
+                    func_args = func_call.get("args", {})
+                    if not isinstance(func_args, dict):
+                        func_args = {}
+                    if not is_tool_execution_authorized(func_name, func_args):
+                        print(f"[TELEGRAM BOT] Tool execution denied: {func_name} (unauthorized)")
+                        result = {"error": f"Tool execution unauthorized: {func_name} is disabled by the owner."}
+                    else:
+                        result = await execute_tool_for_loop(func_name, func_args, executed, runner=execute_tool)
+                    # An image a tool returns (e.g. capture_screen) goes in as an inlineData part
+                    # after the responses, so the model sees it.
+                    result, image = split_attached_image(result)
+                    result = compact_tool_result(result)
+                    response_parts.append({"functionResponse": {"name": func_name, "response": {"result": result}}})
+                    if image:
+                        images.append({"inlineData": image})
+                except ToolsAlreadyExecutedError:
+                    raise
+                except Exception as err:
+                    if executed:
+                        raise ToolsAlreadyExecutedError(f"Tool post-processing failed after tools ran: {err}", executed) from err
+                    raise
             payload["contents"].append({"role": "function", "parts": response_parts + images})
 
     # Swedish: delivered straight to the user's Telegram chat (matches Freja's persona).
@@ -352,41 +366,50 @@ async def _telegram_tool_loop_ollama(contents, system_prompt):
 
         pending_images = []
         for call in tool_calls:
-            fn = call.get("function", {})
-            func_name = fn.get("name")
-            func_args = fn.get("arguments", {})
-            # Ollama returns arguments as a dict on recent builds, a JSON string on older ones.
-            if isinstance(func_args, str):
-                try:
-                    func_args = json.loads(func_args or "{}")
-                except json.JSONDecodeError:
+            try:
+                fn = call.get("function", {})
+                func_name = fn.get("name")
+                func_args = fn.get("arguments", {})
+                # Ollama returns arguments as a dict on recent builds, a JSON string on older ones.
+                if isinstance(func_args, str):
+                    try:
+                        func_args = json.loads(func_args or "{}")
+                    except json.JSONDecodeError:
+                        func_args = {}
+                if not isinstance(func_args, dict):
                     func_args = {}
 
-            if not is_tool_execution_authorized(func_name, func_args):
-                print(f"[TELEGRAM BOT] Tool execution denied: {func_name} (unauthorized)")
-                result = {"error": f"Tool execution unauthorized: {func_name} is disabled by the owner."}
-            else:
-                result = await execute_tool_for_loop(func_name, func_args, executed, runner=execute_tool)
+                if not is_tool_execution_authorized(func_name, func_args):
+                    print(f"[TELEGRAM BOT] Tool execution denied: {func_name} (unauthorized)")
+                    result = {"error": f"Tool execution unauthorized: {func_name} is disabled by the owner."}
+                else:
+                    result = await execute_tool_for_loop(func_name, func_args, executed, runner=execute_tool)
 
-            result, image = split_attached_image(result)
-            try:
-                content = json.dumps(compact_tool_result(result), ensure_ascii=False, default=str)
+                result, image = split_attached_image(result)
+                try:
+                    content = json.dumps(compact_tool_result(result), ensure_ascii=False, default=str)
+                except Exception as err:
+                    # Never let serialising one result escape as a plain error after tools ran:
+                    # failover would re-run them (#135).
+                    raise ToolsAlreadyExecutedError(f"Could not serialise the {func_name} result: {err}", executed) from err
+                tool_message = {
+                    "role": "tool",
+                    "tool_name": func_name,
+                    "content": content,
+                }
+                # Each result must carry the id of ITS call; without it the normaliser gave every
+                # result the last call's id when one turn had several calls (#60).
+                if call.get("id"):
+                    tool_message["tool_call_id"] = call["id"]
+                messages.append(tool_message)
+                if image:
+                    pending_images.append((func_name, image))
+            except ToolsAlreadyExecutedError:
+                raise
             except Exception as err:
-                # Never let serialising one result escape as a plain error after tools ran:
-                # failover would re-run them (#135).
-                raise ToolsAlreadyExecutedError(f"Could not serialise the {func_name} result: {err}", executed) from err
-            tool_message = {
-                "role": "tool",
-                "tool_name": func_name,
-                "content": content,
-            }
-            # Each result must carry the id of ITS call; without it the normaliser gave every
-            # result the last call's id when one turn had several calls (#60).
-            if call.get("id"):
-                tool_message["tool_call_id"] = call["id"]
-            messages.append(tool_message)
-            if image:
-                pending_images.append((func_name, image))
+                if executed:
+                    raise ToolsAlreadyExecutedError(f"Ollama tool step failed after tools ran: {err}", executed) from err
+                raise
         # Images go after all tool messages, so every tool message directly follows its call.
         for func_name, image in pending_images:
             messages.append({"role": "user", "content": [

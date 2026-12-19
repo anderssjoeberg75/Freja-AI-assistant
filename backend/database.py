@@ -426,6 +426,31 @@ def init_db():
         set_api_key("freja_roburformaai_mcp_url", "https://mcp.roburformaai.app/mcp")
     _warn_if_leaked_omniroute_key()
     _purge_removed_instagram_keys()
+    _migrate_legacy_tool_permissions_121()
+
+
+def _migrate_legacy_tool_permissions_121() -> None:
+    """One-time migration (#161): reset four sensitive tools that #121 removed from the
+    default-allowed list so existing installs don't keep them 'allowed' without prompting."""
+    if get_api_key("freja_migration_121_done") is not None:
+        return
+    reset = []
+    for key in (
+        "freja_tool_run_web_agent_allowed",
+        "freja_tool_capture_screen_allowed",
+        "freja_tool_take_selfie_allowed",
+        "freja_tool_antigravity_coding_help_allowed",
+    ):
+        if get_api_key(key) == "true":
+            set_api_key(key, "false")
+            reset.append(key)
+    set_api_key("freja_migration_121_done", "true")
+    if reset:
+        logging.getLogger("freja").info(
+            "[FREJA DB] Security migration (#121/#161): reset %s to 'false' (Ask). "
+            "You can re-enable 'Allow always' in Settings.",
+            ", ".join(reset),
+        )
 
 
 def _purge_removed_instagram_keys() -> None:

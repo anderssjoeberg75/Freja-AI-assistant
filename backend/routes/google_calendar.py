@@ -517,6 +517,8 @@ async def delete_google_calendar_event(
     current_user: User = Depends(get_current_user)
 ):
     """Deletes a calendar event by ID, deleting from Google API if authorized."""
+    if id < -9223372036854775808 or id > 9223372036854775807:
+        raise HTTPException(status_code=400, detail="Invalid event ID.")
     try:
         return await core_delete_calendar_event(id, user_id=current_user.id)
     except ValueError as val_err:

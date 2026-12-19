@@ -57,8 +57,10 @@ async def pull_and_schedule_restart() -> dict:
     async with _update_lock:
         result = await git_pull_latest()
         if result.get("ok"):
-            _restart_pending = True
-            start_restart_task()
+            is_reload = os.environ.get("FREJA_RELOAD", "").lower() in ("true", "1", "yes")
+            if not is_reload:
+                _restart_pending = True
+                start_restart_task()
         return result
 
 

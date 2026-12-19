@@ -89,6 +89,12 @@ async def proxy_gemini_generate(
         raise HTTPException(status_code=400, detail="Invalid model identifier.")
 
     payload = await _read_json_payload(request)
+    if "contents" in payload:
+        c = payload.get("contents")
+        if not isinstance(c, list) or not all(isinstance(t, dict) for t in c):
+            raise HTTPException(status_code=400, detail="'contents' must be a list of turn objects.")
+    if "generationConfig" in payload and payload.get("generationConfig") is not None and not isinstance(payload.get("generationConfig"), dict):
+        raise HTTPException(status_code=400, detail="'generationConfig' must be an object.")
     client_system_text = _client_system_text(payload)
 
     from backend.services import ollama_client, gemini_client, llm_client, system_context
@@ -467,8 +473,9 @@ async def proxy_gemini_generate(
         raise HTTPException(status_code=e.response.status_code,
                             detail=f"LLM API error: {gemini_client.scrub_secrets(e.response.text)}")
     except Exception as e:
-        raise HTTPException(status_code=500,
-                            detail=f"Failed to communicate with LLM provider: {gemini_client.scrub_secrets(e)}")
+        import logging
+        logging.getLogger("freja").error(f"LLM generate failed: {gemini_client.scrub_secrets(e)}")
+        raise HTTPException(status_code=500, detail="Failed to communicate with LLM provider.")
 
 
 @router.post("/api/gemini/stream")
@@ -513,7 +520,11 @@ async def proxy_gemini_stream(
             ollama_role = "user" if role == "user" else "assistant"
             ollama_messages.append({"role": ollama_role, "content": text})
 
-    gen_config = payload.get("generationConfig") or {}
+    gen_config = payload.get("generationConfig")
+    if gen_config is None:
+        gen_config = {}
+    elif not isinstance(gen_config, dict):
+        raise HTTPException(status_code=400, detail="'generationConfig' must be an object.")
     temperature = gen_config.get("temperature", 0.65)
     max_tokens = gen_config.get("maxOutputTokens", 1024)
 

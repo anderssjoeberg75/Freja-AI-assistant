@@ -47,6 +47,30 @@ _HOST_VERDICT_TTL_SECONDS = 30.0
 _PUBLIC_VERDICT_TTL_SECONDS = 2.0
 
 
+_NAT64_WELL_KNOWN = ipaddress.IPv6Network("64:ff9b::/96")
+_NAT64_LOCAL_USE = ipaddress.IPv6Network("64:ff9b:1::/48")
+
+
+def _is_public_ip_address(raw_ip: str) -> bool:
+    """True only when `raw_ip` is globally routable, including embedded IPv4 in NAT64/6to4/v4-mapped."""
+    try:
+        ip = ipaddress.ip_address(raw_ip)
+    except ValueError:
+        return False
+    if not ip.is_global:
+        return False
+    if isinstance(ip, ipaddress.IPv6Address):
+        if ip.ipv4_mapped is not None and not ip.ipv4_mapped.is_global:
+            return False
+        if ip.sixtofour is not None and not ip.sixtofour.is_global:
+            return False
+        if ip in _NAT64_WELL_KNOWN or ip in _NAT64_LOCAL_USE:
+            embedded_v4 = ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF)
+            if not embedded_v4.is_global:
+                return False
+    return True
+
+
 async def _host_is_public(host: str) -> bool:
     host = (host or "").strip("[]").lower()
     if not host or host == "localhost" or host.endswith((".localhost", ".local", ".lan", ".internal", ".home")):
@@ -57,7 +81,7 @@ async def _host_is_public(host: str) -> bool:
     try:
         infos = await asyncio.to_thread(socket.getaddrinfo, host, None)
         addrs = {info[4][0].split("%")[0] for info in infos}
-        verdict = bool(addrs) and all(ipaddress.ip_address(a).is_global for a in addrs)
+        verdict = bool(addrs) and all(_is_public_ip_address(a) for a in addrs)
     except (socket.gaierror, ValueError, OSError):
         verdict = False
     if len(_host_verdicts) > 2000:
@@ -122,7 +146,7 @@ async def resolve_pinned_ip(host: str) -> str:
     except ValueError:
         literal = None
     if literal is not None:
-        if not literal.is_global:
+        if not _is_public_ip_address(str(literal)):
             raise ValueError(f"Blocked: '{host}' is a local/private address and is off-limits to the web agent.")
         return str(literal)
     try:
@@ -130,7 +154,7 @@ async def resolve_pinned_ip(host: str) -> str:
         addrs = sorted({info[4][0].split("%")[0] for info in infos})
     except (socket.gaierror, OSError) as err:
         raise ValueError(f"Could not resolve '{host}': {err}")
-    if not addrs or not all(ipaddress.ip_address(a).is_global for a in addrs):
+    if not addrs or not all(_is_public_ip_address(a) for a in addrs):
         raise ValueError(f"Blocked: '{host}' is a local/private address and is off-limits to the web agent.")
     # Prefer IPv4: the backend host may have no IPv6 route.
     v4 = [a for a in addrs if ":" not in a]
@@ -870,7 +894,7 @@ class WebAgentService:
             if not isinstance(decision, dict):
                 break
 
-            act = (decision.get("action") or "task_done").lower()
+            act = str(decision.get("action") or "task_done").lower()
             thought = decision.get("thought") or decision.get("reason") or ""
             if thought:
                 self._log_action("THOUGHT", thought)

@@ -238,14 +238,16 @@ def _reserve_admin_user_id(db) -> None:
 
 @router.post("/register", response_model=TokenResponse)
 def register(req: RegisterRequest, request: Request):
+    from backend.middleware.auth import _client_ip
+    ip = _client_ip(request)
+    _check_auth_rate_limit(f"register:{ip}", max_attempts=5, window_secs=300)
     if not _registration_allowed(request):
+        if (request.headers.get("X-Freja-Token") or "").strip():
+            _record_auth_failure(f"register:{ip}")
         raise HTTPException(
             status_code=403,
             detail="Registration is disabled. Ask the administrator to create an account.",
         )
-    from backend.middleware.auth import _client_ip
-    ip = _client_ip(request)
-    _check_auth_rate_limit(f"register:{ip}", max_attempts=5, window_secs=300)
 
     email_clean = req.email.strip().lower()
     if not email_clean or not req.password:

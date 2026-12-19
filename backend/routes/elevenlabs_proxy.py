@@ -52,10 +52,18 @@ async def proxy_elevenlabs_tts(voice_id: str, request: Request, _admin: User = D
         payload = await request.json()
     except Exception:
         raise HTTPException(status_code=400, detail="Invalid JSON payload")
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=400, detail="JSON body must be an object.")
 
     text = payload.get("text", "")
     voice_settings = payload.get("voice_settings", {})
     model_id = payload.get("model_id", "")
+    if not isinstance(text, str):
+        raise HTTPException(status_code=400, detail="'text' must be a string.")
+    if not isinstance(voice_settings, dict):
+        raise HTTPException(status_code=400, detail="'voice_settings' must be an object.")
+    if not isinstance(model_id, str):
+        raise HTTPException(status_code=400, detail="'model_id' must be a string.")
 
     if len(text) > MAX_TTS_CHARS:
         raise HTTPException(status_code=400, detail=f"Text is too long for text-to-speech (max {MAX_TTS_CHARS} characters).")

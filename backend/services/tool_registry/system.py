@@ -178,11 +178,12 @@ async def exec_run_windows_command(args):
         if app_base in BLOCKED_APPS:
             return {"error": f"Security error: '{app_base}' is not allowed via open_app."}
         BLOCKED_EXTENSIONS = {
-            ".bat", ".cmd", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".wsh", ".hta", ".ps1", ".psm1", ".scr", ".pif",
-            ".msi", ".msp", ".lnk", ".reg", ".cpl", ".inf", ".diagcab", ".py", ".pyw", ".jar", ".com",
+            ".bat", ".cmd", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".wsh", ".wsc", ".sct", ".hta",
+            ".ps1", ".psm1", ".ps1xml", ".psc1", ".scr", ".pif", ".msi", ".msp", ".lnk", ".reg",
+            ".cpl", ".inf", ".diagcab", ".py", ".pyw", ".pyz", ".pyzw", ".pyc", ".jar", ".com",
             ".chm", ".msc", ".url", ".appref-ms", ".settingcontent-ms", ".application", ".gadget", ".xbap",
             ".scf", ".library-ms", ".search-ms", ".searchconnector-ms", ".theme", ".themepack", ".appx",
-            ".appxbundle", ".msix", ".msixbundle",
+            ".appxbundle", ".msix", ".msixbundle", ".xll", ".docm", ".xlsm",
         }
         ext = os.path.splitext(target.lower())[1]
         if ext in BLOCKED_EXTENSIONS:

@@ -21,9 +21,9 @@ from backend.services import llm_client
 # basename of each directory (os.walk yields basenames), so entries must be plain
 # names like 'cache', not paths like 'backend/cache'.
 IGNORED_DIRS = {
-    '.git', '__pycache__', 'venv', 'node_modules', 'cache',
+    '.git', '__pycache__', 'venv', '.venv', 'test_venv', 'node_modules', 'cache',
     'freja_io_temp', '.garminconnect', '.pytest_cache', 'htmlcov',
-    'docs', 'downloads',
+    'docs', 'downloads', 'projects',
 }
 ALLOWED_EXTENSIONS = {'.py', '.js', '.html', '.css', '.json', '.md', '.sh', '.txt'}
 # facebook_state.json holds live Playwright session cookies/localStorage from the (now
@@ -39,7 +39,7 @@ IGNORED_FILES = {
 # audit, matched case-insensitively as substrings of the filename. Defence in depth
 # on top of IGNORED_FILES / the extension allowlist, since a secret can live in any
 # allowed-extension file (e.g. a *.local.json or a token dump).
-SENSITIVE_FILENAME_MARKERS = ('secret', 'token', 'credential', 'password', '.env', '.local.json', 'apikey', 'api_key')
+SENSITIVE_FILENAME_MARKERS = ('secret', 'token', 'credential', 'password', '.env', '.local.json', '.local.js', 'apikey', 'api_key')
 
 # Patterns whose captured secret value is redacted before any file content leaves the
 # host for the audit. Keeps key=... / "token": "..." style assignments from leaking.
@@ -1028,6 +1028,10 @@ async def codex_run_and_fix_impl(args: dict) -> dict:
         abs_file_path = resolve_readable_project_file(file_path)
     except ValueError as val_err:
         return {"error": str(val_err)}
+    rel_norm = os.path.relpath(abs_file_path, os.path.realpath(PROJECT_ROOT)).replace("\\", "/")
+    top_part = rel_norm.split("/", 1)[0]
+    if top_part.startswith(".") or top_part not in {"backend", "tests", "scripts", "server.py", "run_client.py"}:
+        return {"error": f"Security error: Auto-fix is only allowed for backend/, tests/, scripts/, server.py or run_client.py (refused '{rel_norm}')."}
     if not os.path.exists(abs_file_path):
         return {"error": f"The target file was not found: {file_path}"}
 
@@ -1132,18 +1136,9 @@ can be written directly to the file.
                 history.append(f"Attempt {attempt + 1}: AI response was rejected (empty or suspiciously short) - file was left untouched.")
                 continue
 
-            # Re-run the same AST sandbox check used for execute_codex_code before writing
-            # LLM-generated code to disk, so auto-fix can't silently reintroduce blocked
-            # imports/calls (os, subprocess, eval, etc.) that the sandbox exists to prevent.
-            if abs_file_path.endswith(".py"):
-                try:
-                    verify_safe_python_code(fixed_code)
-                except ValueError as val_err:
-                    return {
-                        "error": f"Security error: The generated fix code was blocked: {str(val_err)}",
-                        "backup_file": backup_path,
-                        "history": history
-                    }
+            # Note: project files in backend/, tests/ and scripts/ legitimately import os, sys,
+            # pathlib, fastapi, pytest, etc., so the execute_codex_code sandbox AST allowlist
+            # must NOT be applied here (#160).
 
             diff = "\n".join(difflib.unified_diff(
                 current_code.splitlines(), fixed_code.splitlines(),

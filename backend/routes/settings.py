@@ -433,7 +433,10 @@ async def get_ollama_models(request: Request, base_url: str = Query(None), curre
     if base_url:
         if not current_user.is_active or current_user.id != 1:
             raise HTTPException(status_code=403, detail="Anpassad base_url kräver administratörsbehörighet.")
-        parsed = urlparse(base_url)
+        try:
+            parsed = urlparse(base_url)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Ogiltig base_url.")
         if parsed.scheme not in ("http", "https") or not parsed.hostname:
             raise HTTPException(status_code=400, detail="Ogiltig base_url. Endast http:// och https:// tillåts.")
         _reject_unsafe_base_url(parsed.hostname)

@@ -65,6 +65,8 @@ async def delete_learned_entry(knowledge_id: int, _admin: User = Depends(require
 
     learned_knowledge is shared (no user_id column) and is injected into every prompt, so only
     the administrator may delete from it (#28)."""
+    if knowledge_id < -9223372036854775808 or knowledge_id > 9223372036854775807:
+        raise HTTPException(status_code=400, detail="Invalid knowledge ID.")
     try:
         with get_db_connection() as conn:
             cursor = conn.cursor()

@@ -84,7 +84,7 @@ _MODIFIERS = {"Ctrl", "Alt", "Shift", "Win"}
 # Shortcuts that sign the user out, lock or power off the machine, or open the secure
 # attention sequence. The agent has no reason to send them and a prompt-injected page
 # should not be able to make it.
-BLOCKED_SHORTCUTS = frozenset({"ctrl+alt+delete", "ctrl+alt+del", "win+l", "windows+l"})
+BLOCKED_SHORTCUTS = frozenset({"ctrl+alt+delete", "ctrl+alt+del", "win+l", "windows+l", "ctrl+shift+esc"})
 
 # Command shells. run_powershell needs the user's confirmation for EVERY call; the GUI tools
 # (desktop_action, run_desktop_agent - which can be "Allow always" and read untrusted screen
@@ -94,19 +94,28 @@ SHELL_PROCESSES = frozenset({
     "powershell.exe", "pwsh.exe", "powershell_ise.exe", "cmd.exe", "windowsterminal.exe",
     "wt.exe", "conhost.exe", "openconsole.exe", "bash.exe", "wsl.exe", "wslhost.exe",
     "mshta.exe", "wscript.exe", "cscript.exe", "regedit.exe",
+    "python.exe", "pythonw.exe", "node.exe", "mintty.exe", "forfiles.exe", "taskmgr.exe",
 })
 SHELL_APP_MARKERS = ("powershell", "pwsh", "terminal", "command prompt", "kommandotolken",
                      "cmd", "wsl", "ubuntu", "bash", "registry editor", "registereditorn",
-                     "regedit")
+                     "regedit", "conhost", "python", "node", "mintty", "forfiles",
+                     "task manager", "aktivitetshanteraren", "taskmgr")
 # Win+R (Run dialog) and Win+X (power-user menu with Terminal (Admin)) start commands directly.
-SHELL_SHORTCUTS = frozenset({"win+r", "windows+r", "win+x", "windows+x"})
+SHELL_SHORTCUTS = frozenset({"win+r", "windows+r", "win+x", "windows+x", "ctrl+shift+esc"})
 # Typed text that starts like a command line (e.g. into File Explorer's address bar, which
 # runs it). Matched on the first word, case-insensitively.
 _COMMAND_LINE_START = re.compile(
     r"^\s*[\"']?(?:[a-z]:\\[^\s]*\\)?(?:powershell|pwsh|cmd|wt|wsl|bash|mshta|wscript|cscript|"
+    r"conhost|python|pythonw|node|mintty|forfiles|explorer|taskmgr|"
     r"rundll32|regsvr32|certutil|bitsadmin|msiexec|curl|reg|schtasks|sc|net|ftp)(?:\.exe)?(?=[\s\"'/]|$)",
     re.IGNORECASE,
 )
+_SHELL_LAUNCH_PHRASE = re.compile(
+    r"\b(?:windows\s+powershell|command\s+prompt|kommandotolken|task\s+manager|aktivitetshanteraren)\b",
+    re.IGNORECASE,
+)
+_LAUNCHER_PROCESSES = frozenset({"explorer.exe", "taskmgr.exe"})
+_LAUNCHER_WINDOW_MARKERS = ("run", "kör", "task manager", "aktivitetshanteraren", "file explorer", "utforskaren")
 
 
 
@@ -136,7 +145,8 @@ def is_shell_app_name(name: str) -> bool:
 
 
 def looks_like_command_line(text: str) -> bool:
-    return bool(_COMMAND_LINE_START.match(text or ""))
+    s = text or ""
+    return bool(_COMMAND_LINE_START.match(s) or _SHELL_LAUNCH_PHRASE.search(s))
 
 # Virtual desktop operations through the built-in Windows shortcuts (no COM needed).
 VIRTUAL_DESKTOP_SHORTCUTS = {
@@ -529,6 +539,7 @@ class DesktopController:
         self._elements: list[dict] = []
         self._elements_at = 0.0
         self._init_lock = threading.Lock()
+        self._typed_buffer = ""
 
     # --- backend plumbing ---
     def _uia_thread_init(self):
@@ -662,16 +673,30 @@ class DesktopController:
         kind = {0: "Hovered over", 1: f"{button.title()}-clicked", 2: f"Double {button}-clicked"}[clicks]
         return f"{kind} {label}."
 
+    async def _is_launcher_window(self) -> bool:
+        active = await self._call("foreground_window") or {}
+        proc = (active.get("process") or "").strip().lower()
+        win = (active.get("window") or "").strip().lower()
+        if proc in _LAUNCHER_PROCESSES:
+            return True
+        return any(m in win for m in _LAUNCHER_WINDOW_MARKERS)
+
     async def _do_type(self, args):
         text = args.get("text")
         if not isinstance(text, str) or text == "":
             raise DesktopError("'text' is required for type.")
         if len(text) > MAX_TEXT_CHARS:
             raise DesktopError(f"'text' is longer than {MAX_TEXT_CHARS} characters.")
-        if looks_like_command_line(text):
+        has_target = args.get("element") is not None or args.get("loc") is not None
+        if has_target or args.get("clear"):
+            self._typed_buffer = ""
+        candidate_buffer = (self._typed_buffer + text)[-500:]
+        if looks_like_command_line(text) or looks_like_command_line(candidate_buffer):
             raise DesktopError("Typing a command line is blocked in desktop control. "
                                "Use run_powershell, which asks the user first.")
-        has_target = args.get("element") is not None or args.get("loc") is not None
+        if args.get("press_enter") and await self._is_launcher_window():
+            raise DesktopError("Pressing Enter after typing into Explorer, Run or Task Manager is blocked. "
+                               "Use run_powershell, which asks the user first.")
         label = "the focused field"
         await self._refuse_in_shell("type")
         if has_target:
@@ -687,6 +712,7 @@ class DesktopController:
         if args.get("clear"):
             await self._call("send_keys", "{Ctrl}a{Back}")
         await self._call("send_keys", escape_text_for_sendkeys(text))
+        self._typed_buffer = "" if args.get("press_enter") else candidate_buffer
         if args.get("press_enter"):
             await self._call("send_keys", "{Enter}")
         return f"Typed {len(text)} characters into {label}" + (" and pressed Enter." if args.get("press_enter") else ".")
@@ -722,12 +748,18 @@ class DesktopController:
         shortcut = str(args.get("shortcut") or args.get("text") or "").strip()
         if is_blocked_shortcut(shortcut):
             raise DesktopError(f"The shortcut '{shortcut}' is blocked (it locks, signs out or opens the security screen).")
-        if normalize_shortcut(shortcut) in SHELL_SHORTCUTS:
+        norm = normalize_shortcut(shortcut)
+        if norm in SHELL_SHORTCUTS:
             raise DesktopError(f"The shortcut '{shortcut}' is blocked (it opens a command prompt). "
+                               "Use run_powershell, which asks the user first.")
+        if norm in ("enter", "return") and self._typed_buffer and await self._is_launcher_window():
+            raise DesktopError("Pressing Enter after typing into Explorer, Run or Task Manager is blocked. "
                                "Use run_powershell, which asks the user first.")
         await self._refuse_in_shell("shortcut")
         await self._call("send_keys", shortcut_to_sendkeys(shortcut))
-        return f"Pressed {normalize_shortcut(shortcut)}."
+        if norm in ("enter", "return"):
+            self._typed_buffer = ""
+        return f"Pressed {norm}."
 
     async def _do_wait(self, args):
         seconds = max(0.0, min(float(MAX_WAIT_SECONDS), _coerce_float(args.get("seconds"), 2.0) or 2.0))

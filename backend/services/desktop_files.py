@@ -36,9 +36,11 @@ _SECRET_NAME_MARKERS = ("secret", "token", "credential", "password", "passwd", "
 _SECRET_SUFFIXES = (".env", ".key", ".pem", ".p12", ".pfx", ".kdbx", ".ppk", ".keychain")
 # Files Windows runs on their own or that a shell/PowerShell loads at start. Writing or
 # copying them would plant code that runs outside every confirmation (#151).
-_AUTORUN_SUFFIXES = (".ps1", ".psm1", ".psd1", ".bat", ".cmd", ".vbs", ".vbe", ".js", ".jse", ".wsf",
-                     ".wsh", ".hta", ".lnk", ".url", ".scr", ".pif", ".com", ".exe", ".msi", ".reg",
-                     ".inf", ".scf", ".cpl", ".appref-ms", ".settingcontent-ms")
+_AUTORUN_SUFFIXES = (".ps1", ".psm1", ".psd1", ".ps1xml", ".psc1", ".bat", ".cmd", ".vbs", ".vbe",
+                     ".js", ".jse", ".wsf", ".wsh", ".wsc", ".sct", ".hta", ".lnk", ".url", ".scr",
+                     ".pif", ".com", ".exe", ".msi", ".reg", ".inf", ".scf", ".cpl", ".appref-ms",
+                     ".settingcontent-ms", ".pyz", ".pyzw", ".pyc", ".xll", ".docm", ".xlsm")
+_ALLOWED_ENCODINGS = frozenset({"utf-8", "utf-8-sig", "utf-16", "utf-16-le", "utf-16-be", "ascii"})
 # Folders whose content runs automatically (PowerShell profiles, Startup).
 _AUTORUN_DIR_NAMES = {"windowspowershell", "powershell", "startup", "start menu"}
 _URI_SCHEME = re.compile(r"^[a-z][a-z0-9+.-]+:", re.IGNORECASE)
@@ -82,6 +84,15 @@ def resolve_user_path(raw: str) -> Path:
     if ":" in (text[2:] if _DRIVE.match(text) else text):
         raise FileAccessError("Alternate data streams are not allowed.")
 
+    # Reject trailing dots/spaces (Win32 strips them on creation) and 8.3 short (~) names.
+    raw_parts = [p for p in normalized.split("\\") if p not in ("", ".", "..")]
+    for idx, part in enumerate(raw_parts):
+        if idx == 0 and (_DRIVE.match(part) or part == "~"):
+            continue
+        if part.endswith((".", " ")):
+            raise FileAccessError(f"Path segment '{part}' cannot end with a dot or space.")
+        if "~" in part:
+            raise FileAccessError(f"Short (~) path segment '{part}' is not allowed.")
     home = home_dir()
     expanded = os.path.expanduser(text)
     candidate = Path(expanded) if os.path.isabs(expanded) or _DRIVE.match(expanded) else home / expanded
@@ -162,9 +173,12 @@ def manage_file(action: str, path: str, destination: str = None, content: str = 
     action = (action or "").strip().lower()
     if action not in FILE_ACTIONS:
         return {"error": f"Unknown action '{action}'. Use one of: {', '.join(FILE_ACTIONS)}."}
+    enc_norm = (encoding or "utf-8").strip().lower()
+    if enc_norm not in _ALLOWED_ENCODINGS:
+        return {"error": f"Security error: Encoding '{encoding}' is not allowed. Allowed: {', '.join(sorted(_ALLOWED_ENCODINGS))}."}
     try:
         target = resolve_user_path(path)
-        result = _run(action, target, destination, content, encoding or "utf-8", overwrite)
+        result = _run(action, target, destination, content, enc_norm, overwrite)
         if action in MUTATING_FILE_ACTIONS:
             logger.info("[FILES] %s %s -> %s", action, target, result.get("message"))
         return result
@@ -256,12 +270,11 @@ def _run(action, target: Path, destination, content, encoding, overwrite) -> dic
     # the model named itself; otherwise copying a folder called like Freja's project folder
     # into its parent merged into, and overwrote, Freja's own code (#139).
     dest = resolve_user_path(str(dest))
+    _check_writable(dest)
     if target.is_dir():
         _check_tree(target, writable=True)
         if dest.exists():
             _check_tree(dest, writable=False)
-    else:
-        _check_writable(dest)
     if dest.exists() and not overwrite:
         return {"error": f"'{dest}' already exists. Set overwrite=true to replace it."}
     if _is_within(dest, target):

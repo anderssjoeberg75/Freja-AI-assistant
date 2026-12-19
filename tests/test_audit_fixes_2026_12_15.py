@@ -46,8 +46,8 @@ def test_git_push_grant_is_bound_to_its_arguments():
 
 
 def test_ordinary_tools_keep_their_action_namespaced_key():
-    assert tools_mod._grant_key("codex_git_ops", {"action": "status"}) == "codex_git_ops:status"
-    assert tools_mod._grant_key("get_weather", {"city": "x"}) == "get_weather"
+    assert tools_mod._grant_key("codex_git_ops", {"action": "status"}).startswith("codex_git_ops:status:")
+    assert tools_mod._grant_key("get_weather", {"city": "x"}).startswith("get_weather:")
 
 
 # --- 2. no shell through desktop control -----------------------------------------------------

@@ -119,7 +119,8 @@ def has_conflicting_action(args: dict) -> bool:
 
     Such a call let a model pass the permission check for one action (e.g. a permanently
     allowed manage_files read) while the executor ran the other (a write)."""
-    args = args or {}
+    if not isinstance(args, dict):
+        return False
     a, b = args.get("action"), args.get("action_type")
     if a is None or b is None or str(a).strip() == "" or str(b).strip() == "":
         return False
@@ -129,7 +130,10 @@ def has_conflicting_action(args: dict) -> bool:
 # run_windows_command actions that open or run something chosen by the model: every call needs
 # a fresh one-time grant, so "Allow always" for opening URLs/folders doesn't also cover launching
 # an arbitrary .exe (#119).
-PER_CALL_ACTIONS = {"run_windows_command": {"open_app"}}
+PER_CALL_ACTIONS = {
+    "run_windows_command": {"open_app"},
+    "desktop_action": {"type", "shortcut"},
+}
 
 
 def requires_per_call_confirmation(name: str, args: dict = None) -> bool:
@@ -174,9 +178,10 @@ def _grant_key(name: str, args: dict) -> str:
         prefix = f"{name}:push" if _is_git_push(name, args) else name
         return f"{prefix}:{_args_digest(args)}"
     action = call_action(args)
+    digest = _args_digest(args)
     if action:
-        return f"{name}:{action}"
-    return name
+        return f"{name}:{action}:{digest}"
+    return f"{name}:{digest}"
 
 
 # Actions whose permanent "Allow always" is stored per action instead of per tool (#21):
@@ -213,6 +218,9 @@ def is_call_permanently_allowed(name: str, args: dict = None) -> bool:
 
 def is_tool_execution_authorized(name: str, args: dict = None, user_id: int = OWNER_USER_ID) -> bool:
     """Server-side authority for whether a tool call may run right now."""
+    if args is not None and not isinstance(args, dict):
+        print(f"[TOOLS] Refused '{name}': arguments must be an object, got {type(args).__name__}.")
+        return False
     args = args or {}
     if has_conflicting_action(args):
         print(f"[TOOLS] Refused '{name}': 'action' and 'action_type' disagree ({args.get('action')!r} vs {args.get('action_type')!r}).")
