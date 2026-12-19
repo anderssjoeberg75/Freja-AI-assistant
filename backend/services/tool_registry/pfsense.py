@@ -25,13 +25,17 @@ class PfSenseQueryArgs(BaseModel):
         "dhcp_leases",
         "analyze_logs",
         "audit_rules",
+        "wireguard",
+        "nat_outbound",
     ] = Field(
         description=(
             "What to inspect on pfSense: 'system_status' (system health and interfaces), "
             "'firewall_rules' (list rules, optionally filtered by interface), "
             "'aliases' (configured firewall aliases), 'dhcp_leases' (active/static DHCP leases), "
             "'analyze_logs' (summarize blocked IPs, targeted ports, and protocols), "
-            "'audit_rules' (check rules for security risks such as any->any on WAN)."
+            "'audit_rules' (check rules for security risks such as any->any on WAN), "
+            "'wireguard' (WireGuard tunnels and peers), "
+            "'nat_outbound' (outbound NAT mode and mappings)."
         )
     )
     interface: Optional[str] = Field(default=None, description="Optional interface filter (e.g. 'wan', 'lan').")
@@ -98,11 +102,37 @@ async def exec_pfsense_query(args: dict) -> dict:
             rules = [r for r in rules if target in [str(i).lower() for i in (r.get("interface") or [])]]
         return {"ok": True, "data": audit_firewall_rules(rules)}
 
+    if action == "wireguard":
+        tunnels_res = await pfsense_service.request("GET", "/api/v2/vpn/wireguard/tunnels")
+        peers_res = await pfsense_service.request("GET", "/api/v2/vpn/wireguard/peers")
+        if not tunnels_res.get("ok") and not peers_res.get("ok"):
+            return tunnels_res
+        return {
+            "ok": True,
+            "data": {
+                "tunnels": tunnels_res.get("data") if tunnels_res.get("ok") else {"error": tunnels_res.get("error")},
+                "peers": peers_res.get("data") if peers_res.get("ok") else {"error": peers_res.get("error")},
+            },
+        }
+
+    if action == "nat_outbound":
+        mode_res = await pfsense_service.request("GET", "/api/v2/firewall/nat/outbound")
+        map_res = await pfsense_service.request("GET", "/api/v2/firewall/nat/outbound/mappings")
+        if not mode_res.get("ok") and not map_res.get("ok"):
+            return mode_res
+        return {
+            "ok": True,
+            "data": {
+                "mode": mode_res.get("data") if mode_res.get("ok") else {"error": mode_res.get("error")},
+                "mappings": map_res.get("data") if map_res.get("ok") else {"error": map_res.get("error")},
+            },
+        }
+
     return {
         "ok": False,
         "error": (
             f"Unknown action '{action}'. Use one of: "
-            "system_status, firewall_rules, aliases, dhcp_leases, analyze_logs, audit_rules."
+            "system_status, firewall_rules, aliases, dhcp_leases, analyze_logs, audit_rules, wireguard, nat_outbound."
         ),
     }
 

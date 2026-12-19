@@ -270,3 +270,47 @@ def test_client_gemini_js_pfsense_directive_asks_before_changing():
     assert line, "pfSense directive not found in client/gemini.js"
     low = line.lower()
     assert "never" in low and "ask" in low and "present" in low
+
+
+def test_client_gemini_js_matches_wireguard_and_forbids_fake_scanning():
+    import os
+    import re
+    from backend.config import PROJECT_ROOT
+
+    js_path = os.path.join(PROJECT_ROOT, "client", "gemini.js")
+    with open(js_path, "r", encoding="utf-8") as f:
+        src = f.read()
+
+    m = re.search(r"const matchPfSense = /(.+?)/i\.test\(text\);", src)
+    assert m
+    pattern = re.compile(m.group(1), re.IGNORECASE)
+    for phrase in ("analysera setupen för wireguard", "kolla vpn och nat"):
+        assert pattern.search(phrase), f"matchPfSense did not match: {phrase!r}"
+
+    line = next((ln for ln in src.splitlines() if "[DIRECTIVE: PFSENSE FIREWALL & NETWORK]" in ln), "")
+    assert "without actually calling" in line.lower() or "in the same turn" in line.lower()
+
+
+@pytest.mark.asyncio
+async def test_pfsense_query_wireguard_and_nat_outbound(monkeypatch):
+    from backend.services.tool_registry import pfsense as pf_tools
+
+    async def fake_request(method, path, **kwargs):
+        if "tunnels" in path:
+            return {"ok": True, "data": [{"name": "tun_wg0", "listenport": 51820}]}
+        if "peers" in path:
+            return {"ok": True, "data": [{"descr": "Anders Phone", "allowedips": "10.0.0.2/32"}]}
+        if "outbound/mappings" in path:
+            return {"ok": True, "data": [{"interface": "wan", "source": "192.168.1.0/24"}]}
+        return {"ok": True, "data": {"mode": "automatic"}}
+
+    monkeypatch.setattr(pf_tools.pfsense_service, "request", fake_request)
+
+    wg_res = await pf_tools.exec_pfsense_query({"action": "wireguard"})
+    assert wg_res["ok"] is True
+    assert wg_res["data"]["tunnels"][0]["name"] == "tun_wg0"
+    assert wg_res["data"]["peers"][0]["descr"] == "Anders Phone"
+
+    nat_res = await pf_tools.exec_pfsense_query({"action": "nat_outbound"})
+    assert nat_res["ok"] is True
+    assert nat_res["data"]["mappings"][0]["interface"] == "wan"
