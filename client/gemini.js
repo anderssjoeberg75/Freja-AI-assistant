@@ -277,7 +277,10 @@ class GeminiClient {
         // Trim history to keep only the latest 15 messages, starting cleanly with a user message
         if (this.history.length > 15) {
             this.history = this.history.slice(-15);
-            while (this.history.length > 0 && this.history[0].role !== 'user') {
+            while (this.history.length > 0 && (
+                this.history[0].role !== 'user' ||
+                (this.history[0].parts || []).some(p => p && p.functionResponse)
+            )) {
                 this.history.shift();
             }
         }

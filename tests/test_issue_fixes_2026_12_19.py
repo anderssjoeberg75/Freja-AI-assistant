@@ -460,3 +460,25 @@ def test_gemini_function_response_uses_user_role_not_function_role():
         with open(p, "r", encoding="utf-8") as f:
             src = f.read()
         assert not re.search(r"""["']?role["']?\s*:\s*["']function["']""", src), f"Found invalid role 'function' in {rel}"
+
+
+def test_gemini_proxy_drops_orphaned_function_response_turns():
+    from backend.routes.gemini_proxy import _sanitize_gemini_contents
+
+    contents = [
+        {"role": "user", "parts": [{"functionResponse": {"name": "pfsense_query", "response": {"ok": True}}}]},
+        {"role": "user", "parts": [{"text": "yes"}]},
+    ]
+    cleaned = _sanitize_gemini_contents(contents)
+    assert cleaned == [{"role": "user", "parts": [{"text": "yes"}]}]
+
+    # Valid pair is preserved
+    valid = [
+        {"role": "user", "parts": [{"text": "check firewall"}]},
+        {"role": "model", "parts": [{"functionCall": {"name": "pfsense_query", "args": {}}}]},
+        {"role": "function", "parts": [{"functionResponse": {"name": "pfsense_query", "response": {"ok": True}}}]},
+        {"role": "user", "parts": [{"text": "yes"}]},
+    ]
+    cleaned_valid = _sanitize_gemini_contents(valid)
+    assert len(cleaned_valid) == 4
+    assert cleaned_valid[2]["role"] == "user"

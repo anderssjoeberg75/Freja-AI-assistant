@@ -79,6 +79,42 @@ def _client_system_text(payload: dict):
         raise HTTPException(status_code=413, detail="systemInstruction is too long.")
     return text.replace("[SERVER POLICY", "[CLIENT TEXT")
 
+def _sanitize_gemini_contents(contents: list) -> list:
+    """Normalize function-response turns to role 'user' and drop any orphaned
+    functionResponse or un-answered functionCall turns left by history slicing."""
+    if not isinstance(contents, list):
+        return contents
+    cleaned = []
+    for i, turn in enumerate(contents):
+        if not isinstance(turn, dict):
+            continue
+        parts = turn.get("parts") or []
+        has_fr = any(isinstance(p, dict) and p.get("functionResponse") for p in parts)
+        if has_fr:
+            prev = cleaned[-1] if cleaned else None
+            prev_has_fc = bool(
+                prev
+                and prev.get("role") == "model"
+                and any(isinstance(p, dict) and p.get("functionCall") for p in (prev.get("parts") or []))
+            )
+            if not prev_has_fc:
+                continue
+            turn = {**turn, "role": "user"}
+        elif turn.get("role") == "function":
+            turn = {**turn, "role": "user"}
+        has_fc = turn.get("role") == "model" and any(isinstance(p, dict) and p.get("functionCall") for p in parts)
+        if has_fc:
+            nxt = contents[i + 1] if i + 1 < len(contents) else None
+            nxt_has_fr = bool(
+                isinstance(nxt, dict)
+                and any(isinstance(p, dict) and p.get("functionResponse") for p in (nxt.get("parts") or []))
+            )
+            if not nxt_has_fr:
+                continue
+        cleaned.append(turn)
+    return cleaned
+
+
 @router.post("/api/gemini/generate")
 async def proxy_gemini_generate(
     request: Request,
@@ -158,10 +194,7 @@ async def proxy_gemini_generate(
 
         outbound = dict(payload)
         if isinstance(outbound.get("contents"), list):
-            outbound["contents"] = [
-                {**t, "role": "user"} if isinstance(t, dict) and t.get("role") == "function" else t
-                for t in outbound["contents"]
-            ]
+            outbound["contents"] = _sanitize_gemini_contents(outbound["contents"])
         if base_system_instruction is not None:
             outbound["systemInstruction"] = {
                 "parts": [{"text": _instruction_for("gemini", gemini_model)}]
