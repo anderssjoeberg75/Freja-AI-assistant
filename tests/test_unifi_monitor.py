@@ -20,7 +20,7 @@ def test_detect_unifi_issues_offline_adoption_upgrade_and_alarms():
     ids = [f["id"] for f in findings]
     assert "unifi_offline:aa:bb:cc:dd:ee:01" in ids
     assert "unifi_adopt:aa:bb:cc:dd:ee:02" in ids
-    assert "unifi_upgrade:aa:bb:cc:dd:ee:03" in ids
+    assert "unifi_upgrade:aa:bb:cc:dd:ee:03:7.1.26" in ids
     assert "unifi_alarm:al-1" in ids
     assert "unifi_alarm:al-old" not in ids
     assert all(f["suggested_actions"] for f in findings)
