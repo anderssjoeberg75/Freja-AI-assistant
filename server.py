@@ -77,13 +77,15 @@ async def lifespan(app: FastAPI):
     if _hud_log_handler not in _access_logger.handlers:
         _access_logger.addHandler(_hud_log_handler)
 
-    # Startup: Initialize background workers (Telegram + 1-minute pfSense monitor)
+    # Startup: Initialize background workers (Telegram + 1-minute pfSense & UniFi monitors)
     from backend.services.pfsense_monitor import pfsense_monitor_loop
+    from backend.services.unifi_monitor import unifi_monitor_loop
     task = asyncio.create_task(telegram_worker_loop())
     pfsense_task = asyncio.create_task(pfsense_monitor_loop())
+    unifi_task = asyncio.create_task(unifi_monitor_loop())
     yield
     # Shutdown: Clean up background tasks
-    for bg_task in (task, pfsense_task):
+    for bg_task in (task, pfsense_task, unifi_task):
         bg_task.cancel()
         try:
             await bg_task

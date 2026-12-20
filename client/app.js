@@ -840,22 +840,27 @@ class FrejaUIController {
                 });
                 if (res.ok) {
                     const data = await res.json();
-                    const alerts = Array.isArray(data.pfsense_alerts) ? data.pfsense_alerts : [];
-                    for (const alert of alerts) {
+                    const isSv = (localStorage.getItem("freja_reply_language") || "en") === "sv";
+                    const pushMonitorAlert = (sourceTag, titleSv, titleEn, voiceSv, voiceEn, alert) => {
                         const actions = Array.isArray(alert.suggested_actions) ? alert.suggested_actions : [];
-                        const isSv = (localStorage.getItem("freja_reply_language") || "en") === "sv";
                         const msg = isSv
-                            ? `⚠️ **pfSense-varning:** ${alert.summary}\n\n**Förslag på åtgärder:**\n${actions.map(a => `• ${a}`).join('\n')}\n\nVill du att jag utför någon av dessa åtgärder?`
-                            : `⚠️ **pfSense Alert:** ${alert.summary}\n\n**Suggested actions:**\n${actions.map(a => `• ${a}`).join('\n')}\n\nWould you like me to apply any of these changes?`;
-                        this.writeLog(`[PFSENSE] ${alert.summary}`, "warn");
+                            ? `⚠️ **${titleSv}:** ${alert.summary}\n\n**Förslag på åtgärder:**\n${actions.map(a => `• ${a}`).join('\n')}\n\nVill du att jag utför någon av dessa åtgärder?`
+                            : `⚠️ **${titleEn}:** ${alert.summary}\n\n**Suggested actions:**\n${actions.map(a => `• ${a}`).join('\n')}\n\nWould you like me to apply any of these changes?`;
+                        this.writeLog(`[${sourceTag}] ${alert.summary}`, "warn");
                         this.addMessage("freja", msg);
                         if (this.gemini && Array.isArray(this.gemini.history)) {
                             this.gemini.history.push({ role: "model", parts: [{ text: msg }] });
                         }
                         soundSynth.playNotify();
                         if (this.speech && !this.speech.isSpeaking && !this.speech.isMuted) {
-                            this.speech.speak(isSv ? `Varning från brandväggen: ${alert.summary}` : `Firewall alert: ${alert.summary}`);
+                            this.speech.speak(isSv ? `${voiceSv}: ${alert.summary}` : `${voiceEn}: ${alert.summary}`);
                         }
+                    };
+                    for (const alert of (Array.isArray(data.pfsense_alerts) ? data.pfsense_alerts : [])) {
+                        pushMonitorAlert("PFSENSE", "pfSense-varning", "pfSense Alert", "Varning från brandväggen", "Firewall alert", alert);
+                    }
+                    for (const alert of (Array.isArray(data.unifi_alerts) ? data.unifi_alerts : [])) {
+                        pushMonitorAlert("UNIFI", "UniFi-varning", "UniFi Alert", "Varning från UniFi", "UniFi alert", alert);
                     }
                 }
             } catch (e) {
