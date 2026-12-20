@@ -104,9 +104,10 @@ FrejaUIController.prototype.initializeUI = function() {
         localStorage.removeItem("freja_eleven_apikey");
     }
     let elevenVoice = localStorage.getItem("freja_eleven_voice");
-    if (!elevenVoice || elevenVoice === "21m00Tcm4TlvDq8ikWAM" || elevenVoice === "EXAVITQu4vr4xnSDxMaL" || elevenVoice === "aSLKtNoVBZlxQEMsnGL2" || elevenVoice.includes("Gunilla") || elevenVoice === "voicestudio:alloy") {
-        elevenVoice = "voicestudio:Jarvis";
+    if (!elevenVoice || elevenVoice === "21m00Tcm4TlvDq8ikWAM" || elevenVoice === "EXAVITQu4vr4xnSDxMaL" || elevenVoice === "aSLKtNoVBZlxQEMsnGL2" || elevenVoice.includes("Gunilla") || elevenVoice === "voicestudio:alloy" || elevenVoice === "voicestudio:Jarvis") {
+        elevenVoice = "wDsJlOXPqcvIUKdLXjDs";
         localStorage.setItem("freja_eleven_voice", elevenVoice);
+        localStorage.setItem("freja_voice_engine", "elevenlabs");
     }
     const elevenCustomVoice = localStorage.getItem("freja_eleven_custom_voice") || "";
 

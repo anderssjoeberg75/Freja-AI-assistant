@@ -496,3 +496,22 @@ def test_client_app_js_preserves_masked_keys_in_settings_inputs():
     assert idx != -1
     block = src[idx:idx + 600]
     assert "el.value = '••••••••'" in block or 'el.value = "••••••••"' in block
+
+
+def test_default_voice_is_elevenlabs_wDsJlOXPqcvIUKdLXjDs():
+    import os
+    from backend.config import PROJECT_ROOT
+
+    target_voice = "wDsJlOXPqcvIUKdLXjDs"
+    for rel in (
+        "client/js/personas/classic.js",
+        "client/js/personas/mentor.js",
+        "client/js/personas/tars.js",
+        "client/index.html",
+        "client/js/ui-init.js",
+        "client/speech.js",
+    ):
+        p = os.path.join(PROJECT_ROOT, *rel.split("/"))
+        with open(p, "r", encoding="utf-8") as f:
+            src = f.read()
+        assert target_voice in src, f"Expected {target_voice} in {rel}"
