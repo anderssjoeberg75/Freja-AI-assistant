@@ -509,3 +509,32 @@ def test_client_gemini_js_pfsense_directive_lists_api_capabilities():
     line = next((ln for ln in src.splitlines() if "[DIRECTIVE: PFSENSE FIREWALL & NETWORK]" in ln), "")
     assert "traffic_shaper" in line
     assert "api_capabilities" in line
+
+
+@pytest.mark.asyncio
+async def test_pfsense_dns_overrides_and_dns_apply(monkeypatch):
+    from backend.services.tool_registry import pfsense as pf_tools
+
+    calls = []
+
+    async def fake_request(method, path, **kwargs):
+        calls.append((method, path))
+        return {"ok": True, "data": [{"host": "unifi", "domain": "home.arpa", "ip": ["192.168.100.3"]}]}
+
+    monkeypatch.setattr(pf_tools.pfsense_service, "request", fake_request)
+    monkeypatch.setattr(pf_tools.pfsense_service, "is_safe_mode", lambda: True)
+
+    q = await pf_tools.exec_pfsense_query({"action": "dns_overrides"})
+    assert q["ok"] is True
+    assert calls[-1] == ("GET", "/api/v2/services/dns_resolver/host_overrides")
+
+    m = await pf_tools.exec_pfsense_manage({
+        "action": "api_request",
+        "method": "POST",
+        "endpoint": "/api/v2/services/dns_resolver/host_override",
+        "payload": {"host": "unifi", "domain": "home.arpa", "ip": ["192.168.100.3"]},
+        "apply": True,
+        "confirm": True,
+    })
+    assert m["ok"] is True
+    assert ("POST", "/api/v2/services/dns_resolver/apply") in calls

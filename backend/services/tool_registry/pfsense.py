@@ -28,6 +28,7 @@ class PfSenseQueryArgs(BaseModel):
         "wireguard",
         "nat_outbound",
         "traffic_shaper",
+        "dns_overrides",
         "api_capabilities",
         "api_get",
     ] = Field(
@@ -40,6 +41,7 @@ class PfSenseQueryArgs(BaseModel):
             "'wireguard' (WireGuard tunnels and peers), "
             "'nat_outbound' (outbound NAT mode and mappings), "
             "'traffic_shaper' (configured traffic shapers, queues and limiters), "
+            "'dns_overrides' (DNS Resolver host overrides), "
             "'api_capabilities' (discover all available pfSense REST API v2 endpoints and methods), "
             "'api_get' (query any pfSense REST API v2 GET endpoint starting with '/api/v2/')."
         )
@@ -162,6 +164,9 @@ async def exec_pfsense_query(args: dict) -> dict:
                 "limiters": limiters_res.get("data") if limiters_res.get("ok") else {"error": limiters_res.get("error")},
             },
         }
+
+    if action == "dns_overrides":
+        return await pfsense_service.request("GET", "/api/v2/services/dns_resolver/host_overrides")
 
     if action == "api_capabilities":
         schema_res = await pfsense_service.request("GET", "/api/v2/schema/openapi")
@@ -419,7 +424,10 @@ async def exec_pfsense_manage(args: dict) -> dict:
         res = await pfsense_service.request(method, endpoint, params=params, json_body=body)
         if not res.get("ok"):
             return res
-        applied = await pfsense_service.request("POST", "/api/v2/firewall/apply", json_body={}) if args.get("apply") else None
+        applied = None
+        if args.get("apply"):
+            apply_ep = "/api/v2/services/dns_resolver/apply" if endpoint.startswith("/api/v2/services/dns_resolver/") else "/api/v2/firewall/apply"
+            applied = await pfsense_service.request("POST", apply_ep, json_body={})
         return {"ok": True, "data": {"status": "completed", "result": res["data"], "applied": applied}}
 
     if action == "apply_changes":
