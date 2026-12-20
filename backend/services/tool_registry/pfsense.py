@@ -27,6 +27,7 @@ class PfSenseQueryArgs(BaseModel):
         "audit_rules",
         "wireguard",
         "nat_outbound",
+        "api_get",
     ] = Field(
         description=(
             "What to inspect on pfSense: 'system_status' (system health and interfaces), "
@@ -35,11 +36,14 @@ class PfSenseQueryArgs(BaseModel):
             "'analyze_logs' (summarize blocked IPs, targeted ports, and protocols), "
             "'audit_rules' (check rules for security risks such as any->any on WAN), "
             "'wireguard' (WireGuard tunnels and peers), "
-            "'nat_outbound' (outbound NAT mode and mappings)."
+            "'nat_outbound' (outbound NAT mode and mappings), "
+            "'api_get' (query any pfSense REST API v2 GET endpoint starting with '/api/v2/')."
         )
     )
     interface: Optional[str] = Field(default=None, description="Optional interface filter (e.g. 'wan', 'lan').")
     limit: Optional[int] = Field(default=None, description="analyze_logs: number of recent log entries (default 100).")
+    endpoint: Optional[str] = Field(default=None, description="api_get: pfSense REST API v2 path (e.g. '/api/v2/services/dns_resolver').")
+    params: Optional[Dict[str, Any]] = Field(default=None, description="api_get: optional query parameters.")
 
 
 @registry.register(
@@ -128,32 +132,59 @@ async def exec_pfsense_query(args: dict) -> dict:
             },
         }
 
+    if action == "api_get":
+        endpoint = str(args.get("endpoint") or "").strip()
+        if not endpoint.startswith("/api/v2/"):
+            return {"ok": False, "error": "'api_get' requires an endpoint starting with '/api/v2/'."}
+        params = args.get("params") if isinstance(args.get("params"), dict) else None
+        return await pfsense_service.request("GET", endpoint, params=params)
+
     return {
         "ok": False,
         "error": (
             f"Unknown action '{action}'. Use one of: "
-            "system_status, firewall_rules, aliases, dhcp_leases, analyze_logs, audit_rules, wireguard, nat_outbound."
+            "system_status, firewall_rules, aliases, dhcp_leases, analyze_logs, audit_rules, wireguard, nat_outbound, api_get."
         ),
     }
 
 
 class PfSenseManageArgs(BaseModel):
-    action: Literal["create_rule", "delete_rule", "apply_changes"] = Field(
+    action: Literal[
+        "create_rule",
+        "update_rule",
+        "delete_rule",
+        "create_alias",
+        "update_alias",
+        "delete_alias",
+        "apply_changes",
+        "api_request",
+    ] = Field(
         description=(
-            "Mutation to perform on pfSense: 'create_rule', 'delete_rule', or 'apply_changes'. "
+            "Mutation to perform on pfSense: 'create_rule', 'update_rule', 'delete_rule', "
+            "'create_alias', 'update_alias', 'delete_alias', 'apply_changes', or 'api_request' "
+            "(any POST/PUT/PATCH/DELETE against '/api/v2/...'). "
             "In safe mode, calls with confirm=false return a dry-run preview."
         )
     )
-    interface: Optional[str] = Field(default=None, description="create_rule: interface name (e.g. 'lan', 'wan').")
-    rule_type: Optional[str] = Field(default=None, description="create_rule: 'pass', 'block', or 'reject'.")
-    protocol: Optional[str] = Field(default=None, description="create_rule: 'tcp', 'udp', 'tcp/udp', 'icmp', or 'any'.")
-    source: Optional[str] = Field(default=None, description="create_rule: source IP/CIDR or 'any'.")
-    destination: Optional[str] = Field(default=None, description="create_rule: destination IP/CIDR or 'any'.")
-    dst_port: Optional[str] = Field(default=None, description="create_rule: destination port or range (e.g. '443').")
-    descr: Optional[str] = Field(default=None, description="create_rule: rule description.")
-    log: Optional[bool] = Field(default=True, description="create_rule: log matching packets (default true).")
-    rule_id: Optional[int] = Field(default=None, description="delete_rule: numeric rule ID.")
-    apply: Optional[bool] = Field(default=False, description="create_rule / delete_rule: apply changes immediately.")
+    interface: Optional[str] = Field(default=None, description="create_rule/update_rule: interface name (e.g. 'lan', 'wan').")
+    rule_type: Optional[str] = Field(default=None, description="create_rule/update_rule: 'pass', 'block', or 'reject'.")
+    protocol: Optional[str] = Field(default=None, description="create_rule/update_rule: 'tcp', 'udp', 'tcp/udp', 'icmp', or 'any'.")
+    source: Optional[str] = Field(default=None, description="create_rule/update_rule: source IP/CIDR, alias, or 'any'.")
+    destination: Optional[str] = Field(default=None, description="create_rule/update_rule: destination IP/CIDR, alias, or 'any'.")
+    dst_port: Optional[str] = Field(default=None, description="create_rule/update_rule: destination port or range (e.g. '443').")
+    descr: Optional[str] = Field(default=None, description="Rule or alias description.")
+    log: Optional[bool] = Field(default=True, description="create_rule/update_rule: log matching packets (default true).")
+    rule_id: Optional[int] = Field(default=None, description="update_rule/delete_rule: numeric rule ID.")
+    alias_id: Optional[int] = Field(default=None, description="update_alias/delete_alias: numeric alias ID.")
+    name: Optional[str] = Field(default=None, description="create_alias/update_alias: alias name.")
+    alias_type: Optional[str] = Field(default=None, description="create_alias/update_alias: 'host', 'network', 'port', or 'url'.")
+    address: Optional[list[str]] = Field(default=None, description="create_alias/update_alias: list of IPs, CIDRs, ports, or URLs.")
+    detail: Optional[list[str]] = Field(default=None, description="create_alias/update_alias: optional list of per-entry descriptions.")
+    method: Optional[str] = Field(default=None, description="api_request: HTTP method ('POST', 'PUT', 'PATCH', or 'DELETE').")
+    endpoint: Optional[str] = Field(default=None, description="api_request: pfSense REST API v2 path (e.g. '/api/v2/vpn/wireguard/tunnel').")
+    payload: Optional[Dict[str, Any]] = Field(default=None, description="api_request or extra fields: JSON body object.")
+    params: Optional[Dict[str, Any]] = Field(default=None, description="api_request: optional query parameters.")
+    apply: Optional[bool] = Field(default=False, description="Apply firewall changes immediately after mutation.")
     confirm: Optional[bool] = Field(default=False, description="Set true to execute the change instead of dry-run.")
 
 
@@ -172,7 +203,8 @@ def _safe_mode_preview(action: str, payload: Dict[str, Any]) -> Dict[str, Any]:
 @registry.register(
     name="pfsense_manage",
     description=(
-        "Modify pfSense firewall rules (create_rule, delete_rule, apply_changes). "
+        "Full pfSense management via REST API v2: create/update/delete firewall rules and aliases, "
+        "apply changes, or execute any 'api_request' (POST/PUT/PATCH/DELETE on '/api/v2/...'). "
         "Protected by safe-mode dry-run unless confirm=true."
     ),
     permission_key="freja_tool_pfsense_manage_allowed",
@@ -224,6 +256,109 @@ async def exec_pfsense_manage(args: dict) -> dict:
             applied = await pfsense_service.request("POST", "/api/v2/firewall/apply", json_body={})
         return {"ok": True, "data": {"status": "deleted", "result": deleted["data"], "applied": applied}}
 
+    if action == "update_rule":
+        rule_id = args.get("rule_id")
+        if rule_id is None:
+            return {"ok": False, "error": "'update_rule' needs: rule_id."}
+        patch: Dict[str, Any] = dict(args.get("payload") or {})
+        patch["id"] = int(rule_id)
+        if args.get("interface"):
+            patch["interface"] = [str(args["interface"]).lower()]
+        if args.get("rule_type"):
+            patch["type"] = str(args["rule_type"]).lower()
+        if args.get("protocol"):
+            patch["protocol"] = str(args["protocol"]).lower()
+        if args.get("source") is not None:
+            patch["source"] = args["source"]
+        if args.get("destination") is not None:
+            patch["destination"] = args["destination"]
+        if args.get("dst_port") is not None:
+            patch["destination_port"] = str(args["dst_port"])
+        if args.get("descr") is not None:
+            patch["descr"] = args["descr"]
+        if "log" in args and args.get("log") is not None:
+            patch["log"] = bool(args["log"])
+        if safe_mode and not confirm:
+            return _safe_mode_preview("update_rule", patch)
+        updated = await pfsense_service.request("PATCH", "/api/v2/firewall/rule", json_body=patch)
+        if not updated.get("ok"):
+            return updated
+        applied = await pfsense_service.request("POST", "/api/v2/firewall/apply", json_body={}) if args.get("apply") else None
+        return {"ok": True, "data": {"status": "updated", "rule": updated["data"], "applied": applied}}
+
+    if action == "create_alias":
+        if not args.get("name") or not args.get("alias_type"):
+            return {"ok": False, "error": "'create_alias' needs: name and alias_type."}
+        payload: Dict[str, Any] = dict(args.get("payload") or {})
+        payload.update({
+            "name": str(args["name"]),
+            "type": str(args["alias_type"]).lower(),
+            "address": list(args.get("address") or []),
+            "descr": args.get("descr") or "",
+        })
+        if args.get("detail"):
+            payload["detail"] = list(args["detail"])
+        if safe_mode and not confirm:
+            return _safe_mode_preview("create_alias", payload)
+        created = await pfsense_service.request("POST", "/api/v2/firewall/alias", json_body=payload)
+        if not created.get("ok"):
+            return created
+        applied = await pfsense_service.request("POST", "/api/v2/firewall/apply", json_body={}) if args.get("apply") else None
+        return {"ok": True, "data": {"status": "created", "alias": created["data"], "applied": applied}}
+
+    if action == "update_alias":
+        alias_id = args.get("alias_id")
+        if alias_id is None:
+            return {"ok": False, "error": "'update_alias' needs: alias_id."}
+        patch: Dict[str, Any] = dict(args.get("payload") or {})
+        patch["id"] = int(alias_id)
+        if args.get("name"):
+            patch["name"] = str(args["name"])
+        if args.get("alias_type"):
+            patch["type"] = str(args["alias_type"]).lower()
+        if args.get("address") is not None:
+            patch["address"] = list(args["address"])
+        if args.get("detail") is not None:
+            patch["detail"] = list(args["detail"])
+        if args.get("descr") is not None:
+            patch["descr"] = args["descr"]
+        if safe_mode and not confirm:
+            return _safe_mode_preview("update_alias", patch)
+        updated = await pfsense_service.request("PATCH", "/api/v2/firewall/alias", json_body=patch)
+        if not updated.get("ok"):
+            return updated
+        applied = await pfsense_service.request("POST", "/api/v2/firewall/apply", json_body={}) if args.get("apply") else None
+        return {"ok": True, "data": {"status": "updated", "alias": updated["data"], "applied": applied}}
+
+    if action == "delete_alias":
+        alias_id = args.get("alias_id")
+        if alias_id is None:
+            return {"ok": False, "error": "'delete_alias' needs: alias_id."}
+        if safe_mode and not confirm:
+            return _safe_mode_preview("delete_alias", {"alias_id": alias_id, "apply": bool(args.get("apply"))})
+        deleted = await pfsense_service.request("DELETE", "/api/v2/firewall/alias", params={"id": int(alias_id)})
+        if not deleted.get("ok"):
+            return deleted
+        applied = await pfsense_service.request("POST", "/api/v2/firewall/apply", json_body={}) if args.get("apply") else None
+        return {"ok": True, "data": {"status": "deleted", "result": deleted["data"], "applied": applied}}
+
+    if action == "api_request":
+        method = str(args.get("method") or "").strip().upper()
+        endpoint = str(args.get("endpoint") or "").strip()
+        if method not in ("POST", "PUT", "PATCH", "DELETE"):
+            return {"ok": False, "error": "'api_request' method must be POST, PUT, PATCH, or DELETE."}
+        if not endpoint.startswith("/api/v2/"):
+            return {"ok": False, "error": "'api_request' endpoint must start with '/api/v2/'."}
+        body = args.get("payload") if isinstance(args.get("payload"), dict) else None
+        params = args.get("params") if isinstance(args.get("params"), dict) else None
+        if safe_mode and not confirm:
+            return _safe_mode_preview("api_request", {"method": method, "endpoint": endpoint, "payload": body, "params": params})
+        res = await pfsense_service.request(method, endpoint, params=params, json_body=body)
+        if not res.get("ok"):
+            return res
+        applied = await pfsense_service.request("POST", "/api/v2/firewall/apply", json_body={}) if args.get("apply") else None
+        return {"ok": True, "data": {"status": "completed", "result": res["data"], "applied": applied}}
+
     if action == "apply_changes":
         if safe_mode and not confirm:
             return _safe_mode_preview("apply_changes", {})
@@ -232,4 +367,10 @@ async def exec_pfsense_manage(args: dict) -> dict:
             return applied
         return {"ok": True, "data": {"status": "applied", "result": applied["data"]}}
 
-    return {"ok": False, "error": f"Unknown action '{action}'. Use one of: create_rule, delete_rule, apply_changes."}
+    return {
+        "ok": False,
+        "error": (
+            f"Unknown action '{action}'. Use one of: "
+            "create_rule, update_rule, delete_rule, create_alias, update_alias, delete_alias, apply_changes, api_request."
+        ),
+    }

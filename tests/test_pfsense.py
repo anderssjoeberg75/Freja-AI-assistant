@@ -314,3 +314,95 @@ async def test_pfsense_query_wireguard_and_nat_outbound(monkeypatch):
     nat_res = await pf_tools.exec_pfsense_query({"action": "nat_outbound"})
     assert nat_res["ok"] is True
     assert nat_res["data"]["mappings"][0]["interface"] == "wan"
+
+
+@pytest.mark.asyncio
+async def test_pfsense_query_api_get_and_validation(monkeypatch):
+    from backend.services.tool_registry import pfsense as pf_tools
+
+    async def fake_request(method, path, **kwargs):
+        return {"ok": True, "data": {"method": method, "path": path, "params": kwargs.get("params")}}
+
+    monkeypatch.setattr(pf_tools.pfsense_service, "request", fake_request)
+
+    bad = await pf_tools.exec_pfsense_query({"action": "api_get", "endpoint": "/etc/passwd"})
+    assert bad["ok"] is False
+
+    ok = await pf_tools.exec_pfsense_query({"action": "api_get", "endpoint": "/api/v2/services/dns_resolver"})
+    assert ok["ok"] is True
+    assert ok["data"]["path"] == "/api/v2/services/dns_resolver"
+
+
+@pytest.mark.asyncio
+async def test_pfsense_manage_aliases_update_rule_and_api_request(monkeypatch):
+    from backend.services.tool_registry import pfsense as pf_tools
+
+    calls = []
+
+    async def fake_request(method, path, **kwargs):
+        calls.append((method, path, kwargs.get("json_body"), kwargs.get("params")))
+        return {"ok": True, "data": {"id": 5, "method": method, "path": path}}
+
+    monkeypatch.setattr(pf_tools.pfsense_service, "request", fake_request)
+    monkeypatch.setattr(pf_tools.pfsense_service, "is_safe_mode", lambda: True)
+
+    # Safe-mode preview for create_alias
+    preview = await pf_tools.exec_pfsense_manage({
+        "action": "create_alias",
+        "name": "Sweden_IPs",
+        "alias_type": "network",
+        "address": ["192.0.2.0/24"],
+        "confirm": False,
+    })
+    assert preview["ok"] is True
+    assert preview["data"]["status"] == "confirmation_required"
+    assert calls == []
+
+    # Execute create_alias, update_alias, delete_alias, update_rule, api_request with confirm=True
+    res1 = await pf_tools.exec_pfsense_manage({
+        "action": "create_alias",
+        "name": "Sweden_IPs",
+        "alias_type": "network",
+        "address": ["192.0.2.0/24"],
+        "confirm": True,
+    })
+    assert res1["ok"] is True
+
+    res2 = await pf_tools.exec_pfsense_manage({
+        "action": "update_alias",
+        "alias_id": 5,
+        "address": ["192.0.2.0/24", "198.51.100.0/24"],
+        "confirm": True,
+    })
+    assert res2["ok"] is True
+
+    res3 = await pf_tools.exec_pfsense_manage({
+        "action": "update_rule",
+        "rule_id": 0,
+        "source": "Sweden_IPs",
+        "confirm": True,
+    })
+    assert res3["ok"] is True
+
+    res4 = await pf_tools.exec_pfsense_manage({
+        "action": "api_request",
+        "method": "POST",
+        "endpoint": "/api/v2/vpn/wireguard/tunnel",
+        "payload": {"name": "tun_wg0", "enabled": True},
+        "confirm": True,
+    })
+    assert res4["ok"] is True
+
+    res5 = await pf_tools.exec_pfsense_manage({
+        "action": "delete_alias",
+        "alias_id": 5,
+        "confirm": True,
+    })
+    assert res5["ok"] is True
+    assert [c[0:2] for c in calls] == [
+        ("POST", "/api/v2/firewall/alias"),
+        ("PATCH", "/api/v2/firewall/alias"),
+        ("PATCH", "/api/v2/firewall/rule"),
+        ("POST", "/api/v2/vpn/wireguard/tunnel"),
+        ("DELETE", "/api/v2/firewall/alias"),
+    ]
