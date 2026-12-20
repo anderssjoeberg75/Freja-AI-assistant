@@ -2,7 +2,8 @@
 
 Freja is a self-hosted personal assistant with a browser HUD. It talks and listens, sees
 through your webcam or a shared screen, remembers things about you, and can act on your
-behalf through tools: Google Calendar, a Playwright browser agent, Windows automation,
+behalf through tools: Google Calendar, a Playwright browser agent, Windows automation
+(UI Automation), pfSense firewall management & monitoring, Familjeliv, RoburformaAI,
 Telegram, project workspaces and coding helpers.
 
 It runs as **one local server**. `server.py` serves both the HUD and the FastAPI backend on
@@ -113,7 +114,7 @@ Browser HUD (client/)  ──HTTP──▶  server.py :8888 ──▶ FastAPI ba
 | `server.py` | Single entry point: serves the HUD and mounts the API. Waits for the port after a self-restart. |
 | `client/` | Vanilla HTML/CSS/JS HUD: `app.js` (controller), `gemini.js` (chat + tool loop), `speech.js` (TTS/STT, barge-in), `markdown.js` (safe rendering), `js/face-auth.js`, `js/hand-control.js`, `js/ui-*.js`. |
 | `backend/routes/` | API routes: auth, chat, LLM proxy (`gemini_proxy.py`), tools, settings, calendar, Telegram, learning, projects, web agent, optics, TTS proxies. |
-| `backend/services/` | `llm_client.py` (provider choice + failover), `gemini_client.py`, `ollama_client.py`, `tool_registry/` (all tools), `web_agent_service.py`, `telegram_service.py`, `codex_service.py`, `update_service.py`, ... |
+| `backend/services/` | `llm_client.py` (provider choice + failover), `gemini_client.py`, `ollama_client.py`, `tool_registry/` (all tools), `pfsense_service.py`, `pfsense_monitor.py`, `desktop_service.py`, `web_agent_service.py`, `telegram_service.py`, `codex_service.py`, `codex_sandbox_runner.py`, `update_service.py`, ... |
 | `backend/database.py`, `models.py`, `migrations/` | SQLite by default; SQLAlchemy models and Alembic migrations. `scripts/migrate_db.py` copies data to PostgreSQL. |
 | `run_client.py` | Optional standalone HUD + `/api/` proxy (port 5000) for running the HUD on a different machine than the backend. |
 | `tests/` | Pytest suite (some tests use Node to exercise client JS). |
@@ -129,7 +130,9 @@ Almost everything is configured in the HUD's **Settings** and stored in `keys.db
 | --- | --- |
 | `freja_llm_provider` | `ollama` (default), `auto`, `auto_gemini` or `gemini`. |
 | `freja_ollama_base_url`, `freja_ollama_model`, `freja_ollama_num_ctx`, `freja_ollama_keep_alive` | Local LLM server settings. |
-| `freja_gemini_apikey`, `freja_gemini_model` | Google Gemini. |
+| `freja_gemini_apikey`, `freja_gemini_model` | Google Gemini (defaults to `gemini-3.5-flash-lite`). |
+| `elevenlabs_api_key`, `voicestudio_api_key`, `voicestudio_base_url` | Neural TTS: ElevenLabs (`eleven_flash_v2_5`, default voice `wDsJlOXPqcvIUKdLXjDs`), local VoiceStudio (`http://192.168.107.15:3900`), and automatic English Edge TTS fallback (`en-GB-SoniaNeural` / `en-GB-RyanNeural`). |
+| `freja_pfsense_host`, `freja_pfsense_api_key`, `freja_pfsense_verify_ssl`, `freja_pfsense_safe_mode` | pfSense REST API v2 connection and safe-mode dry-run guard (`true` by default; no host or key is shipped). |
 | `freja_reply_language` | `en` (default) or `sv`. |
 | `freja_allowed_ips` | Comma-separated IPs allowed to call the API (loopback always allowed). |
 | `freja_allowed_origins` | Extra browser origins trusted for CORS and OAuth redirects. |
@@ -192,10 +195,19 @@ that exact call (one-time grants are bound to the approving user and consumed at
 | Media | `take_selfie`, `send_video_message` |
 | Health | `roburformaai_query`, `roburformaai_log_workout`, `roburformaai_log_body_metrics` |
 | Family | `familjeliv_query` (calendar, shopping list, meal plan, notes, recipes, members), `familjeliv_update` (add/delete events, add/check off shopping items, set dinner, write notes). Not allowed by default: the HUD asks until you choose **Allow always**. A read-only Familjeliv key makes `familjeliv_update` fail with a clear error. |
+| Network / Firewall | `pfsense_query` (`system_status`, `firewall_rules`, `aliases`, `dhcp_leases`, `analyze_logs`, `audit_rules`, `wireguard`, `nat_outbound`, `api_get`), `pfsense_manage` (`create_rule`, `update_rule`, `delete_rule`, `create_alias`, `update_alias`, `delete_alias`, `apply_changes`, `api_request`) (see [pfSense firewall & network](#pfsense-firewall--network)) |
 | Projects & code | `manage_projects`, `read_project_file`, `antigravity_coding_help`, `codex_audit_codebase`, `codex_run_and_fix`, `codex_git_ops`, `execute_codex_code`, `system_update` |
 
 `git push` and `run_windows_command`'s `run_cmd` action have their own permission and are
 always confirmed separately.
+
+### pfSense firewall & network
+
+Freja integrates with [pfSense-pkg-RESTAPI](https://github.com/pfrest/pfSense-pkg-RESTAPI) v2:
+
+- **`pfsense_query`**: Inspects system health, interfaces, firewall rules, aliases, DHCP leases, WireGuard tunnels/peers, outbound NAT, traffic logs (`analyze_logs`), rule security audits (`audit_rules`), and any `/api/v2/...` GET endpoint (`api_get`).
+- **`pfsense_manage`**: Creates, updates and deletes firewall rules and aliases, applies pending changes, or executes any `/api/v2/...` mutation via `api_request`. Freja always presents findings or the planned change and asks for confirmation before executing with `confirm=true`.
+- **1-minute background monitor (`pfsense_monitor.py`)**: Polls firewall logs and rules every 60 seconds while `server.py` is running, deduplicates findings (port scans, high-rate block bursts, repeated probes against sensitive ports like SSH/RDP/SMB/WireGuard, and high-risk WAN rules), and pushes proactive alerts with suggested actions to the HUD via `/api/client/heartbeat`.
 
 ### Desktop control
 
@@ -223,7 +235,7 @@ the screen are refused. Renaming virtual desktops is not supported (Windows has 
 - `auto` (default): a throwaway Docker container (no network, read-only filesystem, limits)
   when Docker is available; otherwise only allow-listed Python runs locally.
 - `docker`: always Docker; fails without it.
-- `local`: runs on the host with weaker isolation. Not recommended.
+- `local`: runs on the host with weaker isolation (isolated via `codex_sandbox_runner.py` with `python -I -S` and a PEP 578 audit hook blocking subprocesses, sockets, ctypes and writes outside the sandbox). Not recommended.
 
 Secret files (`keys.db`, `.freja_secret.key`, `.env`, private keys, ...) can never be read
 or rewritten by the coding tools, and every execution is recorded in `codex_audit_log`.
@@ -232,9 +244,9 @@ or rewritten by the coding tools, and every execution is recorded in `codex_audi
 
 ## Security model
 
-- **Authentication.** Every API call needs a JWT or the master `X-Freja-Token`, except the
-  opt-in localhost bypass. There is no fallback to the owner account for unauthenticated
-  calls. The first registered account is never made administrator automatically.
+- **Authentication & grants.** Every API call needs a JWT or the master `X-Freja-Token`, except the opt-in localhost bypass (which also rejects non-`empty` `Sec-Fetch-Dest` requests such as `<img>`/`<iframe>`). One-time tool grants are bound to the approving user and an argument digest (`_args_digest`), and `desktop_action` (`type`/`shortcut`) and `run_powershell` require per-call confirmation.
+- **Web agent & learning scraper.** Navigation, redirects, WebSockets and service workers are checked against private, metadata, NAT64 (`64:ff9b::/96`, `64:ff9b:1::/48`) and 6to4 addresses, with DNS answers re-checked to resist rebinding.
+- **Markdown & files.** `markdown.js` restricts inline images to `/media/<dir>/<file>` paths. `manage_files` rejects trailing dots/spaces, 8.3 `~` short names, non-allowlisted encodings and autorun suffixes.
 - **Brute force.** Failed logins lock the client IP out for a while; `X-Forwarded-For` is
   only trusted from `FREJA_TRUSTED_PROXIES` and is read from the right.
 - **Origins.** CORS and OAuth redirects only trust loopback, private-network and `.local`
