@@ -833,11 +833,31 @@ class FrejaUIController {
                 const token = localStorage.getItem("freja_jwt_token") || localStorage.getItem("freja_access_token") || "";
                 if (!token) return;
                 
-                await fetch("/api/client/heartbeat", {
+                const res = await fetch("/api/client/heartbeat", {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({ hostname: clientHostname })
                 });
+                if (res.ok) {
+                    const data = await res.json();
+                    const alerts = Array.isArray(data.pfsense_alerts) ? data.pfsense_alerts : [];
+                    for (const alert of alerts) {
+                        const actions = Array.isArray(alert.suggested_actions) ? alert.suggested_actions : [];
+                        const isSv = (localStorage.getItem("freja_reply_language") || "en") === "sv";
+                        const msg = isSv
+                            ? `⚠️ **pfSense-varning:** ${alert.summary}\n\n**Förslag på åtgärder:**\n${actions.map(a => `• ${a}`).join('\n')}\n\nVill du att jag utför någon av dessa åtgärder?`
+                            : `⚠️ **pfSense Alert:** ${alert.summary}\n\n**Suggested actions:**\n${actions.map(a => `• ${a}`).join('\n')}\n\nWould you like me to apply any of these changes?`;
+                        this.writeLog(`[PFSENSE] ${alert.summary}`, "warn");
+                        this.addMessage("freja", msg);
+                        if (this.gemini && Array.isArray(this.gemini.history)) {
+                            this.gemini.history.push({ role: "model", parts: [{ text: msg }] });
+                        }
+                        soundSynth.playNotify();
+                        if (this.speech && !this.speech.isSpeaking && !this.speech.isMuted) {
+                            this.speech.speak(isSv ? `Varning från brandväggen: ${alert.summary}` : `Firewall alert: ${alert.summary}`);
+                        }
+                    }
+                }
             } catch (e) {
                 // Fail silently
             }

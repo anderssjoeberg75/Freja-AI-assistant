@@ -319,7 +319,9 @@ async def client_heartbeat(request: Request, _user: User = Depends(get_current_u
         from backend.database import set_api_key
         set_api_key("freja_client_os", client_os)
 
-    return {"status": "ok"}
+    from backend.services.pfsense_monitor import pop_pending_alerts
+    alerts = pop_pending_alerts()
+    return {"status": "ok", "pfsense_alerts": alerts}
 
 
 def get_client_status():

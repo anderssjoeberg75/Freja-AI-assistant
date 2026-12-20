@@ -77,15 +77,18 @@ async def lifespan(app: FastAPI):
     if _hud_log_handler not in _access_logger.handlers:
         _access_logger.addHandler(_hud_log_handler)
 
-    # Startup: Initialize the Telegram background worker
+    # Startup: Initialize background workers (Telegram + 1-minute pfSense monitor)
+    from backend.services.pfsense_monitor import pfsense_monitor_loop
     task = asyncio.create_task(telegram_worker_loop())
+    pfsense_task = asyncio.create_task(pfsense_monitor_loop())
     yield
     # Shutdown: Clean up background tasks
-    task.cancel()
-    try:
-        await task
-    except asyncio.CancelledError:
-        pass
+    for bg_task in (task, pfsense_task):
+        bg_task.cancel()
+        try:
+            await bg_task
+        except asyncio.CancelledError:
+            pass
     # Dispose the shared outbound HTTP connection pool after awaiting cancelled tasks (Issue #24, #175).
     from backend.services.http_client import close_shared_client
     await close_shared_client()
