@@ -417,3 +417,19 @@ def test_client_gemini_js_keeps_pfsense_manage_after_pfsense_query():
         src = f.read()
 
     assert 'recentToolNames.has("pfsense_query")' in src
+
+
+def test_pfsense_directive_and_tool_explain_confirm_true_after_user_ok():
+    import os
+    from backend.config import PROJECT_ROOT
+
+    js_path = os.path.join(PROJECT_ROOT, "client", "gemini.js")
+    with open(js_path, "r", encoding="utf-8") as f:
+        js_src = f.read()
+    line = next((ln for ln in js_src.splitlines() if "[DIRECTIVE: PFSENSE FIREWALL & NETWORK]" in ln), "")
+    assert "confirm=true" in line
+
+    py_path = os.path.join(PROJECT_ROOT, "backend", "services", "tool_registry", "pfsense.py")
+    with open(py_path, "r", encoding="utf-8") as f:
+        py_src = f.read()
+    assert "once the user confirms, call with confirm=true" in py_src.lower()

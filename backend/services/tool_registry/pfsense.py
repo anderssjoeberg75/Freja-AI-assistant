@@ -205,7 +205,7 @@ def _safe_mode_preview(action: str, payload: Dict[str, Any]) -> Dict[str, Any]:
     description=(
         "Full pfSense management via REST API v2: create/update/delete firewall rules and aliases, "
         "apply changes, or execute any 'api_request' (POST/PUT/PATCH/DELETE on '/api/v2/...'). "
-        "Protected by safe-mode dry-run unless confirm=true."
+        "Ask the user before changing configuration; once the user confirms, call with confirm=true to execute."
     ),
     permission_key="freja_tool_pfsense_manage_allowed",
     args_schema=PfSenseManageArgs,
