@@ -480,7 +480,7 @@ class FrejaSpeechEngine {
         }
 
         if (engine === 'elevenlabs') {
-            const ELEVEN_MODEL = "eleven_turbo_v2_5";
+            const ELEVEN_MODEL = "eleven_flash_v2_5";
             const voiceId = (activePersona && activePersona.voiceId)
                 ? activePersona.voiceId
                 : (this.elevenVoice === 'custom' ? this.elevenCustomVoice : this.elevenVoice);
@@ -694,8 +694,8 @@ class FrejaSpeechEngine {
     splitForSpeech(text) {
         // Keep responses under 700 characters in a single continuous audio stream
         // This eliminates all pauses and network gaps between sentences!
-        const FIRST_CHUNK_CHARS = 350;
-        const MIN_SPLIT_CHARS = 700;
+        const FIRST_CHUNK_CHARS = 120;
+        const MIN_SPLIT_CHARS = 180;
         if (text.length < MIN_SPLIT_CHARS) return [text];
         const sentences = text.match(/[^.!?…]+[.!?…]+["')\]]*\s*|[^.!?…]+$/g) || [text];
         let first = '';
@@ -714,7 +714,7 @@ class FrejaSpeechEngine {
      * all chunks of a long reply in parallel, starting playback as soon as the first is ready.
      */
     speakElevenLabs(text, wasListening) {
-        const ELEVEN_MODEL = "eleven_turbo_v2_5";
+        const ELEVEN_MODEL = "eleven_flash_v2_5";
         return this._interruptible((resolve) => {
             console.log("[ELEVENLABS] Requesting neural speech synthesis...");
             document.getElementById('vocal-status').textContent = "SPEAKING";

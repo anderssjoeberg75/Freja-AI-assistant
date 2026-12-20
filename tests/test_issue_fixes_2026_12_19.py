@@ -534,3 +534,20 @@ def test_tts_fallback_uses_english_voices():
         snippet = src[idx:idx + 450]
         assert "sv-SE-" not in snippet
         assert "en-GB-" in snippet
+
+
+def test_elevenlabs_low_latency_settings():
+    import os
+    from backend.config import PROJECT_ROOT
+
+    speech_path = os.path.join(PROJECT_ROOT, "client", "speech.js")
+    with open(speech_path, "r", encoding="utf-8") as f:
+        speech_src = f.read()
+    assert "eleven_flash_v2_5" in speech_src
+    assert "FIRST_CHUNK_CHARS = 120" in speech_src
+    assert "MIN_SPLIT_CHARS = 180" in speech_src
+
+    proxy_path = os.path.join(PROJECT_ROOT, "backend", "routes", "elevenlabs_proxy.py")
+    with open(proxy_path, "r", encoding="utf-8") as f:
+        proxy_src = f.read()
+    assert "optimize_streaming_latency=3" in proxy_src

@@ -89,8 +89,8 @@ async def proxy_elevenlabs_tts(voice_id: str, request: Request, _admin: User = D
         raise HTTPException(status_code=400, detail="ElevenLabs API key is not configured on the server.")
 
 
-    # Call official ElevenLabs API
-    eleven_url = f"https://api.elevenlabs.io/v1/text-to-speech/{voice_id}"
+    # Call official ElevenLabs API with latency optimization
+    eleven_url = f"https://api.elevenlabs.io/v1/text-to-speech/{voice_id}?optimize_streaming_latency=3"
     headers = {
         "xi-api-key": api_key,
         "Content-Type": "application/json"
