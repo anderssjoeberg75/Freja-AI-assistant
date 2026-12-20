@@ -27,16 +27,20 @@ class PfSenseQueryArgs(BaseModel):
         "audit_rules",
         "wireguard",
         "nat_outbound",
+        "traffic_shaper",
+        "api_capabilities",
         "api_get",
     ] = Field(
         description=(
             "What to inspect on pfSense: 'system_status' (system health and interfaces), "
             "'firewall_rules' (list rules, optionally filtered by interface), "
-            "'aliases' (configured firewall aliases), 'dhcp_leases' (active/static DHCP leases), "
+            "'aliases' (configured firewall aliases), 'dhcp_leases' (active DHCP leases and static mappings), "
             "'analyze_logs' (summarize blocked IPs, targeted ports, and protocols), "
             "'audit_rules' (check rules for security risks such as any->any on WAN), "
             "'wireguard' (WireGuard tunnels and peers), "
             "'nat_outbound' (outbound NAT mode and mappings), "
+            "'traffic_shaper' (configured traffic shapers, queues and limiters), "
+            "'api_capabilities' (discover all available pfSense REST API v2 endpoints and methods), "
             "'api_get' (query any pfSense REST API v2 GET endpoint starting with '/api/v2/')."
         )
     )
@@ -86,7 +90,19 @@ async def exec_pfsense_query(args: dict) -> dict:
         return await pfsense_service.request("GET", "/api/v2/firewall/aliases")
 
     if action == "dhcp_leases":
-        return await pfsense_service.request("GET", "/api/v2/services/dhcpd/leases")
+        leases_res = await pfsense_service.request("GET", "/api/v2/status/dhcp_server/leases")
+        if not leases_res.get("ok"):
+            leases_res = await pfsense_service.request("GET", "/api/v2/services/dhcpd/leases")
+        static_res = await pfsense_service.request("GET", "/api/v2/services/dhcp_server/static_mappings")
+        if not leases_res.get("ok") and not static_res.get("ok"):
+            return leases_res
+        return {
+            "ok": True,
+            "data": {
+                "leases": leases_res.get("data") if leases_res.get("ok") else {"error": leases_res.get("error")},
+                "static_mappings": static_res.get("data") if static_res.get("ok") else {"error": static_res.get("error")},
+            },
+        }
 
     if action == "analyze_logs":
         limit = int(args.get("limit") or 100)
@@ -132,6 +148,33 @@ async def exec_pfsense_query(args: dict) -> dict:
             },
         }
 
+    if action == "traffic_shaper":
+        shapers_res = await pfsense_service.request("GET", "/api/v2/firewall/traffic_shapers")
+        queues_res = await pfsense_service.request("GET", "/api/v2/firewall/traffic_shaper/queues")
+        limiters_res = await pfsense_service.request("GET", "/api/v2/firewall/traffic_shaper/limiters")
+        if not shapers_res.get("ok") and not queues_res.get("ok") and not limiters_res.get("ok"):
+            return shapers_res
+        return {
+            "ok": True,
+            "data": {
+                "shapers": shapers_res.get("data") if shapers_res.get("ok") else {"error": shapers_res.get("error")},
+                "queues": queues_res.get("data") if queues_res.get("ok") else {"error": queues_res.get("error")},
+                "limiters": limiters_res.get("data") if limiters_res.get("ok") else {"error": limiters_res.get("error")},
+            },
+        }
+
+    if action == "api_capabilities":
+        schema_res = await pfsense_service.request("GET", "/api/v2/schema/openapi")
+        if not schema_res.get("ok"):
+            return schema_res
+        paths = (schema_res.get("data") or {}).get("paths") or {}
+        endpoints = {
+            p: [m.upper() for m in methods.keys() if m in ("get", "post", "put", "patch", "delete")]
+            for p, methods in sorted(paths.items())
+            if isinstance(methods, dict)
+        }
+        return {"ok": True, "data": {"count": len(endpoints), "endpoints": endpoints}}
+
     if action == "api_get":
         endpoint = str(args.get("endpoint") or "").strip()
         if not endpoint.startswith("/api/v2/"):
@@ -143,7 +186,7 @@ async def exec_pfsense_query(args: dict) -> dict:
         "ok": False,
         "error": (
             f"Unknown action '{action}'. Use one of: "
-            "system_status, firewall_rules, aliases, dhcp_leases, analyze_logs, audit_rules, wireguard, nat_outbound, api_get."
+            "system_status, firewall_rules, aliases, dhcp_leases, analyze_logs, audit_rules, wireguard, nat_outbound, traffic_shaper, api_capabilities, api_get."
         ),
     }
 
@@ -174,6 +217,10 @@ class PfSenseManageArgs(BaseModel):
     dst_port: Optional[str] = Field(default=None, description="create_rule/update_rule: destination port or range (e.g. '443').")
     descr: Optional[str] = Field(default=None, description="Rule or alias description.")
     log: Optional[bool] = Field(default=True, description="create_rule/update_rule: log matching packets (default true).")
+    defaultqueue: Optional[str] = Field(default=None, description="create_rule/update_rule: traffic shaper queue name (e.g. 'qAppleTV').")
+    ackqueue: Optional[str] = Field(default=None, description="create_rule/update_rule: ACK queue name (must differ from defaultqueue).")
+    placement: Optional[int] = Field(default=None, description="create_rule/update_rule: 0-based rule index/order on the interface.")
+    floating: Optional[bool] = Field(default=None, description="create_rule/update_rule: true for floating rule.")
     rule_id: Optional[int] = Field(default=None, description="update_rule/delete_rule: numeric rule ID.")
     alias_id: Optional[int] = Field(default=None, description="update_alias/delete_alias: numeric alias ID.")
     name: Optional[str] = Field(default=None, description="create_alias/update_alias: alias name.")
@@ -232,6 +279,14 @@ async def exec_pfsense_manage(args: dict) -> dict:
         }
         if args.get("dst_port"):
             payload["destination_port"] = str(args["dst_port"])
+        if args.get("defaultqueue"):
+            payload["defaultqueue"] = str(args["defaultqueue"])
+        if args.get("ackqueue"):
+            payload["ackqueue"] = str(args["ackqueue"])
+        if args.get("placement") is not None:
+            payload["placement"] = int(args["placement"])
+        if args.get("floating") is not None:
+            payload["floating"] = bool(args["floating"])
         if safe_mode and not confirm:
             return _safe_mode_preview("create_rule", payload)
         created = await pfsense_service.request("POST", "/api/v2/firewall/rule", json_body=payload)
@@ -278,6 +333,14 @@ async def exec_pfsense_manage(args: dict) -> dict:
             patch["descr"] = args["descr"]
         if "log" in args and args.get("log") is not None:
             patch["log"] = bool(args["log"])
+        if args.get("defaultqueue") is not None:
+            patch["defaultqueue"] = str(args["defaultqueue"])
+        if args.get("ackqueue") is not None:
+            patch["ackqueue"] = str(args["ackqueue"])
+        if args.get("placement") is not None:
+            patch["placement"] = int(args["placement"])
+        if args.get("floating") is not None:
+            patch["floating"] = bool(args["floating"])
         if safe_mode and not confirm:
             return _safe_mode_preview("update_rule", patch)
         updated = await pfsense_service.request("PATCH", "/api/v2/firewall/rule", json_body=patch)

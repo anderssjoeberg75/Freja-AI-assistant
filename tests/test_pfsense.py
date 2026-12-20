@@ -433,3 +433,79 @@ def test_pfsense_directive_and_tool_explain_confirm_true_after_user_ok():
     with open(py_path, "r", encoding="utf-8") as f:
         py_src = f.read()
     assert "once the user confirms, call with confirm=true" in py_src.lower()
+
+
+@pytest.mark.asyncio
+async def test_pfsense_query_dhcp_v2_traffic_shaper_and_api_capabilities(monkeypatch):
+    from backend.services.tool_registry import pfsense as pf_tools
+
+    async def fake_request(method, path, **kwargs):
+        if path == "/api/v2/status/dhcp_server/leases":
+            return {"ok": True, "data": [{"ip": "192.168.107.13", "hostname": "appletv"}]}
+        if path == "/api/v2/services/dhcp_server/static_mappings":
+            return {"ok": True, "data": [{"ipaddr": "192.168.107.13"}]}
+        if path == "/api/v2/firewall/traffic_shapers":
+            return {"ok": True, "data": [{"id": 0, "interface": "wan", "scheduler": "PRIQ"}]}
+        if path == "/api/v2/firewall/traffic_shaper/queues":
+            return {"ok": True, "data": [{"name": "qAppleTV", "priority": 7}]}
+        if path == "/api/v2/firewall/traffic_shaper/limiters":
+            return {"ok": True, "data": []}
+        if path == "/api/v2/schema/openapi":
+            return {"ok": True, "data": {"paths": {"/api/v2/firewall/traffic_shaper": {"get": {}, "post": {}}}}}
+        return {"ok": False, "error": f"unexpected {path}"}
+
+    monkeypatch.setattr(pf_tools.pfsense_service, "request", fake_request)
+
+    dhcp = await pf_tools.exec_pfsense_query({"action": "dhcp_leases"})
+    assert dhcp["ok"] is True
+    assert dhcp["data"]["leases"][0]["ip"] == "192.168.107.13"
+    assert dhcp["data"]["static_mappings"][0]["ipaddr"] == "192.168.107.13"
+
+    shaper = await pf_tools.exec_pfsense_query({"action": "traffic_shaper"})
+    assert shaper["ok"] is True
+    assert shaper["data"]["shapers"][0]["scheduler"] == "PRIQ"
+    assert shaper["data"]["queues"][0]["name"] == "qAppleTV"
+
+    caps = await pf_tools.exec_pfsense_query({"action": "api_capabilities"})
+    assert caps["ok"] is True
+    assert "/api/v2/firewall/traffic_shaper" in caps["data"]["endpoints"]
+
+
+@pytest.mark.asyncio
+async def test_pfsense_manage_rule_supports_defaultqueue_and_placement(monkeypatch):
+    from backend.services.tool_registry import pfsense as pf_tools
+
+    captured = {}
+
+    async def fake_request(method, path, **kwargs):
+        captured["method"] = method
+        captured["path"] = path
+        captured["body"] = kwargs.get("json_body")
+        return {"ok": True, "data": {"id": 17}}
+
+    monkeypatch.setattr(pf_tools.pfsense_service, "request", fake_request)
+    monkeypatch.setattr(pf_tools.pfsense_service, "is_safe_mode", lambda: True)
+
+    res = await pf_tools.exec_pfsense_manage({
+        "action": "update_rule",
+        "rule_id": 29,
+        "source": "AppleTV",
+        "defaultqueue": "qAppleTV",
+        "placement": 17,
+        "confirm": True,
+    })
+    assert res["ok"] is True
+    assert captured["body"]["defaultqueue"] == "qAppleTV"
+    assert captured["body"]["placement"] == 17
+
+
+def test_client_gemini_js_pfsense_directive_lists_api_capabilities():
+    import os
+    from backend.config import PROJECT_ROOT
+
+    js_path = os.path.join(PROJECT_ROOT, "client", "gemini.js")
+    with open(js_path, "r", encoding="utf-8") as f:
+        src = f.read()
+    line = next((ln for ln in src.splitlines() if "[DIRECTIVE: PFSENSE FIREWALL & NETWORK]" in ln), "")
+    assert "traffic_shaper" in line
+    assert "api_capabilities" in line
