@@ -51,7 +51,7 @@ async def test_monitor_run_once_queues_and_deduplicates_alerts(monkeypatch):
             return {"ok": True, "data": []}
         return {"ok": True, "data": []}
 
-    monkeypatch.setattr(pfsense_monitor.pfsense_service, "is_configured", lambda: True)
+    monkeypatch.setattr(pfsense_monitor.pfsense_service, "get_host_and_key", lambda: ("http://192.0.2.1", "test-key"))
     monkeypatch.setattr(pfsense_monitor.pfsense_service, "request", fake_request)
 
     new_alerts = await pfsense_monitor.run_once()

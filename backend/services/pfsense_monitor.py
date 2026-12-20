@@ -143,7 +143,8 @@ def detect_suspicious_activity(
 
 async def run_once() -> List[Dict[str, Any]]:
     """Run one poll cycle against pfSense and queue new deduplicated alerts."""
-    if not pfsense_service.is_configured():
+    host, api_key = pfsense_service.get_host_and_key()
+    if not host or not api_key:
         return []
 
     log_res = await pfsense_service.request("GET", "/api/v2/status/logs/firewall", params={"limit": 100})
