@@ -406,3 +406,14 @@ async def test_pfsense_manage_aliases_update_rule_and_api_request(monkeypatch):
         ("POST", "/api/v2/vpn/wireguard/tunnel"),
         ("DELETE", "/api/v2/firewall/alias"),
     ]
+
+
+def test_client_gemini_js_keeps_pfsense_manage_after_pfsense_query():
+    import os
+    from backend.config import PROJECT_ROOT
+
+    js_path = os.path.join(PROJECT_ROOT, "client", "gemini.js")
+    with open(js_path, "r", encoding="utf-8") as f:
+        src = f.read()
+
+    assert 'recentToolNames.has("pfsense_query")' in src

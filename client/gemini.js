@@ -91,7 +91,7 @@ class GeminiClient {
             const name = decl.name || "";
             if (recentToolNames.has(name)) return true;
             if (matchMedia && /selfie|video_message|photo/i.test(name)) return true;
-            if (matchPfSense && /^pfsense_/i.test(name)) return true;
+            if ((matchPfSense || recentToolNames.has("pfsense_query")) && /^pfsense_/i.test(name)) return true;
             if (matchWebSearch && name === "google_search") return true;
             if (matchScreen && name === "capture_screen") return true;
             if (matchProjects && name === "manage_projects") return true;
