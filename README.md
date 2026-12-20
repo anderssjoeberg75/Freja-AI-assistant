@@ -114,7 +114,7 @@ Browser HUD (client/)  ──HTTP──▶  server.py :8888 ──▶ FastAPI ba
 | `server.py` | Single entry point: serves the HUD and mounts the API. Waits for the port after a self-restart. |
 | `client/` | Vanilla HTML/CSS/JS HUD: `app.js` (controller), `gemini.js` (chat + tool loop), `speech.js` (TTS/STT, barge-in), `markdown.js` (safe rendering), `js/face-auth.js`, `js/hand-control.js`, `js/ui-*.js`. |
 | `backend/routes/` | API routes: auth, chat, LLM proxy (`gemini_proxy.py`), tools, settings, calendar, Telegram, learning, projects, web agent, optics, TTS proxies. |
-| `backend/services/` | `llm_client.py` (provider choice + failover), `gemini_client.py`, `ollama_client.py`, `tool_registry/` (all tools), `pfsense_service.py`, `pfsense_monitor.py`, `desktop_service.py`, `web_agent_service.py`, `telegram_service.py`, `codex_service.py`, `codex_sandbox_runner.py`, `update_service.py`, ... |
+| `backend/services/` | `llm_client.py` (provider choice + failover), `gemini_client.py`, `ollama_client.py`, `tool_registry/` (all tools), `pfsense_service.py`, `pfsense_monitor.py`, `unifi_service.py`, `unifi_monitor.py`, `desktop_service.py`, `web_agent_service.py`, `telegram_service.py`, `codex_service.py`, `codex_sandbox_runner.py`, `update_service.py`, ... |
 | `backend/database.py`, `models.py`, `migrations/` | SQLite by default; SQLAlchemy models and Alembic migrations. `scripts/migrate_db.py` copies data to PostgreSQL. |
 | `run_client.py` | Optional standalone HUD + `/api/` proxy (port 5000) for running the HUD on a different machine than the backend. |
 | `tests/` | Pytest suite (some tests use Node to exercise client JS). |
@@ -133,6 +133,7 @@ Almost everything is configured in the HUD's **Settings** and stored in `keys.db
 | `freja_gemini_apikey`, `freja_gemini_model` | Google Gemini (defaults to `gemini-3.5-flash-lite`). |
 | `elevenlabs_api_key`, `voicestudio_api_key`, `voicestudio_base_url` | Neural TTS: ElevenLabs (`eleven_flash_v2_5`, default voice `wDsJlOXPqcvIUKdLXjDs`), local VoiceStudio (`http://192.168.107.15:3900`), and automatic English Edge TTS fallback (`en-GB-SoniaNeural` / `en-GB-RyanNeural`). |
 | `freja_pfsense_host`, `freja_pfsense_api_key`, `freja_pfsense_verify_ssl`, `freja_pfsense_safe_mode` | pfSense REST API v2 connection and safe-mode dry-run guard (`true` by default; no host or key is shipped). |
+| `freja_unifi_host`, `freja_unifi_api_key`, `freja_unifi_username`, `freja_unifi_password`, `freja_unifi_site`, `freja_unifi_safe_mode` | UniFi Network Controller (`https://localhost:8443` default, Integration API `X-API-KEY` or Classic API login, safe-mode `true` by default). |
 | `freja_reply_language` | `en` (default) or `sv`. |
 | `freja_allowed_ips` | Comma-separated IPs allowed to call the API (loopback always allowed). |
 | `freja_allowed_origins` | Extra browser origins trusted for CORS and OAuth redirects. |
@@ -195,7 +196,7 @@ that exact call (one-time grants are bound to the approving user and consumed at
 | Media | `take_selfie`, `send_video_message` |
 | Health | `roburformaai_query`, `roburformaai_log_workout`, `roburformaai_log_body_metrics` |
 | Family | `familjeliv_query` (calendar, shopping list, meal plan, notes, recipes, members), `familjeliv_update` (add/delete events, add/check off shopping items, set dinner, write notes). Not allowed by default: the HUD asks until you choose **Allow always**. A read-only Familjeliv key makes `familjeliv_update` fail with a clear error. |
-| Network / Firewall | `pfsense_query` (`system_status`, `firewall_rules`, `aliases`, `dhcp_leases`, `analyze_logs`, `audit_rules`, `wireguard`, `nat_outbound`, `api_get`), `pfsense_manage` (`create_rule`, `update_rule`, `delete_rule`, `create_alias`, `update_alias`, `delete_alias`, `apply_changes`, `api_request`) (see [pfSense firewall & network](#pfsense-firewall--network)) |
+| Network / Firewall | `pfsense_query` (`system_status`, `firewall_rules`, `aliases`, `dhcp_leases`, `analyze_logs`, `audit_rules`, `wireguard`, `nat_outbound`, `traffic_shaper`, `dns_overrides`, `api_capabilities`, `api_get`), `pfsense_manage` (`create_rule`, `update_rule`, `delete_rule`, `create_alias`, `update_alias`, `delete_alias`, `apply_changes`, `api_request`), `unifi_query` (`system_status`, `devices`, `clients`, `wlans`, `networks`, `alerts`, `api_get`), `unifi_manage` (`adopt_device`, `restart_device`, `upgrade_device`, `locate_device`, `block_client`, `unblock_client`, `reconnect_client`, `set_wlan_enabled`, `api_request`) (see [pfSense firewall & network](#pfsense-firewall--network)) |
 | Projects & code | `manage_projects`, `read_project_file`, `antigravity_coding_help`, `codex_audit_codebase`, `codex_run_and_fix`, `codex_git_ops`, `execute_codex_code`, `system_update` |
 
 `git push` and `run_windows_command`'s `run_cmd` action have their own permission and are
@@ -208,6 +209,7 @@ Freja integrates with [pfSense-pkg-RESTAPI](https://github.com/pfrest/pfSense-pk
 - **`pfsense_query`**: Inspects system health, interfaces, firewall rules, aliases, DHCP leases, WireGuard tunnels/peers, outbound NAT, traffic logs (`analyze_logs`), rule security audits (`audit_rules`), and any `/api/v2/...` GET endpoint (`api_get`).
 - **`pfsense_manage`**: Creates, updates and deletes firewall rules and aliases, applies pending changes, or executes any `/api/v2/...` mutation via `api_request`. Freja always presents findings or the planned change and asks for confirmation before executing with `confirm=true`.
 - **1-minute background monitor (`pfsense_monitor.py`)**: Polls firewall logs and rules every 60 seconds while `server.py` is running, deduplicates findings (port scans, high-rate block bursts, repeated probes against sensitive ports like SSH/RDP/SMB/WireGuard, and high-risk WAN rules), and pushes proactive alerts with suggested actions to the HUD via `/api/client/heartbeat`.
+- **UniFi Network Controller (`unifi_service.py`, `unifi_monitor.py`)**: Supports both Integration API v1 (`X-API-KEY` on `/integration/v1/...`) and Classic REST API (`POST /api/login` on `/api/s/{site}/...`). `unifi_query` inspects devices, clients, WLANs, VLANs, and alarms; `unifi_manage` adopts/restarts/upgrades/locates devices, blocks/reconnects clients, toggles SSIDs, or runs any `api_request` (ask-first + `confirm=true`). A 1-minute background monitor (`unifi_monitor.py`) checks for offline devices, pending adoptions, firmware updates, high CPU/RAM load, and unarchived alarms, pushing proactive alerts with suggested fixes to the HUD.
 
 ### Desktop control
 
