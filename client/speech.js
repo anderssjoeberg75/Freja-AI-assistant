@@ -667,15 +667,23 @@ class FrejaSpeechEngine {
             return this.speakVoiceStudio(cleanText, wasListening, vsVoice);
         }
 
+        if (engine === 'elevenlabs' && !this.elevenApiKey) {
+            engine = 'edge';
+        }
+
         if (engine === 'edge') {
-            let edgeVoice = 'sv-SE-SofieNeural';
+            const fallbackEnglish = (activePersona && activePersona.id === 'tars') ? 'en-GB-RyanNeural' : 'en-GB-SoniaNeural';
+            let edgeVoice = fallbackEnglish;
             if (activePersona && activePersona.voiceEngine === 'edge' && activePersona.voiceId) {
                 edgeVoice = activePersona.voiceId.replace('edge:', '');
             } else if (this.elevenVoice) {
                 edgeVoice = this.elevenVoice.replace('edge:', '');
             }
-            const pitch = (activePersona && activePersona.pitch) || (edgeVoice === 'sv-SE-MattiasNeural' ? '-2Hz' : '-6Hz');
-            const rate = (activePersona && activePersona.rate) || (edgeVoice === 'sv-SE-MattiasNeural' ? '+3%' : '-3%');
+            if (!/^[a-z]{2}-[A-Z]{2}-/.test(edgeVoice)) {
+                edgeVoice = fallbackEnglish;
+            }
+            const pitch = (activePersona && activePersona.pitch) || (edgeVoice === 'sv-SE-MattiasNeural' ? '-2Hz' : '-2Hz');
+            const rate = (activePersona && activePersona.rate) || (edgeVoice === 'sv-SE-MattiasNeural' ? '+3%' : '+0%');
             return this.speakEdgeTts(cleanText, wasListening, edgeVoice, pitch, rate);
         }
 
@@ -827,7 +835,7 @@ class FrejaSpeechEngine {
      * Speaks via Microsoft Edge Neural TTS.
      * High-fidelity, native Swedish neural voices, zero-cost, unlimited characters.
      */
-    speakEdgeTts(text, wasListening, voice = "sv-SE-SofieNeural", pitch = "-6Hz", rate = "-3%") {
+    speakEdgeTts(text, wasListening, voice = "en-GB-SoniaNeural", pitch = "-2Hz", rate = "+0%") {
         return this._interruptible((resolve) => {
             console.log(`[EDGE-TTS] Requesting neural speech synthesis (${voice}, pitch: ${pitch})...`);
             document.getElementById('vocal-status').textContent = "SPEAKING";

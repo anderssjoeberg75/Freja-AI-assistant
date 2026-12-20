@@ -551,3 +551,21 @@ def test_elevenlabs_low_latency_settings():
     with open(proxy_path, "r", encoding="utf-8") as f:
         proxy_src = f.read()
     assert "optimize_streaming_latency=3" in proxy_src
+
+
+def test_instant_english_edge_fallback_when_no_eleven_key_and_fast_vs_timeout():
+    import os
+    from backend.config import PROJECT_ROOT
+
+    speech_path = os.path.join(PROJECT_ROOT, "client", "speech.js")
+    with open(speech_path, "r", encoding="utf-8") as f:
+        speech_src = f.read()
+
+    assert "engine === 'elevenlabs' && !this.elevenApiKey" in speech_src
+    assert "/^[a-z]{2}-[A-Z]{2}-/.test(edgeVoice)" in speech_src
+
+    vs_path = os.path.join(PROJECT_ROOT, "backend", "routes", "voicestudio_proxy.py")
+    with open(vs_path, "r", encoding="utf-8") as f:
+        vs_src = f.read()
+    assert "timeout=12.0" in vs_src
+    assert "timeout=60.0" not in vs_src

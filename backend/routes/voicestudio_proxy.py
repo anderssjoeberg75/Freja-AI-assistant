@@ -129,11 +129,11 @@ async def proxy_voicestudio_tts(request: Request, _admin: User = Depends(require
     async with _vs_lock:
         async with shared_client() as client:
             try:
-                res = await client.post(f"{base_url}/v1/audio/speech", json=tts_payload, headers=headers, timeout=60.0)
+                res = await client.post(f"{base_url}/v1/audio/speech", json=tts_payload, headers=headers, timeout=12.0)
                 if res.status_code == 429:
                     # VoiceStudio GPU worker busy - wait 0.8s and retry once
                     await asyncio.sleep(0.8)
-                    res = await client.post(f"{base_url}/v1/audio/speech", json=tts_payload, headers=headers, timeout=60.0)
+                    res = await client.post(f"{base_url}/v1/audio/speech", json=tts_payload, headers=headers, timeout=12.0)
 
                 if res.status_code != 200:
                     return Response(content=res.content, status_code=res.status_code, media_type="application/json")
