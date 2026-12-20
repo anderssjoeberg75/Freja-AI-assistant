@@ -35,6 +35,8 @@ const TOOL_DISPLAY_NAMES = {
     "familjeliv_update": "Familjeliv (change family calendar, shopping, meals)",
     "pfsense_query": "pfSense Firewall (status, rules, logs, DHCP, audit)",
     "pfsense_manage": "pfSense Firewall (create/delete/apply rules)",
+    "unifi_query": "UniFi Controller (APs, switches, clients, Wi-Fi, VLANs)",
+    "unifi_manage": "UniFi Controller (adopt, restart, block, Wi-Fi settings)",
     "desktop_state": "Read the Windows desktop (windows & elements)",
     "desktop_action": "Control the Windows desktop (mouse & keyboard)",
     "run_desktop_agent": "Autonomous Windows desktop agent",

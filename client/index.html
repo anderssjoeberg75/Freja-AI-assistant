@@ -630,6 +630,37 @@
                     </div>
                 </details>
 
+                <!-- 3b. UNIFI NETWORK CONTROLLER -->
+                <details style="border: 1px solid var(--color-border); border-radius: 10px; background: rgba(0, 0, 0, 0.22); padding: 12px 14px;">
+                    <summary style="font-family: var(--font-display); font-size: 12px; color: var(--color-primary); cursor: pointer; letter-spacing: 1px;">
+                        <i class="fa-solid fa-wifi" style="margin-right: 6px;"></i> UNIFI NETWORK CONTROLLER
+                    </summary>
+                    <div style="display: flex; flex-direction: column; gap: 10px; margin-top: 14px;">
+                        <div class="settings-group">
+                            <label for="key-freja_unifi_host">UniFi Controller URL</label>
+                            <input type="text" id="key-freja_unifi_host" placeholder="https://localhost:8443" class="hud-input">
+                        </div>
+                        <div class="settings-group">
+                            <label for="key-freja_unifi_api_key">UniFi API Key (Integration API v1)</label>
+                            <input type="password" id="key-freja_unifi_api_key" placeholder="X-API-KEY..." class="hud-input" autocomplete="one-time-code">
+                        </div>
+                        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+                            <div class="settings-group">
+                                <label for="key-freja_unifi_username">UniFi Username (Classic API)</label>
+                                <input type="text" id="key-freja_unifi_username" placeholder="admin" class="hud-input">
+                            </div>
+                            <div class="settings-group">
+                                <label for="key-freja_unifi_password">UniFi Password (Classic API)</label>
+                                <input type="password" id="key-freja_unifi_password" placeholder="Password..." class="hud-input" autocomplete="one-time-code">
+                            </div>
+                        </div>
+                        <div class="settings-group">
+                            <label for="key-freja_unifi_site">UniFi Site</label>
+                            <input type="text" id="key-freja_unifi_site" placeholder="default" class="hud-input">
+                        </div>
+                    </div>
+                </details>
+
                 <!-- 4. SYSTEM TOOL PERMISSIONS -->
                 <details style="border: 1px solid var(--color-border); border-radius: 10px; background: rgba(0, 0, 0, 0.22); padding: 12px 14px;">
                     <summary style="font-family: var(--font-display); font-size: 12px; color: var(--color-primary); cursor: pointer; letter-spacing: 1px;">
