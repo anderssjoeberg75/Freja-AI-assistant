@@ -569,3 +569,25 @@ def test_instant_english_edge_fallback_when_no_eleven_key_and_fast_vs_timeout():
         vs_src = f.read()
     assert "timeout=12.0" in vs_src
     assert "timeout=60.0" not in vs_src
+
+
+def test_windows_security_and_updates_route_to_run_powershell():
+    import os
+    import re
+    from backend.config import PROJECT_ROOT
+
+    js_path = os.path.join(PROJECT_ROOT, "client", "gemini.js")
+    with open(js_path, "r", encoding="utf-8") as f:
+        src = f.read()
+
+    m = re.search(r"const matchShell = /(.+?)/i\.test\(text\);", src)
+    assert m
+    pattern = re.compile(m.group(1), re.IGNORECASE)
+    for phrase in (
+        "check my computer so its secured and has all updates applied",
+        "kolla om datorn är säker och uppdaterad",
+    ):
+        assert pattern.search(phrase), f"matchShell did not match: {phrase!r}"
+
+    line = next((ln for ln in src.splitlines() if "[DIRECTIVE: WINDOWS OS AUTOMATION" in ln), "")
+    assert "run_powershell" in line
