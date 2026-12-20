@@ -515,3 +515,22 @@ def test_default_voice_is_elevenlabs_wDsJlOXPqcvIUKdLXjDs():
         with open(p, "r", encoding="utf-8") as f:
             src = f.read()
         assert target_voice in src, f"Expected {target_voice} in {rel}"
+
+
+def test_tts_fallback_uses_english_voices():
+    import os
+    from backend.config import PROJECT_ROOT
+
+    speech_path = os.path.join(PROJECT_ROOT, "client", "speech.js")
+    with open(speech_path, "r", encoding="utf-8") as f:
+        src = f.read()
+
+    assert "en-GB-SoniaNeural" in src
+    assert "en-GB-RyanNeural" in src
+    # Neither speakElevenLabs nor speakVoiceStudio fallback should hardcode sv-SE-SofieNeural
+    for marker in ("[ELEVENLABS] Falling back", "[VOICESTUDIO] Falling back"):
+        idx = src.find(marker)
+        assert idx != -1
+        snippet = src[idx:idx + 450]
+        assert "sv-SE-" not in snippet
+        assert "en-GB-" in snippet

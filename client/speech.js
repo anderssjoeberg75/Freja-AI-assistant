@@ -791,13 +791,13 @@ class FrejaSpeechEngine {
                         const isQuota = e.message.includes("månadskvot");
                         window.uiController.writeLog(isQuota ? `[TTS] ${e.message} — växlar till reservröst` : `ELEVENLABS ERROR: ${e.message.substring(0, 45)}...`, isQuota ? 'warn' : 'err');
                     }
-                    // Fall back to Edge TTS Swedish neural synthesis
-                    console.log("[ELEVENLABS] Falling back to Edge TTS Swedish neural synthesis");
+                    // Fall back to Edge TTS English neural synthesis
+                    console.log("[ELEVENLABS] Falling back to Edge TTS English neural synthesis");
                     const activePreset = localStorage.getItem("freja_persona_preset");
                     const activePersona = window.FREJA_PERSONAS ? window.FREJA_PERSONAS[activePreset] : null;
-                    const fbVoice = (activePersona && activePersona.id === 'tars') ? 'sv-SE-MattiasNeural' : 'sv-SE-SofieNeural';
-                    const fbPitch = (activePersona && activePersona.pitch) || (fbVoice === 'sv-SE-MattiasNeural' ? '-2Hz' : '-6Hz');
-                    const fbRate = (activePersona && activePersona.rate) || (fbVoice === 'sv-SE-MattiasNeural' ? '+3%' : '-3%');
+                    const fbVoice = (activePersona && activePersona.id === 'tars') ? 'en-GB-RyanNeural' : 'en-GB-SoniaNeural';
+                    const fbPitch = (activePersona && activePersona.pitch) || (fbVoice === 'en-GB-RyanNeural' ? '-2Hz' : '-2Hz');
+                    const fbRate = (activePersona && activePersona.rate) || '+0%';
                     this.speakEdgeTts(chunks.slice(index).join(' '), wasListening, fbVoice, fbPitch, fbRate).then(resolve);
                     return;
                 }
@@ -995,12 +995,12 @@ class FrejaSpeechEngine {
                     if (window.uiController) {
                         window.uiController.writeLog(`VOICESTUDIO ERROR: ${e.message.substring(0, 45)}...`, 'err');
                     }
-                    console.log("[VOICESTUDIO] Falling back to Edge TTS Swedish neural synthesis");
+                    console.log("[VOICESTUDIO] Falling back to Edge TTS English neural synthesis");
                     const activePreset = localStorage.getItem("freja_persona_preset");
                     const activePersona = window.FREJA_PERSONAS ? window.FREJA_PERSONAS[activePreset] : null;
-                    const fbVoice = (activePersona && activePersona.id === 'tars') ? 'sv-SE-MattiasNeural' : 'sv-SE-SofieNeural';
-                    const fbPitch = (activePersona && activePersona.pitch) || (fbVoice === 'sv-SE-MattiasNeural' ? '-2Hz' : '-6Hz');
-                    const fbRate = (activePersona && activePersona.rate) || (fbVoice === 'sv-SE-MattiasNeural' ? '+3%' : '-3%');
+                    const fbVoice = (activePersona && activePersona.id === 'tars') ? 'en-GB-RyanNeural' : 'en-GB-SoniaNeural';
+                    const fbPitch = (activePersona && activePersona.pitch) || '-2Hz';
+                    const fbRate = (activePersona && activePersona.rate) || '+0%';
                     this.speakEdgeTts(chunks.slice(index).join(' '), wasListening, fbVoice, fbPitch, fbRate).then(resolve);
                     return;
                 }
