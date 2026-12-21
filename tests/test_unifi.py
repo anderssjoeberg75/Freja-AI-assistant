@@ -84,3 +84,84 @@ def test_unifi_registered_in_registry_and_client():
         src = f.read()
     assert "matchUniFi" in src
     assert "[DIRECTIVE: UNIFI NETWORK CONTROLLER]" in src
+
+
+@pytest.mark.asyncio
+async def test_unifi_manage_rejects_path_traversal_and_bad_mac(monkeypatch):
+    from backend.services.tool_registry import unifi as unifi_tools
+
+    calls = []
+
+    async def fake_request(method, path, **kwargs):
+        calls.append((method, path))
+        return {"ok": True, "data": {}}
+
+    monkeypatch.setattr(unifi_tools.unifi_service, "request", fake_request)
+    monkeypatch.setattr(unifi_tools.unifi_service, "is_safe_mode", lambda: False)
+    monkeypatch.setattr(unifi_tools.unifi_service, "get_site", lambda: "default")
+
+    bad_wlan = await unifi_tools.exec_unifi_manage(
+        {"action": "set_wlan_enabled", "wlan_id": "x/../../../cmd/sitemgr", "enabled": True}
+    )
+    assert bad_wlan["ok"] is False
+    for mac in ("aa:bb", "zz:bb:cc:dd:ee:ff", "aa:bb:cc:dd:ee:ff/../x"):
+        res = await unifi_tools.exec_unifi_manage({"action": "block_client", "mac": mac})
+        assert res["ok"] is False, mac
+    for endpoint in ("/api/s/../status", "/api/s/default//x", "/api/s/default/%2e%2e/x", "/api/s/default/x?y=1"):
+        res = await unifi_tools.exec_unifi_manage({"action": "api_request", "method": "POST", "endpoint": endpoint})
+        assert res["ok"] is False, endpoint
+    assert calls == []
+
+    ok = await unifi_tools.exec_unifi_manage(
+        {"action": "set_wlan_enabled", "wlan_id": "64b0c0ffee0000000000bb01", "enabled": False}
+    )
+    assert ok["ok"] is True
+    norm = await unifi_tools.exec_unifi_manage({"action": "restart_device", "mac": "AA-BB-CC-DD-EE-FF"})
+    assert norm["ok"] is True
+    assert calls == [("PUT", "/api/s/default/rest/wlanconf/64b0c0ffee0000000000bb01"), ("POST", "/api/s/default/cmd/devmgr")]
+
+
+@pytest.mark.asyncio
+async def test_unifi_query_redacts_secrets(monkeypatch):
+    from backend.services.tool_registry import unifi as unifi_tools
+
+    async def fake_request(method, path, **kwargs):
+        return {
+            "ok": True,
+            "data": [{"name": "Home", "x_passphrase": "correct horse", "radius": {"secret": "s"}, "enabled": True}],
+        }
+
+    monkeypatch.setattr(unifi_tools.unifi_service, "request", fake_request)
+    res = await unifi_tools.exec_unifi_query({"action": "wlans"})
+    assert "correct horse" not in str(res)
+    assert res["data"][0]["x_passphrase"] == unifi_tools.REDACTED
+    assert res["data"][0]["radius"]["secret"] == unifi_tools.REDACTED
+    assert res["data"][0]["name"] == "Home" and res["data"][0]["enabled"] is True
+
+
+@pytest.mark.asyncio
+async def test_unifi_api_key_sent_on_classic_paths_without_account(monkeypatch):
+    import httpx
+
+    from backend.services.unifi_service import UniFiService
+
+    seen = []
+
+    def handler(request):
+        seen.append(request.headers.get("x-api-key"))
+        return httpx.Response(200, json={"data": []})
+
+    real_client = httpx.AsyncClient
+
+    def patched(*args, **kwargs):
+        kwargs["transport"] = httpx.MockTransport(handler)
+        return real_client(*args, **kwargs)
+
+    svc = UniFiService()
+    monkeypatch.setattr(httpx, "AsyncClient", patched)
+    monkeypatch.setattr(svc, "get_host", lambda: "https://unifi.test")
+    monkeypatch.setattr(svc, "get_api_key", lambda: "KEY")
+    monkeypatch.setattr(svc, "get_credentials", lambda: ("", ""))
+    res = await svc.request("GET", "/api/s/default/stat/sta")
+    assert res["ok"] is True
+    assert seen == ["KEY"]

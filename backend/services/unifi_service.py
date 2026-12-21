@@ -116,7 +116,9 @@ class UniFiService:
 
         url = f"{host}{path}"
         headers: Dict[str, str] = {"Accept": "application/json"}
-        if api_key and is_integration:
+        # The key authenticates Integration API calls, and classic /api/s/ calls when no
+        # username/password is configured (otherwise those calls carried no credentials at all).
+        if api_key and (is_integration or not (username and password)):
             headers["X-API-KEY"] = api_key
 
         try:

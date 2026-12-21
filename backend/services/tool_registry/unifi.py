@@ -5,6 +5,7 @@
   enable/disable WLANs, or run any `api_request` (ask-first + safe-mode dry-run unless `confirm=True`).
 """
 
+import re
 from typing import Any, Dict, Literal, Optional
 
 from pydantic import BaseModel, Field
@@ -13,8 +14,54 @@ from ._registry import registry
 from backend.services.unifi_service import unifi_service
 
 
+_SAFE_PATH_RE = re.compile(r"^/[A-Za-z0-9/_\-.:]+$")
+_MAC_RE = re.compile(r"^[0-9a-f]{2}([:-]?)[0-9a-f]{2}(?:\1[0-9a-f]{2}){4}$")
+_OBJECT_ID_RE = re.compile(r"^[0-9a-fA-F]{24}$")
+# UniFi prefixes private fields with "x_" (x_passphrase, x_password, x_secret, x_authkey, ...).
+_SECRET_KEY_RE = re.compile(
+    r"^x_|(^|_)pass(word|phrase)?$|passphrase|secret|psk|private_?key|token|authkey|(^|_)key$",
+    re.IGNORECASE,
+)
+_NOT_SECRET_KEYS = {"wpa_psk_radius", "x_has_ssh_hostkey"}
+REDACTED = "***redacted***"
+
+
 def _is_allowed_unifi_path(endpoint: str) -> bool:
-    return endpoint.startswith("/integration/v1/") or endpoint.startswith("/api/s/")
+    """Only the Integration API and the site-scoped classic API, with no traversal or query tricks."""
+    if not (endpoint.startswith("/integration/v1/") or endpoint.startswith("/api/s/")):
+        return False
+    if not _SAFE_PATH_RE.match(endpoint) or "//" in endpoint:
+        return False
+    return all(seg not in (".", "..") for seg in endpoint.split("/"))
+
+
+def _normalize_mac(value: Any) -> Optional[str]:
+    """Return the MAC as aa:bb:cc:dd:ee:ff, or None when it is not a MAC address."""
+    mac = str(value or "").strip().lower()
+    if not _MAC_RE.match(mac):
+        return None
+    digits = re.sub(r"[^0-9a-f]", "", mac)
+    return ":".join(digits[i : i + 2] for i in range(0, 12, 2))
+
+
+def _redact(value: Any) -> Any:
+    """Replace secrets (Wi-Fi passphrases, RADIUS/VPN secrets, SSH passwords, keys) before they reach the LLM."""
+    if isinstance(value, dict):
+        out = {}
+        for k, v in value.items():
+            if (
+                isinstance(k, str)
+                and k not in _NOT_SECRET_KEYS
+                and _SECRET_KEY_RE.search(k)
+                and not isinstance(v, (bool, dict, list))
+            ):
+                out[k] = REDACTED if v not in (None, "") else v
+            else:
+                out[k] = _redact(v)
+        return out
+    if isinstance(value, list):
+        return [_redact(v) for v in value]
+    return value
 
 
 class UniFiQueryArgs(BaseModel):
@@ -48,6 +95,13 @@ class UniFiQueryArgs(BaseModel):
     args_schema=UniFiQueryArgs,
 )
 async def exec_unifi_query(args: dict) -> dict:
+    res = await _unifi_query_raw(args)
+    if isinstance(res, dict) and res.get("ok"):
+        return {**res, "data": _redact(res.get("data"))}
+    return res
+
+
+async def _unifi_query_raw(args: dict) -> dict:
     action = args.get("action")
     site = unifi_service.get_site()
 
@@ -85,7 +139,13 @@ async def exec_unifi_query(args: dict) -> dict:
     if action == "api_get":
         endpoint = str(args.get("endpoint") or "").strip()
         if not _is_allowed_unifi_path(endpoint):
-            return {"ok": False, "error": "'api_get' requires a path starting with '/integration/v1/' or '/api/s/'."}
+            return {
+                "ok": False,
+                "error": (
+                    "'api_get' requires a path starting with '/integration/v1/' or '/api/s/' without "
+                    "'..', '//', '%', '?' or '#'. Pass query parameters in params."
+                ),
+            }
         params = args.get("params") if isinstance(args.get("params"), dict) else None
         return await unifi_service.request("GET", endpoint, params=params)
 
@@ -156,18 +216,18 @@ async def exec_unifi_manage(args: dict) -> dict:
         "upgrade_device": "upgrade",
     }
     if action in dev_cmds:
-        mac = str(args.get("mac") or "").strip().lower()
+        mac = _normalize_mac(args.get("mac"))
         if not mac:
-            return {"ok": False, "error": f"'{action}' needs: mac."}
+            return {"ok": False, "error": f"'{action}' needs a valid MAC address in mac."}
         body = {"cmd": dev_cmds[action], "mac": mac}
         if safe_mode and not confirm:
             return _safe_mode_preview(action, body)
         return await unifi_service.request("POST", f"/api/s/{site}/cmd/devmgr", json_body=body)
 
     if action == "locate_device":
-        mac = str(args.get("mac") or "").strip().lower()
+        mac = _normalize_mac(args.get("mac"))
         if not mac:
-            return {"ok": False, "error": "'locate_device' needs: mac."}
+            return {"ok": False, "error": "'locate_device' needs a valid MAC address in mac."}
         cmd = "set-locate" if args.get("enabled", True) else "unset-locate"
         body = {"cmd": cmd, "mac": mac}
         if safe_mode and not confirm:
@@ -180,9 +240,9 @@ async def exec_unifi_manage(args: dict) -> dict:
         "reconnect_client": "kick-sta",
     }
     if action in sta_cmds:
-        mac = str(args.get("mac") or "").strip().lower()
+        mac = _normalize_mac(args.get("mac"))
         if not mac:
-            return {"ok": False, "error": f"'{action}' needs: mac."}
+            return {"ok": False, "error": f"'{action}' needs a valid MAC address in mac."}
         body = {"cmd": sta_cmds[action], "mac": mac}
         if safe_mode and not confirm:
             return _safe_mode_preview(action, body)
@@ -190,8 +250,11 @@ async def exec_unifi_manage(args: dict) -> dict:
 
     if action == "set_wlan_enabled":
         wlan_id = str(args.get("wlan_id") or "").strip()
-        if not wlan_id or args.get("enabled") is None:
-            return {"ok": False, "error": "'set_wlan_enabled' needs: wlan_id and enabled."}
+        if not _OBJECT_ID_RE.match(wlan_id) or args.get("enabled") is None:
+            return {
+                "ok": False,
+                "error": "'set_wlan_enabled' needs: wlan_id (the WLAN's 24-character hex _id) and enabled.",
+            }
         body = {"enabled": bool(args["enabled"])}
         if safe_mode and not confirm:
             return _safe_mode_preview(action, {"wlan_id": wlan_id, **body})
@@ -203,7 +266,11 @@ async def exec_unifi_manage(args: dict) -> dict:
         if method not in ("POST", "PUT", "PATCH", "DELETE"):
             return {"ok": False, "error": "'api_request' method must be POST, PUT, PATCH, or DELETE."}
         if not _is_allowed_unifi_path(endpoint):
-            return {"ok": False, "error": "'api_request' endpoint must start with '/integration/v1/' or '/api/s/'."}
+            return {
+                "ok": False,
+                "error": "'api_request' endpoint must start with '/integration/v1/' or '/api/s/' "
+                "and contain no '..', '//', '%', '?' or '#'.",
+            }
         body = args.get("payload") if isinstance(args.get("payload"), dict) else None
         params = args.get("params") if isinstance(args.get("params"), dict) else None
         if safe_mode and not confirm:
