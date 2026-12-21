@@ -627,7 +627,9 @@ def test_gemini_tool_loop_sends_image_part(monkeypatch):
     reply = asyncio.run(ts.query_gemini_with_tools([{"role": "user", "parts": [{"text": "vad är på skärmen?"}]}], "key", "sys"))
     assert reply == "Jag ser en skärm."
     function_turn = sent[1]["contents"][-1]
-    assert function_turn["role"] == "function"
+    # Gemini takes functionResponse parts in a "user" turn (af8c6ff); "function" is rejected.
+    assert function_turn["role"] == "user"
+    assert all("functionResponse" in p or "inlineData" in p for p in function_turn["parts"])
     assert {"inlineData": {"mimeType": "image/jpeg", "data": "SU1H"}} in function_turn["parts"]
     assert "SU1H" not in str(function_turn["parts"][0])
 

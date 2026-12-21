@@ -269,9 +269,13 @@ async def test_run_windows_command_open_app_blocks_file_scheme():
         assert "Security error" in result["error"]
 
 
-def test_client_heartbeat_flow(db_token):
+def test_client_heartbeat_flow(db_token, monkeypatch):
+    from backend.routes import settings as settings_route
     from backend.routes.settings import get_client_status
-    
+
+    # Start from "no heartbeat yet": other tests (e.g. the pfSense/UniFi monitor tests)
+    # may already have posted one in this process, which would make the client look active.
+    monkeypatch.setattr(settings_route, "LAST_HEARTBEAT_TIME", 0.0)
     client = TestClient(app)
     
     # 1. Initially it should be inactive (no heartbeat received in tests yet)
@@ -283,8 +287,12 @@ def test_client_heartbeat_flow(db_token):
     headers = {"X-Freja-Token": db_token, "User-Agent": "Pytest-Agent"}
     response = client.post("/api/client/heartbeat", headers=headers)
     assert response.status_code == 200
-    assert response.json() == {"status": "ok"}
-    
+    body = response.json()
+    assert body["status"] == "ok"
+    # The heartbeat also delivers queued monitor alerts to the HUD.
+    assert isinstance(body["pfsense_alerts"], list)
+    assert isinstance(body["unifi_alerts"], list)
+
     # 3. Check client status again, it must be active now
     status = get_client_status()
     assert status["active"] is True
