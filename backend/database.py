@@ -113,7 +113,6 @@ KEY_ALIASES = {
     'telegram_bot_token': 'freja_telegram_bot_token',
     'telegram_chat_id': 'freja_telegram_chat_id',
     'gemini_api_key': 'freja_gemini_apikey',
-    'elevenlabs_api_key': 'freja_eleven_apikey',
     'mem0_api_key': 'freja_mem0_apikey',
     'google_calendar_client_id': 'freja_google_calendar_client_id',
     'google_calendar_client_secret': 'freja_google_calendar_client_secret',
@@ -427,6 +426,7 @@ def init_db():
         set_api_key("freja_roburformaai_mcp_url", "https://mcp.roburformaai.app/mcp")
     _warn_if_leaked_omniroute_key()
     _purge_removed_instagram_keys()
+    _purge_removed_voice_keys()
     _migrate_legacy_tool_permissions_121()
     _migrate_deprecated_gemini_model()
 
@@ -478,3 +478,20 @@ def _purge_removed_instagram_keys() -> None:
             print(f"[FREJA DB] Removed {removed} stored Instagram setting(s); Instagram support was removed.")
     except Exception as exc:
         print(f"[FREJA DB] Could not purge stored Instagram settings: {exc}")
+
+
+def _purge_removed_voice_keys() -> None:
+    """VoiceStudio and ElevenLabs voice support were removed: delete stored keys and URLs
+    so third-party voice credentials do not linger in keys.db."""
+    try:
+        with engine.begin() as conn:
+            removed = conn.execute(text(
+                "DELETE FROM api_keys WHERE key_name IN ("
+                "'freja_eleven_apikey', 'elevenlabs_api_key', "
+                "'voicestudio_api_key', 'voicestudio_base_url')"
+            )).rowcount
+        if removed:
+            _API_KEY_CACHE.clear()
+            print(f"[FREJA DB] Removed {removed} stored VoiceStudio/ElevenLabs setting(s).")
+    except Exception as exc:
+        print(f"[FREJA DB] Could not purge stored VoiceStudio/ElevenLabs settings: {exc}")

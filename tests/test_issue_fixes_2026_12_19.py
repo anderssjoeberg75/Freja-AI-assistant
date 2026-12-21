@@ -392,13 +392,7 @@ def test_163_bad_inputs_return_400_or_404_instead_of_500(monkeypatch):
     try:
         client = TestClient(app, raise_server_exceptions=False)
 
-        # 1. elevenlabs tts with list body or non-string text
-        r1 = client.post("/api/elevenlabs/tts/EXAVITQu4vr4xnSDxMaL", json=[1, 2])
-        assert r1.status_code == 400
-        r2 = client.post("/api/elevenlabs/tts/EXAVITQu4vr4xnSDxMaL", json={"text": 5})
-        assert r2.status_code == 400
-
-        # 2. gemini stream with non-dict generationConfig
+        # 1. gemini stream with non-dict generationConfig
         r3 = client.post(
             "/api/gemini/stream",
             json={"contents": [{"role": "user", "parts": [{"text": "hi"}]}], "generationConfig": [1]},
@@ -498,26 +492,7 @@ def test_client_app_js_preserves_masked_keys_in_settings_inputs():
     assert "el.value = '••••••••'" in block or 'el.value = "••••••••"' in block
 
 
-def test_default_voice_is_elevenlabs_wDsJlOXPqcvIUKdLXjDs():
-    import os
-    from backend.config import PROJECT_ROOT
-
-    target_voice = "wDsJlOXPqcvIUKdLXjDs"
-    for rel in (
-        "client/js/personas/classic.js",
-        "client/js/personas/mentor.js",
-        "client/js/personas/tars.js",
-        "client/index.html",
-        "client/js/ui-init.js",
-        "client/speech.js",
-    ):
-        p = os.path.join(PROJECT_ROOT, *rel.split("/"))
-        with open(p, "r", encoding="utf-8") as f:
-            src = f.read()
-        assert target_voice in src, f"Expected {target_voice} in {rel}"
-
-
-def test_tts_fallback_uses_english_voices():
+def test_tts_uses_edge_english_voices_and_low_latency_chunking():
     import os
     from backend.config import PROJECT_ROOT
 
@@ -527,48 +502,8 @@ def test_tts_fallback_uses_english_voices():
 
     assert "en-GB-SoniaNeural" in src
     assert "en-GB-RyanNeural" in src
-    # Neither speakElevenLabs nor speakVoiceStudio fallback should hardcode sv-SE-SofieNeural
-    for marker in ("[ELEVENLABS] Falling back", "[VOICESTUDIO] Falling back"):
-        idx = src.find(marker)
-        assert idx != -1
-        snippet = src[idx:idx + 450]
-        assert "sv-SE-" not in snippet
-        assert "en-GB-" in snippet
-
-
-def test_elevenlabs_low_latency_settings():
-    import os
-    from backend.config import PROJECT_ROOT
-
-    speech_path = os.path.join(PROJECT_ROOT, "client", "speech.js")
-    with open(speech_path, "r", encoding="utf-8") as f:
-        speech_src = f.read()
-    assert "eleven_flash_v2_5" in speech_src
-    assert "FIRST_CHUNK_CHARS = 120" in speech_src
-    assert "MIN_SPLIT_CHARS = 180" in speech_src
-
-    proxy_path = os.path.join(PROJECT_ROOT, "backend", "routes", "elevenlabs_proxy.py")
-    with open(proxy_path, "r", encoding="utf-8") as f:
-        proxy_src = f.read()
-    assert "optimize_streaming_latency=3" in proxy_src
-
-
-def test_instant_english_edge_fallback_when_no_eleven_key_and_fast_vs_timeout():
-    import os
-    from backend.config import PROJECT_ROOT
-
-    speech_path = os.path.join(PROJECT_ROOT, "client", "speech.js")
-    with open(speech_path, "r", encoding="utf-8") as f:
-        speech_src = f.read()
-
-    assert "engine === 'elevenlabs' && !this.elevenApiKey" in speech_src
-    assert "/^[a-z]{2}-[A-Z]{2}-/.test(edgeVoice)" in speech_src
-
-    vs_path = os.path.join(PROJECT_ROOT, "backend", "routes", "voicestudio_proxy.py")
-    with open(vs_path, "r", encoding="utf-8") as f:
-        vs_src = f.read()
-    assert "timeout=12.0" in vs_src
-    assert "timeout=60.0" not in vs_src
+    assert "FIRST_CHUNK_CHARS = 120" in src
+    assert "MIN_SPLIT_CHARS = 180" in src
 
 
 def test_windows_security_and_updates_route_to_run_powershell():

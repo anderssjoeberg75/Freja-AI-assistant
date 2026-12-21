@@ -207,7 +207,6 @@ class FrejaUIController {
                 const SENSITIVE_KEYS = [
                     "freja_google_calendar_client_secret",
                     "freja_google_calendar_refresh_token",
-                    "freja_eleven_apikey",
                     "freja_gemini_apikey",
                     "freja_mem0_apikey"
                 ];
@@ -215,7 +214,6 @@ class FrejaUIController {
                 const MIRRORED_KEYS = [
                     "freja_access_token",
                     "freja_gemini_apikey",
-                    "freja_eleven_apikey",
                     "freja_mem0_apikey",
                     "freja_google_calendar_client_id",
                     "freja_google_calendar_client_secret",
@@ -261,7 +259,6 @@ class FrejaUIController {
                 // Populate unified backend settings fields (#key-*)
                 const keyFieldAliases = {
                     "gemini_api_key": keys.gemini_api_key || keys.freja_gemini_apikey,
-                    "elevenlabs_api_key": keys.elevenlabs_api_key || keys.freja_eleven_apikey,
                     "mem0_api_key": keys.mem0_api_key || keys.freja_mem0_apikey,
                     "claude_api_key": keys.claude_api_key || keys.freja_claude_apikey
                 };
@@ -288,20 +285,6 @@ class FrejaUIController {
                     this.memory.loadSettings();
                     const mem0ServerKey = keys.freja_mem0_apikey || keys.mem0_api_key;
                     this.memory.setServerConfigured(Boolean(mem0ServerKey && String(mem0ServerKey).trim()));
-                }
-                const elevenServerKey = keys.freja_eleven_apikey || keys.elevenlabs_api_key;
-                const hasElevenOnServer = Boolean(
-                    elevenServerKey &&
-                    elevenServerKey.trim() !== "" &&
-                    elevenServerKey !== "e4984cf824dd4f39f489d3dd4ed6f22518700d4ad0f9a8077a7915a85b23b81d"
-                );
-                if (this.speech) {
-                    if (hasElevenOnServer) {
-                        this.speech.elevenApiKey = "configured";
-                        console.log("[SPEECH] ElevenLabs voice synthesis activated via backend API key.");
-                    } else {
-                        this.speech.elevenApiKey = localStorage.getItem("freja_eleven_apikey") || "";
-                    }
                 }
                 
                 this.writeLog("API KEYS SYNCHRONIZED WITH DATABASE", "sys");

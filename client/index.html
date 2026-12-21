@@ -490,53 +490,24 @@
                     </summary>
                     <div style="display: flex; flex-direction: column; gap: 12px; margin-top: 14px;">
                         <div class="settings-group">
-                            <label for="key-elevenlabs_api_key">ElevenLabs API Key (Neural Voice)</label>
-                            <div class="input-password-container">
-                                <input type="password" id="key-elevenlabs_api_key" placeholder="xi-api-key..." class="hud-input" autocomplete="one-time-code">
-                                <button type="button" id="btn-toggle-eleven-key" class="btn-toggle-input"><i class="fa-solid fa-eye"></i></button>
-                            </div>
-                        </div>
-
-                        <div class="settings-group">
-                            <label for="key-voicestudio_api_key">VoiceStudio API Key (local voice clone)</label>
-                            <div class="input-password-container">
-                                <input type="password" id="key-voicestudio_api_key" placeholder="VoiceStudio bearer key..." class="hud-input" autocomplete="one-time-code">
-                            </div>
-                        </div>
-
-                        <div class="settings-group">
-                            <label for="select-eleven-voice">Neural Voice Presets (ElevenLabs &amp; VoiceStudio)</label>
+                            <label for="select-edge-voice">Neural Voice Presets (Edge Neural TTS)</label>
                             <div style="display: flex; gap: 8px;">
-                                <select id="select-eleven-voice" class="hud-select" style="flex: 1;">
-                                    <optgroup label="Svensk Neural Röst (Gratis &amp; Obegränsad - Ren svenska)">
+                                <select id="select-edge-voice" class="hud-select" style="flex: 1;">
+                                    <optgroup label="English Neural Voices (Free &amp; Unlimited)">
+                                        <option value="edge:en-GB-SoniaNeural" selected>🇬🇧 Sonia Neural (Clear &amp; Warm Female - Freja)</option>
+                                        <option value="edge:en-GB-RyanNeural">🇬🇧 Ryan Neural (Crisp British Male - T.A.R.S.)</option>
+                                        <option value="edge:en-US-AriaNeural">🇺🇸 Aria Neural (Natural US Female)</option>
+                                    </optgroup>
+                                    <optgroup label="Swedish Neural Voices (Free &amp; Unlimited)">
                                         <option value="edge:sv-SE-SofieNeural">🇸🇪 Sofie Neural (Varm &amp; lugn kvinna - Freja)</option>
                                         <option value="edge:sv-SE-MattiasNeural">🇸🇪 Mattias Neural (Kvick &amp; naturlig mansröst - T.A.R.S.)</option>
                                     </optgroup>
-                                    <optgroup label="VoiceStudio (Lokal server 192.168.107.15)">
-                                        <option value="voicestudio:Jarvis">VoiceStudio: Jarvis (Lokal klon)</option>
-                                        <option value="voicestudio:alloy">VoiceStudio: Alloy (Lokal)</option>
-                                    </optgroup>
-                                    <optgroup label="ElevenLabs (Moln)">
-                                        <option value="wDsJlOXPqcvIUKdLXjDs" selected>ElevenLabs (wDsJlOXPqcvIUKdLXjDs)</option>
-                                        <option value="EXAVITQu4vr4xnSDxMaL">Sarah / Bella (Klar &amp; Naturlig - Kvinna)</option>
-                                        <option value="Xb7hH8MSUJpSbSDYk0k2">Alice (Tydlig &amp; Varm - Kvinna)</option>
-                                        <option value="FGY2WhTYpPnrIDTdsKH5">Laura (Livfull &amp; Uttrycksfull - Kvinna)</option>
-                                        <option value="ErXwobaYiN019PkySvjV">Antoni (Professionell &amp; Djup - Man)</option>
-                                        <option value="JBFqnCBsd6RMkjVDRZzb">George (Varm &amp; Lugn - Man)</option>
-                                        <option value="21m00Tcm4TlvDq8ikWAM">Rachel (Kräver betalt ElevenLabs-konto)</option>
-                                    </optgroup>
-                                    <option value="custom">-- Eget ElevenLabs Voice ID --</option>
-                                    <option value="off">-- Inaktiverad (använd webbläsarröst) --</option>
+                                    <option value="off">-- Disabled (use native browser voice) --</option>
                                 </select>
-                                <button type="button" id="btn-test-eleven-voice" class="hud-btn btn-secondary" style="padding: 0 12px; height: 32px;" title="Test the ElevenLabs voice">
+                                <button type="button" id="btn-test-edge-voice" class="hud-btn btn-secondary" style="padding: 0 12px; height: 32px;" title="Test the selected neural voice">
                                     <i class="fa-solid fa-volume-high"></i>
                                 </button>
                             </div>
-                        </div>
-
-                        <div class="settings-group" id="group-eleven-custom" style="display: none;">
-                            <label for="input-eleven-custom-voice">Eget ElevenLabs Voice ID</label>
-                            <input type="text" id="input-eleven-custom-voice" placeholder="Enter a voice_id (e.g. EXAVITQu4vr4xnSDxMaL)..." class="hud-input">
                         </div>
 
                         <div class="settings-group">
@@ -1082,10 +1053,10 @@
 
 
     <script src="vendor/three.min.js"></script>
-    <script src="js/jarvis-orb.js?v=1"></script>
+    <script src="js/jarvis-orb.js?v=2"></script>
     <script src="sound.js?v=44"></script>
-    <script src="visualizer.js?v=44"></script>
-    <script src="speech.js?v=58"></script>
+    <script src="visualizer.js?v=45"></script>
+    <script src="speech.js?v=59"></script>
     <script src="memory.js?v=47"></script>
     <script src="gemini.js?v=68"></script>
     <script src="theme.js?v=43"></script>
@@ -1093,14 +1064,14 @@
     <script src="diagnostics.js?v=44"></script>
     <script src="camera.js?v=45"></script>
     <!-- Freja Modular Personalities -->
-    <script src="js/personas/classic.js?v=5"></script>
-    <script src="js/personas/tars.js?v=6"></script>
-    <script src="js/personas/mentor.js?v=6"></script>
+    <script src="js/personas/classic.js?v=6"></script>
+    <script src="js/personas/tars.js?v=7"></script>
+    <script src="js/personas/mentor.js?v=7"></script>
     <script src="js/personas/index.js?v=3"></script>
 
-    <script src="app.js?v=62"></script>
-    <script src="js/ui-init.js?v=68"></script>
-    <script src="js/ui-events.js?v=56"></script>
+    <script src="app.js?v=63"></script>
+    <script src="js/ui-init.js?v=69"></script>
+    <script src="js/ui-events.js?v=57"></script>
     <script src="js/ui-tools.js?v=46"></script>
     <script src="js/intel-scanner.js?v=1"></script>
     <script src="js/ui-dashboards.js?v=43"></script>

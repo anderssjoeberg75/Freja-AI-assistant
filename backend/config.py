@@ -80,8 +80,3 @@ DATABASE_URL = _get_database_url()
 JWT_SECRET = _get_jwt_secret()
 JWT_ALGORITHM = os.environ.get("JWT_ALGORITHM", "HS256")
 JWT_EXPIRATION_MINUTES = int(os.environ.get("JWT_EXPIRATION_MINUTES", "10080")) # 7 days
-
-# Seed/placeholder value written into keys.db for freja_eleven_apikey before a real ElevenLabs
-# key is configured. client/js/ui-init.js has its own copy of this same literal (it clears a
-# stale localStorage copy on load) - keep both in sync if this is ever rotated.
-ELEVENLABS_PLACEHOLDER_KEY_HASH = "e4984cf824dd4f39f489d3dd4ed6f22518700d4ad0f9a8077a7915a85b23b81d"

@@ -298,20 +298,16 @@ FrejaUIController.prototype.bindEvents = function () {
         });
     }
 
-    // Test ElevenLabs Voice button click trigger
-    const btnTestElevenVoice = document.getElementById('btn-test-eleven-voice');
-    if (btnTestElevenVoice) {
-        btnTestElevenVoice.addEventListener('click', () => {
+    // Test Edge Neural Voice button click trigger
+    const btnTestEdgeVoice = document.getElementById('btn-test-edge-voice');
+    if (btnTestEdgeVoice) {
+        btnTestEdgeVoice.addEventListener('click', () => {
             soundSynth.playClick();
-            const selectElevenVoiceEl = document.getElementById('select-eleven-voice');
-            if (selectElevenVoiceEl) {
-                self.speech.elevenVoice = selectElevenVoiceEl.value;
+            const selectEdgeVoiceEl = document.getElementById('select-edge-voice');
+            if (selectEdgeVoiceEl) {
+                self.speech.edgeVoice = selectEdgeVoiceEl.value;
             }
-            const inputCustomEl = document.getElementById('input-eleven-custom-voice');
-            if (inputCustomEl) {
-                self.speech.elevenCustomVoice = inputCustomEl.value.trim();
-            }
-            const sv = self.speech.lang === 'sv-SE';
+            const sv = self.speech.edgeVoice && self.speech.edgeVoice.includes('sv-SE');
             const testMsg = sv
                 ? "Hej Anders! Detta är en testsekvens med Frejas röstsystem."
                 : "Hello Anders! This is a test sequence for Freja's speech synthesis.";
@@ -402,40 +398,13 @@ FrejaUIController.prototype.bindEvents = function () {
         if (textareaPersona) textareaPersona.value = text;
         if (self.gemini) self.gemini.systemPrompt = text;
 
-        // If the persona has a dedicated voice configuration, activate it
-        if (config && config.voiceId && self.speech) {
-            if (config.voiceEngine === 'edge' || !config.voiceEngine) {
-                self.speech.edgeVoice = config.voiceId;
-                self.speech.voiceEngine = "edge";
-                self.speech.elevenVoice = "edge:" + config.voiceId;
-                localStorage.setItem("freja_voice_engine", "edge");
-                localStorage.setItem("freja_edge_voice", config.voiceId);
-                localStorage.setItem("freja_eleven_voice", "edge:" + config.voiceId);
-                const selectVoiceEngine = document.getElementById('select-voice-engine');
-                if (selectVoiceEngine) selectVoiceEngine.value = "edge";
-                const selectEdgeVoice = document.getElementById('select-edge-voice');
-                if (selectEdgeVoice) selectEdgeVoice.value = config.voiceId;
-                const selectElevenVoiceEl = document.getElementById('select-eleven-voice');
-                if (selectElevenVoiceEl) selectElevenVoiceEl.value = "edge:" + config.voiceId;
-            } else if (config.voiceEngine === 'voicestudio') {
-                self.speech.voiceEngine = "voicestudio";
-                const vId = config.voiceId.startsWith('voicestudio:') ? config.voiceId : ("voicestudio:" + config.voiceId);
-                self.speech.elevenVoice = vId;
-                localStorage.setItem("freja_voice_engine", "voicestudio");
-                localStorage.setItem("freja_eleven_voice", vId);
-                const selectElevenVoiceEl = document.getElementById('select-eleven-voice');
-                if (selectElevenVoiceEl) selectElevenVoiceEl.value = vId;
-            } else {
-                self.speech.voiceEngine = "elevenlabs";
-                self.speech.elevenVoice = config.voiceId;
-                localStorage.setItem("freja_voice_engine", "elevenlabs");
-                localStorage.setItem("freja_eleven_voice", config.voiceId);
-                const selectElevenVoiceEl = document.getElementById('select-eleven-voice');
-                if (selectElevenVoiceEl) {
-                    const optExists = Array.from(selectElevenVoiceEl.options).some(o => o.value === config.voiceId);
-                    if (optExists) selectElevenVoiceEl.value = config.voiceId;
-                }
-            }
+        // If the persona has a dedicated Edge TTS voice configuration, activate it
+        if (config && config.voiceId && self.speech && self.speech.edgeVoice !== 'off') {
+            const vId = config.voiceId.startsWith('edge:') ? config.voiceId : ("edge:" + config.voiceId);
+            self.speech.edgeVoice = vId;
+            localStorage.setItem("freja_edge_voice", vId);
+            const selectEdgeVoice = document.getElementById('select-edge-voice');
+            if (selectEdgeVoice) selectEdgeVoice.value = vId;
         }
 
         // Visual sound & feedback
@@ -545,7 +514,6 @@ FrejaUIController.prototype.bindEvents = function () {
     wireToggleVisibility('btn-toggle-access-token', 'input-access-token');
     wireToggleVisibility('btn-toggle-key', 'key-gemini_api_key');
     wireToggleVisibility('btn-toggle-claude-key', 'key-claude_api_key');
-    wireToggleVisibility('btn-toggle-eleven-key', 'key-elevenlabs_api_key');
     wireToggleVisibility('btn-toggle-mem0-settings-key', 'key-mem0_api_key');
     wireToggleVisibility('btn-toggle-mem0-key', 'input-mem0-key');
 
@@ -852,19 +820,6 @@ FrejaUIController.prototype.bindEvents = function () {
         });
     }
 
-    // ElevenLabs voice dropdown selection triggers
-    const selectElevenVoice = document.getElementById('select-eleven-voice');
-    const groupElevenCustom = document.getElementById('group-eleven-custom');
-    if (selectElevenVoice && groupElevenCustom) {
-        selectElevenVoice.addEventListener('change', () => {
-            if (selectElevenVoice.value === 'custom') {
-                groupElevenCustom.style.display = 'block';
-            } else {
-                groupElevenCustom.style.display = 'none';
-            }
-        });
-    }
-
     // Sliders change bindings
     const sliderRate = document.getElementById('slider-rate');
     if (sliderRate) {
@@ -920,16 +875,11 @@ FrejaUIController.prototype.bindEvents = function () {
             localStorage.setItem("freja_speech_voiceidx", selectVoice.value);
         }
 
-        const elevenVoiceEl = document.getElementById('select-eleven-voice');
-        const elevenVoice = elevenVoiceEl ? elevenVoiceEl.value : "EXAVITQu4vr4xnSDxMaL";
-        const elevenCustomVoiceEl = document.getElementById('input-eleven-custom-voice');
-        const elevenCustomVoice = elevenCustomVoiceEl ? elevenCustomVoiceEl.value.trim() : "";
+        const edgeVoiceEl = document.getElementById('select-edge-voice');
+        const edgeVoice = edgeVoiceEl ? edgeVoiceEl.value : "edge:en-GB-SoniaNeural";
 
-        localStorage.setItem("freja_eleven_voice", elevenVoice);
-        self.speech.elevenVoice = elevenVoice;
-
-        localStorage.setItem("freja_eleven_custom_voice", elevenCustomVoice);
-        self.speech.elevenCustomVoice = elevenCustomVoice;
+        localStorage.setItem("freja_edge_voice", edgeVoice);
+        self.speech.edgeVoice = edgeVoice;
 
         // Collect all backend & integration keys (#key-*) and tool permission switches
         const backendPayload = {};
@@ -957,9 +907,6 @@ FrejaUIController.prototype.bindEvents = function () {
 
         if (Object.keys(backendPayload).length > 0) {
             await self.saveKeysToServer(backendPayload);
-            if (backendPayload.elevenlabs_api_key) {
-                self.speech.elevenApiKey = "configured";
-            }
             await self.loadKeysFromServer();
             if (typeof self.refreshBackendControlStatus === 'function') {
                 self.refreshBackendControlStatus(true);
@@ -990,7 +937,6 @@ FrejaUIController.prototype.bindEvents = function () {
                     },
                     body: JSON.stringify({
                         freja_gemini_apikey: "",
-                        freja_eleven_apikey: "",
                         freja_mem0_apikey: ""
                     })
                 });

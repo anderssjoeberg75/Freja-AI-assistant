@@ -49,7 +49,6 @@ def test_client_hud_contains_unified_backend_settings():
         "key-freja_ollama_keep_alive",
         "key-gemini_api_key",
         "key-freja_gemini_model",
-        "key-elevenlabs_api_key",
         "key-mem0_api_key",
         "key-freja_allowed_ips",
         "settings-tools-container",
@@ -59,6 +58,8 @@ def test_client_hud_contains_unified_backend_settings():
     for elem_id in required_ids:
         assert f'id="{elem_id}"' in index_html, f"Missing #{elem_id} in unified client/index.html"
     assert 'id="input-backend-url"' not in index_html, "Separate Backend API URL input should be removed"
+    assert 'id="key-elevenlabs_api_key"' not in index_html
+    assert 'id="key-voicestudio_api_key"' not in index_html
 
 
 def test_login_modals_and_pages_removed():

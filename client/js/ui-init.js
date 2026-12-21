@@ -97,49 +97,23 @@ FrejaUIController.prototype.initializeUI = function() {
     if (selectLangQuick) selectLangQuick.value = lang;
     this.speech.setLanguage(lang);
 
-    // Load ElevenLabs API keys & voice configs
-    let elevenKey = localStorage.getItem("freja_eleven_apikey") || "";
-    if (elevenKey === "e4984cf824dd4f39f489d3dd4ed6f22518700d4ad0f9a8077a7915a85b23b81d") {
-        elevenKey = "";
-        localStorage.removeItem("freja_eleven_apikey");
-    }
-    let elevenVoice = localStorage.getItem("freja_eleven_voice");
-    if (!elevenVoice || elevenVoice === "21m00Tcm4TlvDq8ikWAM" || elevenVoice === "EXAVITQu4vr4xnSDxMaL" || elevenVoice === "aSLKtNoVBZlxQEMsnGL2" || elevenVoice.includes("Gunilla") || elevenVoice === "voicestudio:alloy" || elevenVoice === "voicestudio:Jarvis") {
-        elevenVoice = "wDsJlOXPqcvIUKdLXjDs";
-        localStorage.setItem("freja_eleven_voice", elevenVoice);
-        localStorage.setItem("freja_voice_engine", "elevenlabs");
-    }
-    const elevenCustomVoice = localStorage.getItem("freja_eleven_custom_voice") || "";
-
-    const inputElevenKey = document.getElementById('input-eleven-key');
-    if (inputElevenKey) inputElevenKey.value = elevenKey;
-    if (elevenKey) {
-        this.speech.elevenApiKey = elevenKey;
-    }
-
-    if (currentPersonaConfig && currentPersonaConfig.voiceId) {
-        if (currentPersonaConfig.voiceEngine === 'edge' || !currentPersonaConfig.voiceEngine) {
-            elevenVoice = currentPersonaConfig.voiceId.startsWith('edge:') ? currentPersonaConfig.voiceId : ("edge:" + currentPersonaConfig.voiceId);
-        } else if (currentPersonaConfig.voiceEngine === 'voicestudio') {
-            elevenVoice = currentPersonaConfig.voiceId.startsWith('voicestudio:') ? currentPersonaConfig.voiceId : ("voicestudio:" + currentPersonaConfig.voiceId);
+    // Load Edge Neural TTS voice configuration
+    let edgeVoice = localStorage.getItem("freja_edge_voice") || "";
+    const normalizedEdge = edgeVoice.replace(/^edge:/, "");
+    if (edgeVoice !== "off" && !/^[a-z]{2}-[A-Z]{2}-/.test(normalizedEdge)) {
+        if (currentPersonaConfig && currentPersonaConfig.voiceId) {
+            edgeVoice = currentPersonaConfig.voiceId.startsWith("edge:")
+                ? currentPersonaConfig.voiceId
+                : ("edge:" + currentPersonaConfig.voiceId);
         } else {
-            elevenVoice = currentPersonaConfig.voiceId;
+            edgeVoice = "edge:en-GB-SoniaNeural";
         }
+        localStorage.setItem("freja_edge_voice", edgeVoice);
     }
 
-    const selectElevenVoice = document.getElementById('select-eleven-voice');
-    if (selectElevenVoice) selectElevenVoice.value = elevenVoice;
-    this.speech.elevenVoice = elevenVoice;
-
-    const inputElevenCustom = document.getElementById('input-eleven-custom-voice');
-    if (inputElevenCustom) inputElevenCustom.value = elevenCustomVoice;
-    this.speech.elevenCustomVoice = elevenCustomVoice;
-
-    // Toggle custom ElevenLabs voice input group dynamically
-    const groupElevenCustom = document.getElementById('group-eleven-custom');
-    if (groupElevenCustom) {
-        groupElevenCustom.style.display = (elevenVoice === 'custom') ? 'block' : 'none';
-    }
+    const selectEdgeVoice = document.getElementById('select-edge-voice');
+    if (selectEdgeVoice) selectEdgeVoice.value = edgeVoice;
+    this.speech.edgeVoice = edgeVoice;
 
     // Load Mem0 credentials
     const mem0Key = localStorage.getItem("freja_mem0_apikey") || "";

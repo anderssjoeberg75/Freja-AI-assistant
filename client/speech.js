@@ -2,12 +2,12 @@
  * F.R.E.J.A. - Vocal Recognition & Synthesis (STT/TTS) Engine
  * 
  * Provides webkitSpeechRecognition triggers for hands-free operations
- * and synthesizes voice replies using ElevenLabs neural API models (if key provided)
- * or falls back to native Web SpeechSynthesis voices.
+ * and synthesizes voice replies using Microsoft Edge Neural TTS
+ * with automatic fallback to native Web SpeechSynthesis voices.
  */
 
 /**
- * Trims digital leading and trailing silence from synthesized audio buffers (e.g. Edge TTS / VoiceStudio MP3 frames)
+ * Trims digital leading and trailing silence from synthesized audio buffers (e.g. Edge TTS MP3 frames)
  * so that sequential clips and sentences flow seamlessly without robotic dead air.
  */
 function trimAudioSilence(buffer, threshold = 0.005) {
@@ -68,16 +68,15 @@ class FrejaSpeechEngine {
         this.pitch = 1.0;
         this.autoSpeak = true;
         
-        // ElevenLabs API Configurations
-        this.elevenApiKey = localStorage.getItem("freja_eleven_apikey") || "";
-        let savedVoice = localStorage.getItem("freja_eleven_voice");
-        if (!savedVoice || savedVoice === "21m00Tcm4TlvDq8ikWAM" || savedVoice === "EXAVITQu4vr4xnSDxMaL" || savedVoice === "aSLKtNoVBZlxQEMsnGL2" || savedVoice.includes("Gunilla") || savedVoice === "voicestudio:Jarvis") {
-            savedVoice = "wDsJlOXPqcvIUKdLXjDs";
-            localStorage.setItem("freja_eleven_voice", savedVoice);
+        // Edge Neural TTS Configurations
+        let savedVoice = localStorage.getItem("freja_edge_voice") || "";
+        const normalizedVoice = savedVoice.replace(/^edge:/, "");
+        if (savedVoice !== "off" && !/^[a-z]{2}-[A-Z]{2}-/.test(normalizedVoice)) {
+            savedVoice = "edge:en-GB-SoniaNeural";
+            localStorage.setItem("freja_edge_voice", savedVoice);
         }
-        this.elevenVoice = savedVoice;
-        this.elevenCustomVoice = localStorage.getItem("freja_eleven_custom_voice") || "";
-        this.activeElevenNode = null;
+        this.edgeVoice = savedVoice;
+        this.activeAudioNode = null;
         
         // Orchestrator callbacks
         this.speechEndCallback = null;
@@ -87,28 +86,6 @@ class FrejaSpeechEngine {
         
         this.initRecognition();
         this.initVoices();
-        this.checkBackendConfig();
-    }
-
-    /**
-     * Checks if ElevenLabs API key is configured on the backend server.
-     */
-    async checkBackendConfig() {
-        try {
-            const res = await fetch("/api/keys");
-            if (res.ok) {
-                const keys = await res.json();
-                const elevenVal = keys.freja_eleven_apikey || keys.elevenlabs_api_key;
-                if (elevenVal && elevenVal.trim() !== "" && elevenVal !== "e4984cf824dd4f39f489d3dd4ed6f22518700d4ad0f9a8077a7915a85b23b81d") {
-                    this.elevenApiKey = "configured";
-                    console.log("[SPEECH] ElevenLabs neural speech enabled via backend API key.");
-                    return true;
-                }
-            }
-        } catch (e) {
-            console.warn("[SPEECH] Backend ElevenLabs check failed:", e);
-        }
-        return false;
     }
 
     /**
@@ -347,7 +324,7 @@ class FrejaSpeechEngine {
     }
 
     /**
-     * Immediately interrupts any ongoing ElevenLabs or native speech playback (Barge-In).
+     * Immediately interrupts any ongoing neural or native speech playback (Barge-In).
      */
     /**
      * Wraps a playback promise so stopSpeaking() can resolve it. Interrupting playback used to
@@ -385,16 +362,16 @@ class FrejaSpeechEngine {
         this.speechQueue = [];
         this.isDrainingQueue = false;
         this.isSpeaking = false;
-        if (this.activeElevenNode) {
+        if (this.activeAudioNode) {
             try {
-                if (typeof this.activeElevenNode.stopSource === 'function') {
-                    this.activeElevenNode.stopSource();
+                if (typeof this.activeAudioNode.stopSource === 'function') {
+                    this.activeAudioNode.stopSource();
                 } else {
-                    this.activeElevenNode.onended = null;
-                    this.activeElevenNode.stop();
+                    this.activeAudioNode.onended = null;
+                    this.activeAudioNode.stop();
                 }
             } catch (e) {}
-            this.activeElevenNode = null;
+            this.activeAudioNode = null;
         }
         if (this.synth) {
             try {
@@ -412,98 +389,50 @@ class FrejaSpeechEngine {
         console.log(`[SPEECH] Speech output stopped (${reason})`);
     }
 
+    _resolveEdgeVoiceConfig() {
+        const activePreset = localStorage.getItem("freja_persona_preset");
+        const activePersona = window.FREJA_PERSONAS ? window.FREJA_PERSONAS[activePreset] : null;
+        if (this.edgeVoice === 'off') {
+            return { disabled: true, voice: null, pitch: '+0Hz', rate: '+0%' };
+        }
+        const fallbackEnglish = (activePersona && activePersona.id === 'tars')
+            ? 'en-GB-RyanNeural'
+            : 'en-GB-SoniaNeural';
+
+        let candidate = '';
+        if (this.edgeVoice && this.edgeVoice !== 'off') {
+            candidate = this.edgeVoice.replace(/^edge:/, '');
+        }
+        if (!/^[a-z]{2}-[A-Z]{2}-/.test(candidate) && activePersona && activePersona.voiceId) {
+            candidate = String(activePersona.voiceId).replace(/^edge:/, '');
+        }
+        const voice = /^[a-z]{2}-[A-Z]{2}-/.test(candidate) ? candidate : fallbackEnglish;
+        const pitch = (activePersona && activePersona.pitch) || '-2Hz';
+        const rate = (activePersona && activePersona.rate) || '+0%';
+        return { disabled: false, voice, pitch, rate };
+    }
+
     /**
      * Pre-fetches and pre-decodes the audio for a text chunk so it is ready in memory
      * before the previous clip finishes playing, eliminating network pauses between sentences.
      */
     async prepareAudio(text) {
-        const activePreset = localStorage.getItem("freja_persona_preset");
-        const activePersona = window.FREJA_PERSONAS ? window.FREJA_PERSONAS[activePreset] : null;
-
-        let engine = null;
-        if (activePersona && activePersona.voiceEngine) {
-            engine = activePersona.voiceEngine;
-        } else if (this.elevenVoice && (this.elevenVoice.startsWith('voicestudio:') || this.elevenVoice === 'voicestudio')) {
-            engine = 'voicestudio';
-        } else if (this.elevenVoice && (this.elevenVoice.startsWith('edge:') || this.elevenVoice.startsWith('sv-SE-') || this.elevenVoice.startsWith('en-GB-') || this.elevenVoice.startsWith('en-US-'))) {
-            engine = 'edge';
-        } else if (Boolean(this.elevenApiKey) && this.elevenVoice !== 'off') {
-            engine = 'elevenlabs';
-        } else {
-            engine = 'edge';
+        const cfg = this._resolveEdgeVoiceConfig();
+        if (cfg.disabled) {
+            return { type: 'text', text };
         }
 
-        if (engine === 'voicestudio') {
-            let vsVoice = 'Jarvis';
-            if (activePersona && activePersona.voiceEngine === 'voicestudio' && activePersona.voiceId) {
-                vsVoice = activePersona.voiceId.replace('voicestudio:', '');
-            } else if (this.elevenVoice && this.elevenVoice.startsWith('voicestudio:')) {
-                vsVoice = this.elevenVoice.replace('voicestudio:', '');
-            } else if (this.elevenCustomVoice) {
-                vsVoice = this.elevenCustomVoice;
-            }
-
-            const res = await fetch('/api/voicestudio/tts', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ text, voice: vsVoice })
-            });
-            if (!res.ok) throw new Error(`VoiceStudio TTS HTTP ${res.status}`);
-            const arrayBuf = await res.arrayBuffer();
-            if (!soundSynth.initialized) soundSynth.init();
-            soundSynth.resume();
-            const raw = await soundSynth.ctx.decodeAudioData(arrayBuf);
-            return { type: 'audioBuffer', buffer: trimAudioSilence(raw, 0.005) };
-        }
-
-        if (engine === 'edge') {
-            let edgeVoice = 'sv-SE-SofieNeural';
-            if (activePersona && activePersona.voiceEngine === 'edge' && activePersona.voiceId) {
-                edgeVoice = activePersona.voiceId.replace('edge:', '');
-            } else if (this.elevenVoice) {
-                edgeVoice = this.elevenVoice.replace('edge:', '');
-            }
-            const pitch = (activePersona && activePersona.pitch) || (edgeVoice === 'sv-SE-MattiasNeural' ? '-2Hz' : '-6Hz');
-            const rate = (activePersona && activePersona.rate) || (edgeVoice === 'sv-SE-MattiasNeural' ? '+3%' : '-3%');
-
-            const res = await fetch('/api/edge/tts', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ text, voice: edgeVoice, pitch, rate })
-            });
-            if (!res.ok) throw new Error(`Edge TTS HTTP ${res.status}`);
-            const arrayBuf = await res.arrayBuffer();
-            if (!soundSynth.initialized) soundSynth.init();
-            soundSynth.resume();
-            const raw = await soundSynth.ctx.decodeAudioData(arrayBuf);
-            return { type: 'audioBuffer', buffer: trimAudioSilence(raw, 0.005) };
-        }
-
-        if (engine === 'elevenlabs') {
-            const ELEVEN_MODEL = "eleven_flash_v2_5";
-            const voiceId = (activePersona && activePersona.voiceId)
-                ? activePersona.voiceId
-                : (this.elevenVoice === 'custom' ? this.elevenCustomVoice : this.elevenVoice);
-            if (voiceId) {
-                const res = await fetch(`/api/elevenlabs/tts/${voiceId}`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        text,
-                        model_id: ELEVEN_MODEL,
-                        voice_settings: { stability: 0.55, similarity_boost: 0.75 }
-                    })
-                });
-                if (!res.ok) throw new Error(`ElevenLabs TTS HTTP ${res.status}`);
-                const arrayBuf = await res.arrayBuffer();
-                if (!soundSynth.initialized) soundSynth.init();
-                soundSynth.resume();
-                const raw = await soundSynth.ctx.decodeAudioData(arrayBuf);
-                return { type: 'audioBuffer', buffer: trimAudioSilence(raw, 0.005) };
-            }
-        }
-
-        return { type: 'text', text };
+        const res = await fetch('/api/edge/tts', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ text, voice: cfg.voice, pitch: cfg.pitch, rate: cfg.rate })
+        });
+        if (!res.ok) throw new Error(`Edge TTS HTTP ${res.status}`);
+        const arrayBuf = await res.arrayBuffer();
+        if (!soundSynth.initialized) soundSynth.init();
+        soundSynth.resume();
+        const raw = await soundSynth.ctx.decodeAudioData(arrayBuf);
+        return { type: 'audioBuffer', buffer: trimAudioSilence(raw, 0.005) };
     }
 
     /**
@@ -532,7 +461,7 @@ class FrejaSpeechEngine {
             const endPlayback = () => {
                 if (isEnded) return;
                 isEnded = true;
-                if (this.activeElevenNode === source) this.activeElevenNode = null;
+                if (this.activeAudioNode === source) this.activeAudioNode = null;
                 resolve();
             };
 
@@ -547,7 +476,7 @@ class FrejaSpeechEngine {
 
             try {
                 source.start(0);
-                this.activeElevenNode = source;
+                this.activeAudioNode = source;
             } catch (err) {
                 console.error("[SPEECH] playAudioBuffer start error:", err);
                 endPlayback();
@@ -638,60 +567,11 @@ class FrejaSpeechEngine {
         this.isSpeaking = true;
         if (this.cancelEarlySubmit) this.cancelEarlySubmit();   // never submit text heard before Freja spoke
 
-        const activePreset = localStorage.getItem("freja_persona_preset");
-        const activePersona = window.FREJA_PERSONAS ? window.FREJA_PERSONAS[activePreset] : null;
-
-        // Determine voice engine: Active persona configuration takes strict precedence
-        let engine = null;
-        if (activePersona && activePersona.voiceEngine) {
-            engine = activePersona.voiceEngine;
-        } else if (this.elevenVoice && (this.elevenVoice.startsWith('voicestudio:') || this.elevenVoice === 'voicestudio')) {
-            engine = 'voicestudio';
-        } else if (this.elevenVoice && (this.elevenVoice.startsWith('edge:') || this.elevenVoice.startsWith('sv-SE-') || this.elevenVoice.startsWith('en-GB-') || this.elevenVoice.startsWith('en-US-'))) {
-            engine = 'edge';
-        } else if (Boolean(this.elevenApiKey) && this.elevenVoice !== 'off') {
-            engine = 'elevenlabs';
-        } else {
-            engine = 'edge';
+        const cfg = this._resolveEdgeVoiceConfig();
+        if (cfg.disabled) {
+            return this.speakNative(cleanText, wasListening);
         }
-
-        if (engine === 'voicestudio') {
-            let vsVoice = 'Jarvis';
-            if (activePersona && activePersona.voiceEngine === 'voicestudio' && activePersona.voiceId) {
-                vsVoice = activePersona.voiceId.replace('voicestudio:', '');
-            } else if (this.elevenVoice && this.elevenVoice.startsWith('voicestudio:')) {
-                vsVoice = this.elevenVoice.replace('voicestudio:', '');
-            } else if (this.elevenCustomVoice) {
-                vsVoice = this.elevenCustomVoice;
-            }
-            return this.speakVoiceStudio(cleanText, wasListening, vsVoice);
-        }
-
-        if (engine === 'elevenlabs' && !this.elevenApiKey) {
-            engine = 'edge';
-        }
-
-        if (engine === 'edge') {
-            const fallbackEnglish = (activePersona && activePersona.id === 'tars') ? 'en-GB-RyanNeural' : 'en-GB-SoniaNeural';
-            let edgeVoice = fallbackEnglish;
-            if (activePersona && activePersona.voiceEngine === 'edge' && activePersona.voiceId) {
-                edgeVoice = activePersona.voiceId.replace('edge:', '');
-            } else if (this.elevenVoice) {
-                edgeVoice = this.elevenVoice.replace('edge:', '');
-            }
-            if (!/^[a-z]{2}-[A-Z]{2}-/.test(edgeVoice)) {
-                edgeVoice = fallbackEnglish;
-            }
-            const pitch = (activePersona && activePersona.pitch) || (edgeVoice === 'sv-SE-MattiasNeural' ? '-2Hz' : '-2Hz');
-            const rate = (activePersona && activePersona.rate) || (edgeVoice === 'sv-SE-MattiasNeural' ? '+3%' : '+0%');
-            return this.speakEdgeTts(cleanText, wasListening, edgeVoice, pitch, rate);
-        }
-
-        if (engine === 'elevenlabs') {
-            return this.speakElevenLabs(cleanText, wasListening);
-        }
-
-        return this.speakNative(cleanText, wasListening);
+        return this.speakEdgeTts(cleanText, wasListening, cfg.voice, cfg.pitch, cfg.rate);
     }
 
 
@@ -717,123 +597,8 @@ class FrejaSpeechEngine {
     }
 
     /**
-     * Speaks via ElevenLabs. Uses the low-latency eleven_turbo_v2_5 model (multilingual,
-     * incl. Swedish; ~2.4x faster than eleven_multilingual_v2 in measurements) and fetches
-     * all chunks of a long reply in parallel, starting playback as soon as the first is ready.
-     */
-    speakElevenLabs(text, wasListening) {
-        const ELEVEN_MODEL = "eleven_flash_v2_5";
-        return this._interruptible((resolve) => {
-            console.log("[ELEVENLABS] Requesting neural speech synthesis...");
-            document.getElementById('vocal-status').textContent = "SPEAKING";
-            document.getElementById('vocal-status').classList.add('active');
-            if (window.visualizer) {
-                window.visualizer.state = 'SPEAKING';
-            }
-
-            const sessionToken = (this.speechToken = this.speechToken || 1);
-            const activePreset = localStorage.getItem("freja_persona_preset");
-            const activePersona = window.FREJA_PERSONAS ? window.FREJA_PERSONAS[activePreset] : null;
-            const voiceId = (activePersona && activePersona.voiceId)
-                ? activePersona.voiceId
-                : (this.elevenVoice === 'custom' ? this.elevenCustomVoice : this.elevenVoice);
-            const endpoint = `/api/elevenlabs/tts/${voiceId}`;
-
-            const fetchClip = (chunk) => fetch(endpoint, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    text: chunk,
-                    model_id: ELEVEN_MODEL,
-                    voice_settings: { stability: 0.55, similarity_boost: 0.75 }
-                })
-            }).then(async (response) => {
-                if (!response.ok) {
-                    const errText = await response.text();
-                    let errMsg = `HTTP ${response.status}`;
-                    try {
-                        const parsed = JSON.parse(errText);
-                        if (parsed.detail?.code === "quota_exceeded" || parsed.detail?.status === "quota_exceeded") {
-                            errMsg = "ElevenLabs månadskvot är slut (endast 6 tecken kvar)";
-                        } else if (parsed.detail?.message) {
-                            errMsg = parsed.detail.message;
-                        }
-                    } catch (_) {
-                        errMsg = errText;
-                    }
-                    throw new Error(errMsg);
-                }
-                return response.arrayBuffer();
-            });
-
-            const chunks = this.splitForSpeech(text);
-            const clips = chunks.map(fetchClip);   // all requests start now, in parallel
-            clips.forEach(c => c.catch(() => {}));  // errors are handled where each is awaited
-
-            const finishSpeaking = () => {
-                if (!this.speechQueue || this.speechQueue.length === 0) {
-                    this.isSpeaking = false;
-                    document.getElementById('vocal-status').textContent = wasListening ? "LISTENING" : "STANDBY";
-                    if (!wasListening) {
-                        document.getElementById('vocal-status').classList.remove('active');
-                    }
-                    if (window.visualizer) {
-                        window.visualizer.state = wasListening ? 'LISTENING' : 'SLEEPING';
-                    }
-                    if (wasListening && !this.isListening) {
-                        setTimeout(() => this.startListening(), 200);
-                    }
-                }
-                resolve();
-            };
-
-            const playClip = async (index) => {
-                if (this.speechToken !== sessionToken) { resolve(); return; }
-                if (index >= clips.length) { finishSpeaking(); return; }
-                let arrayBuffer;
-                try {
-                    arrayBuffer = await clips[index];
-                } catch (e) {
-                    console.error("[ELEVENLABS] Synthesis failed:", e);
-                    if (window.uiController) {
-                        const isQuota = e.message.includes("månadskvot");
-                        window.uiController.writeLog(isQuota ? `[TTS] ${e.message} — växlar till reservröst` : `ELEVENLABS ERROR: ${e.message.substring(0, 45)}...`, isQuota ? 'warn' : 'err');
-                    }
-                    // Fall back to Edge TTS English neural synthesis
-                    console.log("[ELEVENLABS] Falling back to Edge TTS English neural synthesis");
-                    const activePreset = localStorage.getItem("freja_persona_preset");
-                    const activePersona = window.FREJA_PERSONAS ? window.FREJA_PERSONAS[activePreset] : null;
-                    const fbVoice = (activePersona && activePersona.id === 'tars') ? 'en-GB-RyanNeural' : 'en-GB-SoniaNeural';
-                    const fbPitch = (activePersona && activePersona.pitch) || (fbVoice === 'en-GB-RyanNeural' ? '-2Hz' : '-2Hz');
-                    const fbRate = (activePersona && activePersona.rate) || '+0%';
-                    this.speakEdgeTts(chunks.slice(index).join(' '), wasListening, fbVoice, fbPitch, fbRate).then(resolve);
-                    return;
-                }
-                if (this.speechToken !== sessionToken) { resolve(); return; }
-
-                if (!soundSynth.initialized) {
-                    soundSynth.init();
-                }
-                soundSynth.resume();
-
-                const audioBuffer = await soundSynth.ctx.decodeAudioData(arrayBuffer);
-                const source = soundSynth.ctx.createBufferSource();
-                source.buffer = audioBuffer;
-                // Connect to visualizer AND main outputs
-                source.connect(soundSynth.analyser);
-                source.connect(soundSynth.ctx.destination);
-                source.onended = () => playClip(index + 1);
-                source.start(0);
-                this.activeElevenNode = source;
-            };
-
-            playClip(0);
-        });
-    }
-
-    /**
      * Speaks via Microsoft Edge Neural TTS.
-     * High-fidelity, native Swedish neural voices, zero-cost, unlimited characters.
+     * High-fidelity neural voices, zero-cost, unlimited characters.
      */
     speakEdgeTts(text, wasListening, voice = "en-GB-SoniaNeural", pitch = "-2Hz", rate = "+0%") {
         return this._interruptible((resolve) => {
@@ -923,114 +688,7 @@ class FrejaSpeechEngine {
                 source.connect(soundSynth.ctx.destination);
                 source.onended = () => playClip(index + 1);
                 source.start(0);
-                this.activeElevenNode = source;
-            };
-
-            playClip(0);
-        });
-    }
-
-    /**
-     * Speaks via local VoiceStudio server (192.168.107.15:3900).
-     * Zero-cost, local GPU-accelerated neural TTS.
-     */
-    speakVoiceStudio(text, wasListening, voice = "alloy") {
-        return this._interruptible((resolve) => {
-            console.log(`[VOICESTUDIO] Requesting local speech synthesis (voice: ${voice}) from 192.168.107.15:3900...`);
-            document.getElementById('vocal-status').textContent = "SPEAKING";
-            document.getElementById('vocal-status').classList.add('active');
-            if (window.visualizer) {
-                window.visualizer.state = 'SPEAKING';
-            }
-
-            const sessionToken = (this.speechToken = this.speechToken || 1);
-            const endpoint = `/api/voicestudio/tts`;
-
-            const fetchClip = (chunk) => fetch(endpoint, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    text: chunk,
-                    voice: voice
-                })
-            }).then(async (response) => {
-                if (!response.ok) {
-                    const errText = await response.text();
-                    throw new Error(`HTTP ${response.status}: ${errText}`);
-                }
-                return response.arrayBuffer();
-            });
-
-            // Pre-fetch and pre-decode all chunks into trimmed AudioBuffers in parallel
-            // so playback between sentence clips transitions instantly with 0ms gap
-            const fetchAndDecode = async (chunk) => {
-                const arrayBuffer = await fetchClip(chunk);
-                if (!soundSynth.initialized) soundSynth.init();
-                soundSynth.resume();
-                const rawBuffer = await soundSynth.ctx.decodeAudioData(arrayBuffer);
-                return trimAudioSilence(rawBuffer);
-            };
-
-            const chunks = this.splitForSpeech(text);
-            const decodedClips = chunks.map(fetchAndDecode);
-            decodedClips.forEach(c => c.catch(() => {}));
-
-            const finishSpeaking = () => {
-                if (!this.speechQueue || this.speechQueue.length === 0) {
-                    this.isSpeaking = false;
-                    document.getElementById('vocal-status').textContent = wasListening ? "LISTENING" : "STANDBY";
-                    if (!wasListening) {
-                        document.getElementById('vocal-status').classList.remove('active');
-                    }
-                    if (window.visualizer) {
-                        window.visualizer.state = wasListening ? 'LISTENING' : 'SLEEPING';
-                    }
-                    if (wasListening && !this.isListening) {
-                        setTimeout(() => this.startListening(), 200);
-                    }
-                }
-                resolve();
-            };
-
-            const playClip = async (index) => {
-                if (this.speechToken !== sessionToken) { resolve(); return; }
-                if (index >= decodedClips.length) { finishSpeaking(); return; }
-                let audioBuffer;
-                try {
-                    audioBuffer = await decodedClips[index];
-                } catch (e) {
-                    console.error("[VOICESTUDIO] Synthesis failed:", e);
-                    if (window.uiController) {
-                        window.uiController.writeLog(`VOICESTUDIO ERROR: ${e.message.substring(0, 45)}...`, 'err');
-                    }
-                    console.log("[VOICESTUDIO] Falling back to Edge TTS English neural synthesis");
-                    const activePreset = localStorage.getItem("freja_persona_preset");
-                    const activePersona = window.FREJA_PERSONAS ? window.FREJA_PERSONAS[activePreset] : null;
-                    const fbVoice = (activePersona && activePersona.id === 'tars') ? 'en-GB-RyanNeural' : 'en-GB-SoniaNeural';
-                    const fbPitch = (activePersona && activePersona.pitch) || '-2Hz';
-                    const fbRate = (activePersona && activePersona.rate) || '+0%';
-                    this.speakEdgeTts(chunks.slice(index).join(' '), wasListening, fbVoice, fbPitch, fbRate).then(resolve);
-                    return;
-                }
-                if (this.speechToken !== sessionToken) { resolve(); return; }
-
-                if (!soundSynth.initialized) {
-                    soundSynth.init();
-                }
-                soundSynth.resume();
-
-                try {
-                    const source = soundSynth.ctx.createBufferSource();
-                    source.buffer = audioBuffer;
-                    source.connect(soundSynth.analyser);
-                    source.connect(soundSynth.ctx.destination);
-                    source.onended = () => playClip(index + 1);
-                    source.start(0);
-                    this.activeElevenNode = source;
-                } catch (decodeErr) {
-                    console.error("[VOICESTUDIO] Audio play error:", decodeErr);
-                    playClip(index + 1);
-                }
+                this.activeAudioNode = source;
             };
 
             playClip(0);

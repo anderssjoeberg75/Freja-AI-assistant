@@ -186,30 +186,6 @@ def test_outbound_tools_are_not_enabled_by_default():
         assert f"freja_tool_{key}_allowed" not in defaults
 
 
-# --- #122 / #127: VoiceStudio ---------------------------------------------------------------
-def test_no_voicestudio_key_in_source_and_no_auth_header_without_one(monkeypatch):
-    from backend.routes import voicestudio_proxy as vs
-    src = (PROJECT_ROOT / "backend" / "routes" / "voicestudio_proxy.py").read_text(encoding="utf-8")
-    import re
-    assert not re.search(r'voicestudio_api_key"\)\s*or\s*"[A-Za-z0-9_-]{16,}', src)
-    monkeypatch.setattr(vs, "get_api_key", lambda name, *a, **k: None)
-    _, key = vs._get_voicestudio_config()
-    assert key == ""
-    assert "Authorization" not in vs._auth_headers(key)
-
-
-def test_voicestudio_cache_is_evicted(tmp_path, monkeypatch):
-    from backend.routes import voicestudio_proxy as vs
-    monkeypatch.setattr(vs, "CACHE_DIR", str(tmp_path))
-    monkeypatch.setattr(vs, "MAX_CACHE_FILES", 3)
-    for i in range(6):
-        p = tmp_path / f"{i}.mp3"
-        p.write_bytes(b"x")
-        os.utime(p, (i, i))
-    vs._evict_cache_if_needed()
-    assert sorted(f.name for f in tmp_path.iterdir()) == ["3.mp3", "4.mp3", "5.mp3"]
-
-
 # --- #128: model-chosen numbers ----------------------------------------------------------------
 def test_safe_number_coercion():
     from backend.services.web_agent_service import _safe_int

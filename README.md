@@ -131,7 +131,6 @@ Almost everything is configured in the HUD's **Settings** and stored in `keys.db
 | `freja_llm_provider` | `ollama` (default), `auto`, `auto_gemini` or `gemini`. |
 | `freja_ollama_base_url`, `freja_ollama_model`, `freja_ollama_num_ctx`, `freja_ollama_keep_alive` | Local LLM server settings. |
 | `freja_gemini_apikey`, `freja_gemini_model` | Google Gemini (defaults to `gemini-3.5-flash-lite`). |
-| `elevenlabs_api_key`, `voicestudio_api_key`, `voicestudio_base_url` | Neural TTS: ElevenLabs (`eleven_flash_v2_5`, default voice `wDsJlOXPqcvIUKdLXjDs`), local VoiceStudio (`http://192.168.107.15:3900`), and automatic English Edge TTS fallback (`en-GB-SoniaNeural` / `en-GB-RyanNeural`). |
 | `freja_pfsense_host`, `freja_pfsense_api_key`, `freja_pfsense_verify_ssl`, `freja_pfsense_safe_mode` | pfSense REST API v2 connection and safe-mode dry-run guard (`true` by default; no host or key is shipped). |
 | `freja_unifi_host`, `freja_unifi_api_key`, `freja_unifi_username`, `freja_unifi_password`, `freja_unifi_site`, `freja_unifi_safe_mode` | UniFi Network Controller (`https://localhost:8443` default, Integration API `X-API-KEY` or Classic API login, safe-mode `true` by default). |
 | `freja_reply_language` | `en` (default) or `sv`. |

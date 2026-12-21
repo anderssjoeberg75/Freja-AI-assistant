@@ -42,7 +42,6 @@ from backend.services.telegram_service import telegram_worker_loop
 from backend.routes.settings import router as settings_router
 from backend.routes.search import router as search_router
 from backend.routes.gemini_proxy import router as gemini_router
-from backend.routes.elevenlabs_proxy import router as elevenlabs_router
 from backend.routes.mem0_proxy import router as mem0_router
 from backend.routes.telegram import router as telegram_router
 from backend.routes.chat import router as chat_router
@@ -55,7 +54,6 @@ from backend.routes.auth import router as auth_router
 from backend.routes.projects import router as projects_router
 from backend.routes.web_agent import router as web_agent_router
 from backend.routes.optics import router as optics_router
-from backend.routes.voicestudio_proxy import router as voicestudio_router
 from backend.routes.edge_tts_route import router as edge_tts_router
 
 # Initialize the database schemas
@@ -166,7 +164,6 @@ app.add_middleware(FrejaAuthMiddleware)
 app.include_router(settings_router)
 app.include_router(search_router)
 app.include_router(gemini_router)
-app.include_router(elevenlabs_router)
 app.include_router(mem0_router)
 app.include_router(telegram_router)
 app.include_router(chat_router)
@@ -179,7 +176,6 @@ app.include_router(auth_router)
 app.include_router(projects_router)
 app.include_router(web_agent_router)
 app.include_router(optics_router)
-app.include_router(voicestudio_router)
 app.include_router(edge_tts_router)
 
 # Paths
