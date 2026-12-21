@@ -835,6 +835,7 @@ body {
 }
 
 .dust-orb-stage dust-orb,
+.dust-orb-stage jarvis-orb,
 #freja-orb {
     position: absolute;
     inset: 0;
@@ -845,14 +846,14 @@ body {
     background: transparent !important;
 }
 
-/* Subtle Cosmic / Ember Aura behind the orb */
+/* Deep Holographic Cyan / Sapphire Aura behind the JARVIS orb */
 .orb-ambient-glow {
     position: absolute;
     width: 105%;
     height: 105%;
     border-radius: 50%;
-    background: radial-gradient(circle at 50% 50%, rgba(255, 110, 30, 0.12) 0%, rgba(160, 189, 219, 0.06) 38%, rgba(10, 11, 23, 0.02) 60%, transparent 75%);
-    filter: blur(40px);
+    background: radial-gradient(circle at 50% 46%, rgba(0, 212, 255, 0.24) 0%, rgba(0, 102, 255, 0.13) 38%, rgba(2, 16, 42, 0.04) 62%, transparent 76%);
+    filter: blur(42px);
     pointer-events: none;
     z-index: 1;
     animation: orbGlowPulse 5s ease-in-out infinite alternate;
@@ -2511,7 +2512,9 @@ body.light-mode .knowledge-list div[style*="#ff3b30"],
     box-shadow: 0 0 20px rgba(34, 211, 238, 0.65) !important;
 }
 .hand-control-on dust-orb.hand-hover,
-.hand-control-on dust-orb.hand-snapped {
+.hand-control-on dust-orb.hand-snapped,
+.hand-control-on jarvis-orb.hand-hover,
+.hand-control-on jarvis-orb.hand-snapped {
     outline: none !important;
     box-shadow: none !important;
 }

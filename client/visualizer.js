@@ -1,18 +1,17 @@
 /**
- * F.R.E.J.A. - Dust ORB No.004 Neural Core Visualizer
- * 
- * Replaces the 2D Arc Reactor with the living particle Dust ORB No.004 (from aqualang.pro).
- * Animates up to 200,000 dust specks through GLSL 3.0 shaders, morphing between
- * states (idle, listening, thinking, speaking, alert) with 3D noise folds,
- * dynamic audio-reactive voice modulation, 3D pointer rotation, and pulse waves.
+ * F.R.E.J.A. - JARVIS Holographic Core & Technical Reticle Visualizer Controller
+ *
+ * Bridges Freja's conversational states (SLEEPING, LISTENING, PROCESSING, SPEAKING, ALERT)
+ * and Web Audio frequency analyser to the <jarvis-orb> holographic core (and remains
+ * backward-compatible with <dust-orb>, DustOrbVisualizer, and ArcReactorVisualizer).
  */
 
-class DustOrbVisualizer {
+class JarvisOrbVisualizer {
     constructor(orbElementId = 'freja-orb') {
         this.orbElementId = orbElementId;
         this.orb = document.getElementById(orbElementId) || document.getElementById('freja-orb');
         this._state = 'SLEEPING';
-        this.glowHue = 185;
+        this.glowHue = 194;
         this.audioData = new Uint8Array(128);
         this.speechStartTime = 0;
         this.animating = false;
@@ -20,24 +19,17 @@ class DustOrbVisualizer {
         this.bindEvents();
 
         if (window.customElements) {
-            window.customElements.whenDefined('dust-orb').then(() => {
+            const tagName = (this.orb && this.orb.tagName) ? this.orb.tagName.toLowerCase() : 'jarvis-orb';
+            window.customElements.whenDefined(tagName).then(() => {
                 this.orb = document.getElementById(this.orbElementId) || document.getElementById('freja-orb');
                 this.bindOrbListeners();
                 this.syncCurrentState();
-                const themeHue = window.FrejaTheme ? window.FrejaTheme.getCurrentThemeHue() : (this.glowHue || 188);
+                const themeHue = window.FrejaTheme ? window.FrejaTheme.getCurrentThemeHue() : (this.glowHue || 194);
                 this.setThemeHue(themeHue);
             });
         }
     }
 
-    /**
-     * Map legacy Freja states to Dust Orb states:
-     * 'SLEEPING'   -> 'idle'
-     * 'LISTENING'  -> 'listening'
-     * 'PROCESSING' -> 'thinking'
-     * 'SPEAKING'   -> 'speaking'
-     * 'ALERT'      -> 'agitated'
-     */
     get state() {
         return this._state;
     }
@@ -65,28 +57,24 @@ class DustOrbVisualizer {
             this.speechStartTime = performance.now();
         } else if (this._state === 'ALERT' || this._state === 'ERROR' || this._state === 'AGITATED') {
             targetOrbState = 'agitated';
-        } else {
-            targetOrbState = 'idle';
         }
 
         try {
             if (typeof this.orb.setState === 'function') {
                 this.orb.setState(targetOrbState);
             } else if (window.customElements) {
-                window.customElements.whenDefined('dust-orb').then(() => {
+                const tagName = (this.orb && this.orb.tagName) ? this.orb.tagName.toLowerCase() : 'jarvis-orb';
+                window.customElements.whenDefined(tagName).then(() => {
                     if (this.orb && typeof this.orb.setState === 'function') {
                         this.orb.setState(targetOrbState);
                     }
                 });
             }
         } catch (e) {
-            console.warn('[DUST-ORB] Error setting state:', e);
+            console.warn('[JARVIS-ORB] Error setting state:', e);
         }
     }
 
-    /**
-     * Sets the active theme hue in degrees (0-360).
-     */
     setThemeHue(hue) {
         this.glowHue = hue;
         if (this.orb) {
@@ -94,18 +82,15 @@ class DustOrbVisualizer {
                 this.orb.setHue(hue);
             }
             if (typeof this.orb.setLight === 'function') {
-                this.orb.setLight(0.85);
+                this.orb.setLight(0.88);
             }
         }
     }
 
-    /**
-     * Binds click and state listeners on the orb and its container.
-     */
     bindEvents() {
         const container = document.getElementById('dust-orb-container') || this.orb;
         if (container) {
-            container.addEventListener('click', (e) => {
+            container.addEventListener('click', () => {
                 if (window.soundSynth) {
                     window.soundSynth.playClick();
                 }
@@ -116,17 +101,16 @@ class DustOrbVisualizer {
     }
 
     bindOrbListeners() {
-        if (!this.orb) return;
-        if (this._listenersAttached) return;
+        if (!this.orb || this._listenersAttached) return;
         this._listenersAttached = true;
 
         this.orb.addEventListener('performance', (e) => {
             const s = e.detail;
             const statsEl = document.getElementById('orb-stats');
             if (statsEl && s) {
-                const countStr = s.count ? (s.count >= 1000 ? `${Math.round(s.count / 1000)}k` : s.count) : '80k';
+                const countStr = s.count ? (s.count >= 1000 ? `${Math.round(s.count / 1000)}k` : s.count) : '16k';
                 const fpsStr = s.fps ? `${s.fps} fps` : '60 fps';
-                statsEl.textContent = `${countStr} specks · ${fpsStr}`;
+                statsEl.textContent = `${countStr} particles · ${fpsStr}`;
             }
         });
 
@@ -140,18 +124,12 @@ class DustOrbVisualizer {
         });
     }
 
-    /**
-     * Triggers a momentary impulse pulse wave on the dust orb.
-     */
     triggerReaction() {
         if (this.orb && typeof this.orb.pulse === 'function') {
             this.orb.pulse();
         }
     }
 
-    /**
-     * Starts the audio analysis and rendering loop for voice reactivity.
-     */
     startAnimation() {
         if (this.animating) return;
         this.animating = true;
@@ -161,9 +139,9 @@ class DustOrbVisualizer {
 
             if (this.orb && typeof this.orb.setVoiceLevel === 'function') {
                 let voiceLevel = 0;
+                let hasRealSpectrum = false;
 
                 if (this._state === 'SPEAKING' || this._state === 'LISTENING') {
-                    // 1. Try real Web Audio analyser frequencies
                     if (window.soundSynth && window.soundSynth.initialized && window.soundSynth.analyser) {
                         window.soundSynth.analyser.getByteFrequencyData(this.audioData);
                         let sum = 0;
@@ -172,18 +150,30 @@ class DustOrbVisualizer {
                         }
                         const avg = sum / this.audioData.length;
                         if (avg > 2) {
-                            voiceLevel = Math.min(1.0, (avg / 110) * 1.4);
+                            voiceLevel = Math.min(1.0, (avg / 105) * 1.45);
+                            hasRealSpectrum = true;
+                            if (typeof this.orb.setSpectrum === 'function') {
+                                this.orb.setSpectrum(this.audioData);
+                            }
                         }
                     }
 
-                    // 2. If speaking and no analyser signal (e.g., native browser speechSynthesis),
-                    // simulate natural human speech cadence with syllabic pauses
                     if (this._state === 'SPEAKING' && voiceLevel === 0) {
                         const t = (performance.now() - this.speechStartTime) / 1000;
                         const word = Math.sin(t * 1.8) > -0.3;
                         if (word) {
                             voiceLevel = Math.max(0, Math.sin(t * 24) * 0.5 + Math.sin(t * 11) * 0.4);
                         }
+                    }
+
+                    if (!hasRealSpectrum && voiceLevel > 0 && typeof this.orb.setSpectrum === 'function') {
+                        const t = performance.now() / 1000;
+                        for (let i = 0; i < this.audioData.length; i++) {
+                            this.audioData[i] = Math.max(0, Math.min(255, Math.round(
+                                voiceLevel * 185 * (0.5 + 0.5 * Math.sin(t * 16 + i * 0.45))
+                            )));
+                        }
+                        this.orb.setSpectrum(this.audioData);
                     }
                 }
 
@@ -206,7 +196,8 @@ class DustOrbVisualizer {
     }
 }
 
-// Retain ArcReactorVisualizer as an alias so existing code paths maintain full compatibility
-const ArcReactorVisualizer = DustOrbVisualizer;
+const DustOrbVisualizer = JarvisOrbVisualizer;
+const ArcReactorVisualizer = JarvisOrbVisualizer;
+window.JarvisOrbVisualizer = JarvisOrbVisualizer;
 window.DustOrbVisualizer = DustOrbVisualizer;
 window.ArcReactorVisualizer = ArcReactorVisualizer;
