@@ -13,6 +13,15 @@ Status: `todo · in-progress · review · blocked · done` · Priority: `P1 · P
 
 ## Active
 
+### [T-130] Linux desktop control (same abilities as Windows)
+- Owner: antigravity
+- Status: review
+- Priority: P2
+- Created-by: claude
+- Files: `backend/services/desktop_linux.py` (new), `backend/services/tool_registry/linux.py` (new), `backend/services/desktop_service.py`, `backend/services/desktop_files.py`, `backend/services/tool_registry/desktop.py`, `backend/services/system_context.py`, `backend/routes/tools.py`, `client/js/ui-tools.js`, `client/gemini.js`, `tests/test_desktop_linux.py` (new), `README.md`
+- Spec: When Freja's backend runs on Linux (X11), `desktop_state`/`desktop_action`/`run_desktop_agent`/`manage_files` work there too (AT-SPI elements, xdotool/wmctrl input and windows, .desktop apps). Two new tools: `run_shell` (bash, confirmed per call like `run_powershell`) and `run_linux_command` (open_app/open_url/open_folder/run_cmd mirroring `run_windows_command`, same gates). The shell-escape rules gained a Linux profile (terminal/run shortcuts, VT switch, SysRq, lock, typing into terminals/launchers, interpreter-backed menu entries); manage_files refuses Linux autorun targets and strips exec bits on copy. The system context tells the model which OS tools fit the backend host. Verified end-to-end under Xvfb + openbox + AT-SPI (GTK app: typed, clicked, saved; agent loop; blocks fired). Wayland is refused. Also fixed 3 stale tests that already failed on main (Gemini function role per af8c6ff, heartbeat response shape and state leak). Suite: 881 passed, 6 skipped.
+- ▶ Antigravity prompt: "On a Linux machine with an Xorg session (Ubuntu: 'Ubuntu on Xorg'), install `sudo apt install xdotool wmctrl x11-utils python3-gi gir1.2-atspi-2.0`, create the venv with `--system-site-packages`, start Freja from a terminal inside the graphical session, enable desktop_state, desktop_action, run_desktop_agent, run_linux_command and run_shell in the HUD permissions, then ask Freja: 'Öppna Textredigeraren och skriv en inköpslista', 'Vilka fönster är öppna?', 'Kör df -h' (must use run_linux_command run_cmd) and 'Kör ls -la i bash' (must show the confirm dialog). Confirm Ctrl+Alt+T and typing into a terminal are refused. Report results on this task."
+
 ### [T-129] Scheduled audit 2026-12-17: 3 P1 fixes (#154-#156) + 7 issues
 - Owner: claude
 - Status: done

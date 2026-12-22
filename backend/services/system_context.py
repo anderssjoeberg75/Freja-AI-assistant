@@ -65,6 +65,24 @@ def _enabled_tool_names() -> list:
         return []
 
 
+def computer_tools_directive(platform_name: str = None) -> str:
+    """Which computer-control tools fit the OS Freja's backend actually runs on. Those tools
+    act on the backend host, so this comes from the backend process itself."""
+    import sys as _sys
+    plat = (platform_name or _sys.platform).lower()
+    if plat.startswith("linux"):
+        host, native = "Linux", "'run_linux_command' (open apps/URLs/folders, read-only queries) and 'run_shell' (bash)"
+        other = "'run_windows_command' and 'run_powershell' do not work here"
+    elif plat.startswith(("win", "nt")):
+        host, native = "Windows", "'run_windows_command' (open apps/URLs/folders, read-only queries) and 'run_powershell'"
+        other = "'run_linux_command' and 'run_shell' do not work here"
+    else:
+        host, native, other = plat, "none of the OS-specific tools", "desktop control is unavailable"
+    return (f"- DIRECTIVE: Tools that act on a computer run on the backend server host, which runs {host}. "
+            f"Use {native}; {other}. 'desktop_state', 'desktop_action', 'run_desktop_agent' and "
+            "'manage_files' work on both Windows and Linux.")
+
+
 def build_backend_context_block(provider_status: dict, client_status: dict = None,
                                  client_os: str = "Unknown") -> str:
     """Renders the backend configuration block.
@@ -114,6 +132,7 @@ def build_backend_context_block(provider_status: dict, client_status: dict = Non
         f"- Backend server host: '{client_status.get('hostname') or 'unknown'}' (OS: {backend_os}).",
         f"- Web client host: '{client_status.get('client_hostname') or 'unknown'}' (OS: {client_os}).",
         f"- Integrations: {integrations}.",
+        computer_tools_directive(),
         f"- Permanently allowed tools: {', '.join(enabled_tools) if enabled_tools else 'none'}.",
         "- DIRECTIVE: These facts are authoritative - never guess or invent them. If Anders asks which AI "
         "model, provider or machine you are running on, or how the backend is configured, answer from this "

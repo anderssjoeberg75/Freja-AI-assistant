@@ -39,10 +39,19 @@ _SECRET_SUFFIXES = (".env", ".key", ".pem", ".p12", ".pfx", ".kdbx", ".ppk", ".k
 _AUTORUN_SUFFIXES = (".ps1", ".psm1", ".psd1", ".ps1xml", ".psc1", ".bat", ".cmd", ".vbs", ".vbe",
                      ".js", ".jse", ".wsf", ".wsh", ".wsc", ".sct", ".hta", ".lnk", ".url", ".scr",
                      ".pif", ".com", ".exe", ".msi", ".reg", ".inf", ".scf", ".cpl", ".appref-ms",
-                     ".settingcontent-ms", ".pyz", ".pyzw", ".pyc", ".xll", ".docm", ".xlsm")
+                     ".settingcontent-ms", ".pyz", ".pyzw", ".pyc", ".xll", ".docm", ".xlsm",
+                     # Linux: shell scripts, launchers (.desktop runs its Exec line), packages,
+                     # self-running images and systemd units.
+                     ".sh", ".bash", ".zsh", ".fish", ".ksh", ".csh", ".desktop", ".run",
+                     ".appimage", ".service", ".timer", ".socket", ".path", ".so", ".deb",
+                     ".rpm", ".snap", ".flatpakref", ".flatpak", ".bin")
 _ALLOWED_ENCODINGS = frozenset({"utf-8", "utf-8-sig", "utf-16", "utf-16-le", "utf-16-be", "ascii"})
 # Folders whose content runs automatically (PowerShell profiles, Startup).
-_AUTORUN_DIR_NAMES = {"windowspowershell", "powershell", "startup", "start menu"}
+_AUTORUN_DIR_NAMES = {"windowspowershell", "powershell", "startup", "start menu",
+                      # Linux: ~/bin is on PATH (a file named 'ls' there shadows the real one),
+                      # autostart/systemd folders run their contents at login.
+                      "bin", "autostart", "systemd"}
+_EXEC_BITS = 0o111
 _URI_SCHEME = re.compile(r"^[a-z][a-z0-9+.-]+:", re.IGNORECASE)
 _DRIVE = re.compile(r"^[a-z]:", re.IGNORECASE)
 
@@ -112,7 +121,7 @@ def resolve_user_path(raw: str) -> Path:
     return resolved
 
 
-def _check_writable(path: Path) -> None:
+def _check_writable(path: Path, *, check_executable: bool = True) -> None:
     """Extra checks for a path that will be created or changed (#151)."""
     if path.name.lower().endswith(_AUTORUN_SUFFIXES):
         raise FileAccessError(f"Writing script or executable files ('{path.name}') is not allowed.")
@@ -123,6 +132,29 @@ def _check_writable(path: Path) -> None:
     for part in parts[:-1]:
         if part.lower() in _AUTORUN_DIR_NAMES:
             raise FileAccessError(f"'{part}' holds start-up scripts and cannot be changed.")
+    # Linux/macOS: an existing executable (a script or program without a telling extension)
+    # must not be rewritten or appended to - the next run would execute the new content.
+    if check_executable and os.name != "nt":
+        try:
+            if path.is_file() and path.stat().st_mode & _EXEC_BITS:
+                raise FileAccessError(f"'{path.name}' is an executable file and cannot be changed.")
+        except OSError:
+            pass
+
+
+def _strip_exec_bits(root: Path) -> None:
+    """Copies must not create runnable files: on Linux/macOS copy2/copytree keep the source's
+    mode, so a copied program or script would stay executable."""
+    if os.name == "nt":
+        return
+    paths = [root] if root.is_file() else [Path(d) / f for d, _, files in os.walk(root) for f in files]
+    for path in paths:
+        try:
+            mode = path.stat().st_mode
+            if mode & _EXEC_BITS:
+                os.chmod(path, mode & ~_EXEC_BITS)
+        except OSError as exc:
+            logger.warning("[FILES] Could not clear the executable bit on %s: %s", path, exc)
 
 
 def _check_tree(root: Path, *, writable: bool) -> None:
@@ -139,7 +171,9 @@ def _check_tree(root: Path, *, writable: bool) -> None:
                 raise FileAccessError(f"'{entry}' is a link or junction; folders containing links cannot be copied or moved.")
             vetted = resolve_user_path(str(entry))
             if writable and vetted.is_file():
-                _check_writable(vetted)
+                # Sources are only read (copies lose the exec bit), so the "existing executable"
+                # rule, which protects files being changed, does not apply to them.
+                _check_writable(vetted, check_executable=False)
 
 
 def _display(path: Path) -> str:
@@ -286,9 +320,11 @@ def _run(action, target: Path, destination, content, encoding, overwrite) -> dic
         if _tree_size(target) > MAX_COPY_BYTES:
             return {"error": "The folder is too large to copy (limit 500 MB)."}
         shutil.copytree(target, dest, dirs_exist_ok=overwrite)
+        _strip_exec_bits(dest)
     else:
         if target.stat().st_size > MAX_COPY_BYTES:
             return {"error": "The file is too large to copy (limit 500 MB)."}
         shutil.copy2(target, dest)
+        _strip_exec_bits(dest)
     verb = "Moved" if action == "move" else "Copied"
     return {"status": "success", "path": _display(dest), "message": f"{verb} {target} to {dest}."}

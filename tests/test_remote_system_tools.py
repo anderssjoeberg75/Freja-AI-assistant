@@ -269,8 +269,11 @@ async def test_run_windows_command_open_app_blocks_file_scheme():
         assert "Security error" in result["error"]
 
 
-def test_client_heartbeat_flow(db_token):
+def test_client_heartbeat_flow(db_token, monkeypatch):
+    from backend.routes import settings as settings_route
     from backend.routes.settings import get_client_status
+    # The heartbeat time is module state; an earlier test's heartbeat must not leak in.
+    monkeypatch.setattr(settings_route, "LAST_HEARTBEAT_TIME", 0.0)
     
     client = TestClient(app)
     
@@ -283,7 +286,8 @@ def test_client_heartbeat_flow(db_token):
     headers = {"X-Freja-Token": db_token, "User-Agent": "Pytest-Agent"}
     response = client.post("/api/client/heartbeat", headers=headers)
     assert response.status_code == 200
-    assert response.json() == {"status": "ok"}
+    # The heartbeat also carries pending pfSense/UniFi alerts for the HUD.
+    assert response.json()["status"] == "ok"
     
     # 3. Check client status again, it must be active now
     status = get_client_status()

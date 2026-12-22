@@ -98,7 +98,7 @@ def _is_git_push(name: str, args: dict) -> bool:
 
 # Tools that run arbitrary commands on the user's computer. Like git push, every call needs a
 # fresh one-time grant; "Allow always" never covers them.
-ALWAYS_CONFIRM_TOOLS = {"run_powershell"}
+ALWAYS_CONFIRM_TOOLS = {"run_powershell", "run_shell"}
 
 
 def call_action(args: dict) -> str:
@@ -132,6 +132,7 @@ def has_conflicting_action(args: dict) -> bool:
 # an arbitrary .exe (#119).
 PER_CALL_ACTIONS = {
     "run_windows_command": {"open_app"},
+    "run_linux_command": {"open_app"},
     "desktop_action": {"type", "shortcut"},
 }
 
@@ -191,6 +192,7 @@ def _grant_key(name: str, args: dict) -> str:
 # or deleting files; each changing action has its own key.
 SEPARATELY_GATED_ACTIONS = {
     "run_windows_command": {"run_cmd"},
+    "run_linux_command": {"run_cmd"},
     "manage_files": {"write", "append", "mkdir", "delete", "move", "copy"},
 }
 

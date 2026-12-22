@@ -29,7 +29,10 @@ import io
 import logging
 import os
 import re
+import shutil
+import signal
 import subprocess
+import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -53,6 +56,8 @@ POWERSHELL_TIMEOUT_MAX = 120
 POWERSHELL_MAX_OUTPUT = 20000
 
 WINDOWS_ONLY_ERROR = "Desktop control is only available when Freja runs on Windows."
+UNSUPPORTED_OS_ERROR = "Desktop control is only available when Freja runs on Windows or Linux."
+LINUX_ONLY_SHELL_ERROR = "run_shell runs bash and is only available when Freja runs on Linux. On Windows use run_powershell."
 MISSING_UIA_ERROR = (
     "Desktop control needs the 'uiautomation' package. Install it on the Freja computer with "
     "'pip install uiautomation' (it is listed in requirements.txt) and restart Freja."
@@ -147,6 +152,135 @@ def is_shell_app_name(name: str) -> bool:
 def looks_like_command_line(text: str) -> bool:
     s = text or ""
     return bool(_COMMAND_LINE_START.match(s) or _SHELL_LAUNCH_PHRASE.search(s))
+
+
+# --- Linux counterparts of the shell-escape rules above --------------------------------
+# Terminal emulators, shells and interpreters. Process names come from /proc/<pid>/exe.
+LINUX_SHELL_PROCESSES = frozenset({
+    "gnome-terminal-server", "gnome-terminal", "kgx", "gnome-console", "ptyxis", "konsole",
+    "xterm", "uxterm", "xfce4-terminal", "mate-terminal", "lxterminal", "qterminal",
+    "terminator", "tilix", "alacritty", "kitty", "wezterm", "wezterm-gui", "foot", "urxvt",
+    "rxvt", "st", "sakura", "guake", "tilda", "yakuake", "terminology", "cool-retro-term",
+    "deepin-terminal", "blackbox", "contour", "ghostty",
+    "bash", "sh", "dash", "zsh", "fish", "ksh", "tcsh", "csh",
+})
+# Interpreters. Not counted as shell *windows* (many Linux GUI apps run on python3, and a REPL
+# always sits inside a terminal window, which is blocked), but a menu entry whose Exec line
+# starts one runs arbitrary code, so launch_app refuses those.
+LINUX_INTERPRETERS = frozenset({"python", "python2", "python3", "node", "nodejs", "perl", "ruby",
+                                "lua", "php", "tclsh", "wish", "gjs", "osascript"})
+
+
+def linux_program_is_shell(program: str) -> bool:
+    """True for a terminal, shell or interpreter program name (python3.12 -> python3)."""
+    name = (program or "").strip().lower()
+    base = re.sub(r"[0-9.]+$", "", name)
+    return (name in LINUX_SHELL_PROCESSES or name in LINUX_INTERPRETERS
+            or base in LINUX_INTERPRETERS or base in LINUX_SHELL_PROCESSES)
+LINUX_SHELL_APP_MARKERS = ("terminal", "konsole", "xterm", "console", "bash", "zsh", "shell",
+                           "kitty", "alacritty", "tilix", "terminator", "guake",
+                           "yakuake", "tilda", "wezterm", "foot", "ptyxis", "ghostty",
+                           "kör kommando", "run command", "uxterm", "urxvt")
+# Ctrl+Alt+T opens a terminal (Ubuntu, Mint, KDE); Alt+F2 opens a run-a-command dialog
+# (GNOME, KDE KRunner, Xfce); Super+R and Super+Enter open a terminal/launcher in tiling setups.
+LINUX_SHELL_SHORTCUTS = frozenset({
+    "ctrl+alt+t", "alt+f2", "alt+space", "super+r", "super+enter", "super+return",
+    "super+t", "ctrl+alt+enter",
+})
+# Lock, log out, kill the X server, switch to a text console (a login prompt), magic SysRq.
+LINUX_BLOCKED_SHORTCUTS = frozenset({
+    "ctrl+alt+delete", "ctrl+alt+del", "super+l", "ctrl+alt+l", "ctrl+alt+backspace",
+    "ctrl+alt+end", "ctrl+alt+insert", "super+escape",
+    *{f"ctrl+alt+f{i}" for i in range(1, 13)},
+})
+# Launchers and file managers: typing a command or a script path there and pressing Enter
+# runs it (GNOME's Alt+F2 dialog belongs to gnome-shell, KDE's to krunner/plasmashell).
+LINUX_LAUNCHER_PROCESSES = frozenset({
+    "gnome-shell", "krunner", "plasmashell", "xfce4-appfinder", "rofi", "dmenu", "wofi",
+    "ulauncher", "albert", "synapse", "kupfer", "nautilus", "dolphin", "thunar", "nemo",
+    "caja", "pcmanfm", "pcmanfm-qt", "spacefm", "krusader",
+})
+_LINUX_COMMAND_LINE_START = re.compile(
+    r"^\s*[\"']?(?:[~./][^\s]*/)?(?:sudo|su|pkexec|doas|bash|sh|dash|zsh|fish|ksh|csh|tcsh|"
+    r"nohup|setsid|xterm|gnome-terminal|konsole|kgx|xfce4-terminal|alacritty|kitty|"
+    r"python[0-9.]*|perl|ruby|node|php|lua|curl|wget|nc|ncat|netcat|socat|ssh|scp|rm|dd|mkfs[.a-z0-9]*|"
+    r"chmod|chown|crontab|systemctl|apt|apt-get|dpkg|snap|flatpak|pip[0-9.]*|"
+    r"xdg-open|gio|gtk-launch|busybox|xargs|pkill|killall|"
+    r"shutdown|reboot|poweroff|passwd|useradd|usermod|visudo|iptables|nft)"
+    r"(?=[\s\"';|&<>]|$)"
+    r"|^\s*(?:\./|~/|/)[^\s]*\.(?:sh|bash|run|appimage|py|pl|rb|desktop)(?:\s|$)",
+    re.IGNORECASE,
+)
+# A command smuggled into longer text: $(...), a pipe into a shell or interpreter, &&, or a #! line.
+_LINUX_SHELL_SYNTAX = re.compile(r"(\$\(|\|\s*(?:sh|bash|zsh|dash|python[0-9.]*|perl)\b|&&|^#!)", re.MULTILINE)
+_LINUX_SHELL_LAUNCH_PHRASE = re.compile(r"\b(?:terminal|konsole|xterm|run\s+command|kör\s+kommando)\b",
+                                        re.IGNORECASE)
+
+
+def linux_looks_like_command_line(text: str) -> bool:
+    s = text or ""
+    return bool(_LINUX_COMMAND_LINE_START.match(s) or _LINUX_SHELL_SYNTAX.search(s)
+                or _LINUX_SHELL_LAUNCH_PHRASE.search(s))
+
+
+def _combo_matches(shortcut: str, blocked: frozenset) -> bool:
+    parts = set(normalize_shortcut(shortcut).split("+"))
+    aliases = {"win": "super", "windows": "super", "meta": "super", "cmd": "super", "command": "super",
+               "control": "ctrl", "del": "delete", "return": "enter", "esc": "escape"}
+    parts = {aliases.get(p, p) for p in parts}
+    return any({aliases.get(p, p) for p in b.split("+")} == parts for b in blocked)
+
+
+class PlatformProfile:
+    """The OS-specific half of desktop control's safety rules and wording."""
+
+    def __init__(self, name, shell_tool, app_menu, shell_processes, shell_app_markers,
+                 shell_shortcuts, blocked_shortcuts, launcher_processes, command_line_check):
+        self.name = name
+        self.shell_tool = shell_tool
+        self.app_menu = app_menu
+        self.shell_processes = shell_processes
+        self.shell_app_markers = shell_app_markers
+        self.shell_shortcuts = shell_shortcuts
+        self.blocked_shortcuts = blocked_shortcuts
+        self.launcher_processes = launcher_processes
+        self.command_line_check = command_line_check
+
+    def is_shell_process(self, process: str) -> bool:
+        return (process or "").strip().lower() in self.shell_processes
+
+    def is_shell_app_name(self, name: str) -> bool:
+        low = (name or "").strip().lower()
+        return any(re.search(r"(?<![a-z])" + re.escape(m) + r"(?![a-z])", low) for m in self.shell_app_markers)
+
+    def is_blocked_shortcut(self, shortcut: str) -> bool:
+        if self.name == "windows":
+            return is_blocked_shortcut(shortcut)
+        parts = set(normalize_shortcut(shortcut).split("+"))
+        if parts & {"sysrq"} or ("alt" in parts and parts & {"printscreen", "prtsc"}):
+            return True
+        if {"ctrl", "alt"} <= parts and parts & {"delete", "del"}:
+            return True
+        return _combo_matches(shortcut, self.blocked_shortcuts)
+
+    def is_shell_shortcut(self, shortcut: str) -> bool:
+        if self.name == "windows":
+            return normalize_shortcut(shortcut) in self.shell_shortcuts
+        return _combo_matches(shortcut, self.shell_shortcuts)
+
+    def looks_like_command_line(self, text: str) -> bool:
+        return self.command_line_check(text)
+
+
+WINDOWS_PROFILE = PlatformProfile(
+    "windows", "run_powershell", "Start menu", SHELL_PROCESSES, SHELL_APP_MARKERS,
+    SHELL_SHORTCUTS, BLOCKED_SHORTCUTS, _LAUNCHER_PROCESSES, looks_like_command_line,
+)
+LINUX_PROFILE = PlatformProfile(
+    "linux", "run_shell", "application menu", LINUX_SHELL_PROCESSES, LINUX_SHELL_APP_MARKERS,
+    LINUX_SHELL_SHORTCUTS, LINUX_BLOCKED_SHORTCUTS, LINUX_LAUNCHER_PROCESSES,
+    linux_looks_like_command_line,
+)
 
 # Virtual desktop operations through the built-in Windows shortcuts (no COM needed).
 VIRTUAL_DESKTOP_SHORTCUTS = {
@@ -258,6 +392,9 @@ def parse_point(value: Any, name: str = "loc") -> tuple[int, int]:
 def format_desktop_state(state: dict) -> str:
     """Compact text rendering of a state snapshot for an LLM prompt."""
     lines = []
+    if state.get("platform"):
+        os_name = {"linux": "Linux (keys: 'super' is the Windows/Super key)", "windows": "Windows"}
+        lines.append(f"Operating system: {os_name.get(state['platform'], state['platform'])}")
     active = state.get("active_window") or {}
     lines.append(f"Active window: {active.get('name') or '(desktop)'}"
                  + (f" [{active.get('process')}]" if active.get("process") else ""))
@@ -276,6 +413,8 @@ def format_desktop_state(state: dict) -> str:
         lines.append(f"  [{el['id']}] {el['type']} | {el.get('name') or '-'}{value} | {el['x']},{el['y']}")
     if state.get("truncated"):
         lines.append("  (list truncated)")
+    if state.get("elements_note"):
+        lines.append(f"Note: {state['elements_note']}")
     return "\n".join(lines)
 
 
@@ -293,6 +432,11 @@ class _WindowsBackend:
             ctypes.windll.shcore.SetProcessDpiAwareness(2)  # coordinates in physical pixels
         except Exception:
             pass
+
+    platform = "windows"
+
+    def platform_name(self) -> str:
+        return "windows"
 
     # --- screen / cursor ---
     def screen_bounds(self) -> tuple[int, int, int, int]:
@@ -525,6 +669,63 @@ async def run_powershell(command: str, timeout: int = POWERSHELL_TIMEOUT_DEFAULT
 
 
 # ---------------------------------------------------------------------------
+# Linux shell (bash) - the counterpart of run_powershell
+# ---------------------------------------------------------------------------
+SHELL_TIMEOUT_DEFAULT = POWERSHELL_TIMEOUT_DEFAULT
+SHELL_TIMEOUT_MAX = POWERSHELL_TIMEOUT_MAX
+
+
+def run_shell_sync(command: str, timeout: int) -> tuple[str, int]:
+    """Runs one bash command in the user's home directory, without login/rc files, in its
+    own process group so a timeout stops everything it started."""
+    if not sys.platform.startswith("linux"):
+        return LINUX_ONLY_SHELL_ERROR, 1
+    bash = shutil.which("bash") or "/bin/bash"
+    env = dict(os.environ, LC_ALL=os.environ.get("LC_ALL") or "C.UTF-8")
+    try:
+        proc = subprocess.Popen(
+            [bash, "--noprofile", "--norc", "-c", command],
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+            cwd=os.path.expanduser("~"), env=env, start_new_session=True,
+        )
+    except Exception as exc:
+        return f"Could not run bash: {type(exc).__name__}: {exc}", 1
+    try:
+        out, _ = proc.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            proc.kill()
+        proc.communicate()
+        return f"The command did not finish within {timeout} seconds and was stopped.", 1
+    return (out or b"").decode("utf-8", errors="replace"), proc.returncode
+
+
+async def run_shell(command: str, timeout: int = SHELL_TIMEOUT_DEFAULT) -> dict:
+    command = (command or "").strip()
+    if not command:
+        return {"error": "The 'command' parameter is required."}
+    timeout = max(1, min(SHELL_TIMEOUT_MAX, _coerce_int(timeout, SHELL_TIMEOUT_DEFAULT) or SHELL_TIMEOUT_DEFAULT))
+    if not sys.platform.startswith("linux"):
+        return {"error": LINUX_ONLY_SHELL_ERROR}
+    logger.info("[DESKTOP] Running bash command (timeout %ss): %s", timeout, command[:200])
+    output, code = await asyncio.to_thread(run_shell_sync, command, timeout)
+    try:
+        from backend.services.codex_service import redact_secrets
+        output = redact_secrets(output)
+    except Exception:
+        pass
+    truncated = len(output) > POWERSHELL_MAX_OUTPUT
+    logger.info("[DESKTOP] bash finished with exit code %s (%d chars output).", code, len(output))
+    return {
+        "status": "success" if code == 0 else "error",
+        "exit_code": code,
+        "output": output[:POWERSHELL_MAX_OUTPUT] + ("\n[output truncated]" if truncated else ""),
+    }
+
+
+# ---------------------------------------------------------------------------
 # Controller
 # ---------------------------------------------------------------------------
 class DesktopController:
@@ -540,6 +741,7 @@ class DesktopController:
         self._elements_at = 0.0
         self._init_lock = threading.Lock()
         self._typed_buffer = ""
+        self._profile_cache: Optional[PlatformProfile] = None
 
     # --- backend plumbing ---
     def _uia_thread_init(self):
@@ -552,8 +754,14 @@ class DesktopController:
     def _make_backend(self):
         if self._backend_factory is not None:
             return self._backend_factory()
+        if sys.platform.startswith("linux"):
+            from backend.services.desktop_linux import LinuxBackend, LinuxDesktopError
+            try:
+                return LinuxBackend()
+            except LinuxDesktopError as exc:
+                raise DesktopError(str(exc))
         if os.name != "nt":
-            raise DesktopError(WINDOWS_ONLY_ERROR)
+            raise DesktopError(UNSUPPORTED_OS_ERROR)
         try:
             return _WindowsBackend()
         except ImportError:
@@ -568,7 +776,15 @@ class DesktopController:
 
     async def _call(self, fn_name: str, *args):
         def _run():
-            return getattr(self._get_backend(), fn_name)(*args)
+            try:
+                return getattr(self._get_backend(), fn_name)(*args)
+            except DesktopError:
+                raise
+            except Exception as exc:
+                # The Linux backend reports missing tools/sessions with its own exception type.
+                if type(exc).__name__ == "LinuxDesktopError":
+                    raise DesktopError(str(exc))
+                raise
         if self._run_inline:
             return _run()
         if self._executor is None:
@@ -576,14 +792,59 @@ class DesktopController:
                                                 initializer=self._uia_thread_init)
         return await asyncio.get_running_loop().run_in_executor(self._executor, _run)
 
+    async def _profile(self) -> PlatformProfile:
+        """Safety rules for the backend's OS. Backends say which OS they drive; anything that
+        does not (test doubles of the Windows backend) gets the Windows rules."""
+        if self._profile_cache is None:
+            backend = await self._ensure_backend()
+            name = getattr(backend, "platform", None)
+            self._profile_cache = LINUX_PROFILE if name == "linux" else WINDOWS_PROFILE
+        return self._profile_cache
+
+    async def _ensure_backend(self):
+        """Creates the backend on the desktop thread (UI Automation must live there)."""
+        if self._run_inline:
+            return self._get_backend()
+        if self._executor is None:
+            self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="freja-uia",
+                                                initializer=self._uia_thread_init)
+        try:
+            return await asyncio.get_running_loop().run_in_executor(self._executor, self._get_backend)
+        except Exception as exc:
+            if type(exc).__name__ == "LinuxDesktopError":
+                raise DesktopError(str(exc))
+            raise
+
+    async def _press(self, shortcut: str):
+        """Presses one key combination given as 'ctrl+a' / 'enter'."""
+        if (await self._profile()).name == "linux":
+            from backend.services.desktop_linux import shortcut_to_xdotool
+            await self._call("press_keys", shortcut_to_xdotool(shortcut))
+        else:
+            await self._call("send_keys", shortcut_to_sendkeys(shortcut))
+
+    async def _type_literal(self, text: str):
+        if (await self._profile()).name == "linux":
+            await self._call("type_text", text)
+        else:
+            await self._call("send_keys", escape_text_for_sendkeys(text))
+
+    async def _clear_field(self):
+        if (await self._profile()).name == "linux":
+            await self._press("ctrl+a")
+            await self._press("backspace")
+        else:
+            await self._call("send_keys", "{Ctrl}a{Back}")
+
     # --- validation ---
     async def _refuse_in_shell(self, action: str):
         """Keyboard input into a console window would run commands without run_powershell's
         per-call confirmation."""
+        profile = await self._profile()
         active = await self._call("foreground_window") or {}
-        if is_shell_process(active.get("process")):
+        if profile.is_shell_process(active.get("process")):
             raise DesktopError(f"'{action}' is blocked while a command shell ({active.get('process')}) "
-                               "is the active window. Use run_powershell, which asks the user first.")
+                               f"is the active window. Use {profile.shell_tool}, which asks the user first.")
 
     async def _check_point(self, x: int, y: int):
         left, top, width, height = await self._call("screen_bounds")
@@ -635,6 +896,10 @@ class DesktopController:
                 "elements": elements,
                 "truncated": truncated,
             }
+            note = getattr(self._get_backend(), "elements_unavailable_reason", None)
+            if isinstance(note, str) and note:
+                state["elements_note"] = note
+            state["platform"] = (await self._profile()).name
             if include_screenshot:
                 image = await self._call("screenshot_jpeg_b64")
                 if image:
@@ -674,12 +939,20 @@ class DesktopController:
         return f"{kind} {label}."
 
     async def _is_launcher_window(self) -> bool:
+        profile = await self._profile()
         active = await self._call("foreground_window") or {}
         proc = (active.get("process") or "").strip().lower()
+        if profile.name == "linux":
+            return proc in profile.launcher_processes
         win = (active.get("window") or "").strip().lower()
         if proc in _LAUNCHER_PROCESSES:
             return True
         return any(m in win for m in _LAUNCHER_WINDOW_MARKERS)
+
+    @staticmethod
+    def _launcher_words(profile: PlatformProfile) -> str:
+        return ("a launcher, run dialog or file manager" if profile.name == "linux"
+                else "Explorer, Run or Task Manager")
 
     async def _do_type(self, args):
         text = args.get("text")
@@ -691,12 +964,13 @@ class DesktopController:
         if has_target or args.get("clear"):
             self._typed_buffer = ""
         candidate_buffer = (self._typed_buffer + text)[-500:]
-        if looks_like_command_line(text) or looks_like_command_line(candidate_buffer):
+        profile = await self._profile()
+        if profile.looks_like_command_line(text) or profile.looks_like_command_line(candidate_buffer):
             raise DesktopError("Typing a command line is blocked in desktop control. "
-                               "Use run_powershell, which asks the user first.")
+                               f"Use {profile.shell_tool}, which asks the user first.")
         if args.get("press_enter") and await self._is_launcher_window():
-            raise DesktopError("Pressing Enter after typing into Explorer, Run or Task Manager is blocked. "
-                               "Use run_powershell, which asks the user first.")
+            raise DesktopError(f"Pressing Enter after typing into {self._launcher_words(profile)} is blocked. "
+                               f"Use {profile.shell_tool}, which asks the user first.")
         label = "the focused field"
         await self._refuse_in_shell("type")
         if has_target:
@@ -706,15 +980,15 @@ class DesktopController:
             await self._refuse_in_shell("type")
         caret = str(args.get("caret_position") or "idle").lower()
         if caret == "start":
-            await self._call("send_keys", "{Home}")
+            await self._press("home")
         elif caret == "end":
-            await self._call("send_keys", "{End}")
+            await self._press("end")
         if args.get("clear"):
-            await self._call("send_keys", "{Ctrl}a{Back}")
-        await self._call("send_keys", escape_text_for_sendkeys(text))
+            await self._clear_field()
+        await self._type_literal(text)
         self._typed_buffer = "" if args.get("press_enter") else candidate_buffer
         if args.get("press_enter"):
-            await self._call("send_keys", "{Enter}")
+            await self._press("enter")
         return f"Typed {len(text)} characters into {label}" + (" and pressed Enter." if args.get("press_enter") else ".")
 
     async def _do_scroll(self, args):
@@ -746,17 +1020,23 @@ class DesktopController:
 
     async def _do_shortcut(self, args):
         shortcut = str(args.get("shortcut") or args.get("text") or "").strip()
-        if is_blocked_shortcut(shortcut):
+        profile = await self._profile()
+        if profile.is_blocked_shortcut(shortcut):
             raise DesktopError(f"The shortcut '{shortcut}' is blocked (it locks, signs out or opens the security screen).")
         norm = normalize_shortcut(shortcut)
-        if norm in SHELL_SHORTCUTS:
+        if profile.is_shell_shortcut(shortcut):
             raise DesktopError(f"The shortcut '{shortcut}' is blocked (it opens a command prompt). "
-                               "Use run_powershell, which asks the user first.")
+                               f"Use {profile.shell_tool}, which asks the user first.")
         if norm in ("enter", "return") and self._typed_buffer and await self._is_launcher_window():
-            raise DesktopError("Pressing Enter after typing into Explorer, Run or Task Manager is blocked. "
-                               "Use run_powershell, which asks the user first.")
+            raise DesktopError(f"Pressing Enter after typing into {self._launcher_words(profile)} is blocked. "
+                               f"Use {profile.shell_tool}, which asks the user first.")
         await self._refuse_in_shell("shortcut")
-        await self._call("send_keys", shortcut_to_sendkeys(shortcut))
+        try:
+            await self._press(shortcut)
+        except Exception as exc:
+            if type(exc).__name__ == "LinuxDesktopError":
+                raise DesktopError(str(exc))
+            raise
         if norm in ("enter", "return"):
             self._typed_buffer = ""
         return f"Pressed {norm}."
@@ -802,18 +1082,25 @@ class DesktopController:
 
     async def _do_launch_app(self, args):
         name = str(args.get("name") or "").strip()
+        profile = await self._profile()
         if not name:
-            raise DesktopError("'name' (the app's Start menu name) is required for launch_app.")
-        if is_shell_app_name(name):
+            raise DesktopError(f"'name' (the app's {profile.app_menu} name) is required for launch_app.")
+        if profile.is_shell_app_name(name):
             raise DesktopError(f"Launching '{name}' is blocked (a command shell). "
-                               "Use run_powershell, which asks the user first.")
+                               f"Use {profile.shell_tool}, which asks the user first.")
         apps = await self._call("start_apps")
         match = best_match(name, list(apps.keys()))
         if not match:
-            raise DesktopError(f"No Start menu app matches '{name}'.")
-        if is_shell_app_name(match):
+            raise DesktopError(f"No {profile.app_menu} app matches '{name}'.")
+        if profile.is_shell_app_name(match):
             raise DesktopError(f"Launching '{match}' is blocked (a command shell). "
-                               "Use run_powershell, which asks the user first.")
+                               f"Use {profile.shell_tool}, which asks the user first.")
+        if profile.name == "linux":
+            # The menu name can be anything ("Files", "Tools"); the program it starts is what counts.
+            program = await self._call("app_program", apps[match])
+            if linux_program_is_shell(program) or profile.is_shell_app_name(program):
+                raise DesktopError(f"Launching '{match}' is blocked (it starts {program}, a command shell). "
+                                   f"Use {profile.shell_tool}, which asks the user first.")
         await self._call("launch", apps[match])
         return f"Launched '{match}'. Wait a moment and call desktop_state to see its window."
 
@@ -853,6 +1140,9 @@ class DesktopController:
         op = str(args.get("operation") or "").strip().lower()
         if op not in VIRTUAL_DESKTOP_SHORTCUTS:
             raise DesktopError(f"'operation' must be one of {', '.join(VIRTUAL_DESKTOP_SHORTCUTS)}.")
+        if (await self._profile()).name == "linux":
+            detail = await self._call("virtual_desktop", op)
+            return f"Workspace: {detail}."
         await self._call("send_keys", shortcut_to_sendkeys(VIRTUAL_DESKTOP_SHORTCUTS[op]))
         return f"Virtual desktop: {op}."
 

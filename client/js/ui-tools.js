@@ -37,10 +37,12 @@ const TOOL_DISPLAY_NAMES = {
     "pfsense_manage": "pfSense Firewall (create/delete/apply rules)",
     "unifi_query": "UniFi Controller (APs, switches, clients, Wi-Fi, VLANs)",
     "unifi_manage": "UniFi Controller (adopt, restart, block, Wi-Fi settings)",
-    "desktop_state": "Read the Windows desktop (windows & elements)",
-    "desktop_action": "Control the Windows desktop (mouse & keyboard)",
-    "run_desktop_agent": "Autonomous Windows desktop agent",
+    "desktop_state": "Read the desktop (windows & elements)",
+    "desktop_action": "Control the desktop (mouse & keyboard)",
+    "run_desktop_agent": "Autonomous desktop agent",
     "run_powershell": "Run PowerShell command",
+    "run_shell": "Run Linux shell (bash) command",
+    "run_linux_command": "Linux automation",
     "manage_files": "Files in your home folder"
 };
 
@@ -49,17 +51,19 @@ const TOOL_DISPLAY_NAMES = {
 // backend/routes/tools.py, which is the authority.
 const SEPARATELY_GATED_ACTIONS = {
     "run_windows_command": ["run_cmd"],
+    "run_linux_command": ["run_cmd"],
     "manage_files": ["write", "append", "mkdir", "delete", "move", "copy"]
 };
 
 // Tools that must be confirmed on every call ("Allow always" is never offered). Mirrors
 // ALWAYS_CONFIRM_TOOLS in backend/routes/tools.py.
-const ALWAYS_CONFIRM_TOOLS = ["run_powershell"];
+const ALWAYS_CONFIRM_TOOLS = ["run_powershell", "run_shell"];
 // Actions of a tool that need a fresh confirmation on every call. Mirrors PER_CALL_ACTIONS in
 // backend/routes/tools.py (the authority): "Allow always" for opening URLs must not also cover
 // launching an arbitrary program (#119).
 const PER_CALL_ACTIONS = {
     run_windows_command: ["open_app"],
+    run_linux_command: ["open_app"],
     desktop_action: ["type", "shortcut"],
 };
 

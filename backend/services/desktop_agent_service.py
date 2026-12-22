@@ -1,4 +1,5 @@
-"""Autonomous desktop agent: Freja carries out a multi-step task in Windows apps by herself.
+"""Autonomous desktop agent: Freja carries out a multi-step task in desktop apps by herself,
+on Windows (UI Automation) or Linux (AT-SPI + xdotool).
 
 The loop follows Windows-Use's design: each step reads the desktop state (foreground
 window + numbered interactive elements from UI Automation), asks the LLM for exactly one
@@ -49,8 +50,8 @@ AGENT_SAFETY_RULES = (
 )
 
 AGENT_INSTRUCTIONS = (
-    "You are F.R.E.J.A.'s desktop agent and control the user's Windows computer through the "
-    "Windows UI Automation API. Each turn you get the current desktop state: the active window, "
+    "You are F.R.E.J.A.'s desktop agent and control the user's computer through its "
+    "accessibility API. Each turn you get the current desktop state: the active window, "
     "the open windows and a numbered list of interactive elements with their centre x,y.\n"
     "Choose exactly ONE next action. Prefer 'element' (the number in brackets) over 'loc'.\n"
     "Actions and their fields:\n"
@@ -64,7 +65,8 @@ AGENT_INSTRUCTIONS = (
     "- wait: seconds (1-30), e.g. after launching an app\n"
     "- multi_select: targets (list of element numbers or [x,y]); press_ctrl (bool)\n"
     "- multi_edit: fields (list of {element|loc, text})\n"
-    "- launch_app: name (as in the Start menu, e.g. 'Notepad')\n"
+    "- launch_app: name as in the Start menu (Windows, e.g. 'Notepad') or the application "
+    "menu (Linux, e.g. 'Text Editor')\n"
     "- switch_app: name (window title of an open window)\n"
     "- resize_app: name; loc [x,y]; size [w,h]\n"
     "- virtual_desktop: operation create|next|previous|close\n"

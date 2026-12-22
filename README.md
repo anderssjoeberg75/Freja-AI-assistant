@@ -191,7 +191,7 @@ that exact call (one-time grants are bound to the approving user and consumed at
 | --- | --- |
 | Calendar | `manage_google_calendar` (list / create / edit / delete) |
 | Web | `google_search`, `get_weather`, `run_web_agent` (Playwright browser agent with an SSRF guard), `learn_topic`, `get_learned_knowledge` |
-| Desktop | `run_windows_command`, `capture_screen`, `desktop_state`, `desktop_action`, `run_desktop_agent`, `run_powershell`, `manage_files` (see [Desktop control](#desktop-control)) |
+| Desktop | `run_windows_command` / `run_linux_command`, `capture_screen`, `desktop_state`, `desktop_action`, `run_desktop_agent`, `run_powershell` / `run_shell`, `manage_files` (see [Desktop control](#desktop-control)) |
 | Media | `take_selfie`, `send_video_message` |
 | Health | `roburformaai_query`, `roburformaai_log_workout`, `roburformaai_log_body_metrics` |
 | Family | `familjeliv_query` (calendar, shopping list, meal plan, notes, recipes, members), `familjeliv_update` (add/delete events, add/check off shopping items, set dinner, write notes). Not allowed by default: the HUD asks until you choose **Allow always**. A read-only Familjeliv key makes `familjeliv_update` fail with a clear error. |
@@ -212,21 +212,54 @@ Freja integrates with [pfSense-pkg-RESTAPI](https://github.com/pfrest/pfSense-pk
 
 ### Desktop control
 
-Freja can operate Windows programs the way [Windows-Use](https://github.com/CursorTouch/Windows-Use)
-does: through the Windows UI Automation API rather than a vision model, so it also works with
-the local model. Install the Windows-only dependency with `pip install -r requirements.txt`
-(it pulls in `uiautomation`) and restart Freja.
+Freja can operate desktop programs the way [Windows-Use](https://github.com/CursorTouch/Windows-Use)
+does: through the operating system's accessibility API rather than a vision model, so it also
+works with the local model. The tools act on the computer Freja's backend runs on, on Windows
+or Linux.
+
+- **Windows:** UI Automation. `pip install -r requirements.txt` pulls in `uiautomation`; restart Freja.
+- **Linux (X11):** AT-SPI for the element list, `xdotool` and `wmctrl` for mouse, keyboard and
+  windows. On Ubuntu/Debian:
+
+  ```bash
+  sudo apt install xdotool wmctrl x11-utils python3-gi gir1.2-atspi-2.0
+  ```
+
+  AT-SPI is reached through the system's PyGObject, so create Freja's venv with
+  `python3 -m venv --system-site-packages venv` (without it, Freja still lists windows and
+  acts on `[x, y]` points from a screenshot). Freja must run inside your graphical session
+  (`DISPLAY` set), not as a headless system service. **Wayland is not supported**: it does not
+  let one program read or drive another's windows. Choose "Ubuntu on Xorg" (the gear icon on
+  the login screen) instead.
 
 | Tool | What it does |
 | --- | --- |
 | `desktop_state` | Reads the active window, the open windows and a numbered list of interactive elements (buttons, fields, links, menu/list items, taskbar) with their screen position. Optionally attaches a screenshot. |
 | `desktop_action` | One step: `click` (left/right/middle, double, hover), `type` (clear, Enter, caret), `scroll`, `move`, `drag`, `shortcut`, `wait`, `multi_select`, `multi_edit`, `launch_app` (Start menu name), `switch_app`, `resize_app`, `virtual_desktop` (create/next/previous/close). Targets are element numbers from `desktop_state` or `[x, y]`. |
 | `run_desktop_agent` | A whole task in desktop apps: Freja reads the screen, picks one action, performs it and repeats (at most 30 steps, 10 minutes). Screen content is treated as untrusted data; she stops and asks instead of logging in, paying, sending or deleting anything the task did not ask for. |
-| `run_powershell` | One PowerShell command in the home folder. Every call must be approved; **Allow always** is never offered. |
+| `run_powershell` | Windows: one PowerShell command in the home folder. Every call must be approved; **Allow always** is never offered. |
+| `run_shell` | Linux: one bash command in the home folder (no profile/rc files; a timeout stops its whole process group). Every call must be approved, like `run_powershell`. |
+| `run_linux_command` | Linux counterpart of `run_windows_command`: `open_app` (an application-menu entry by name, never a path; confirmed per call), `open_url`, `open_folder` (`xdg-open`), `run_cmd` (read-only allowlist: `ping` (always with a count), `ip` (no changes), `hostname`, `whoami`, `id`, `uptime`, `uname`, `free`, `df`, `lsblk`, `ps`, `ss`, `nproc`, `lscpu`, `date`, read-only `git`; own permission). |
 | `manage_files` | read, write, append, list, exists, info, mkdir, delete, move, copy, limited to your home folder. Hidden folders, AppData, secret-looking files and Freja's own project folder are refused, and delete removes only files and empty folders. Reading and changing are separate permissions. |
 
-All five tools are off by default. `Ctrl+Alt+Del` and `Win+L` are blocked, and points outside
-the screen are refused. Renaming virtual desktops is not supported (Windows has no shortcut for it).
+All these tools are off by default, and points outside the screen are refused. The GUI tools
+cannot be used to reach a shell behind the confirmation of `run_powershell`/`run_shell`:
+
+- **Windows:** `Ctrl+Alt+Del`, `Win+L`, `Win+R`, `Win+X` and `Ctrl+Shift+Esc` are blocked, and
+  so are typing into console windows, launching terminals and typing command lines.
+- **Linux:** blocked are lock/log-out (`Super+L`, `Ctrl+Alt+L`, `Ctrl+Alt+Del`), killing X
+  (`Ctrl+Alt+Backspace`), switching to a text console (`Ctrl+Alt+F1`-`F12`), magic SysRq, and
+  terminal/run shortcuts (`Ctrl+Alt+T`, `Alt+F2`, `Super+R`). So is keyboard input into
+  terminal windows, Enter after typing into a launcher, run dialog or file manager, typed
+  command lines (`sudo ...`, `bash ...`, `curl ... | sh`, `./x.sh`), and launching terminals or
+  menu entries whose program is a shell or interpreter.
+- **manage_files on Linux:** refuses to write `.sh`, `.desktop`, AppImage, systemd-unit and
+  package files, anything under `~/bin`, `autostart` or `systemd`, and changes to existing
+  executables. Copies lose the executable bit.
+
+Renaming virtual desktops is not supported on Windows (no shortcut for it). On Linux,
+"create/close" change the workspace count via `wmctrl`, which desktops with dynamic workspaces
+(GNOME) may ignore.
 
 ### Codex sandbox
 
