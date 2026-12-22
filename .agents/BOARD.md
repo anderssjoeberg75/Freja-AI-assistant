@@ -13,6 +13,15 @@ Status: `todo · in-progress · review · blocked · done` · Priority: `P1 · P
 
 ## Active
 
+### [T-131] Scheduled audit 2026-12-22: 3 P1 fixes (#179-#181) + 6 issues
+- Owner: claude
+- Status: review
+- Priority: P1
+- Created-by: scheduled audit
+- Files: `client/app.js`, `client/js/ui-tools.js`, `backend/routes/tools.py`, `backend/services/desktop_service.py`, `README.md`, `tests/test_audit_fixes_2026_12_22.py` (new)
+- Spec: Fixed P1 #179: pfSense/UniFi monitor alerts called a method that does not exist and were lost; they now show in the HUD, wait while a tool call is open, and network text is bounded and labelled as data. Fixed P1 #180: `api_request` on pfsense_manage/unifi_manage needs approval per call (it can run commands on the firewall). Fixed P1 #181: a line break in typed text counts as Enter for the launcher check, the check runs again after the click, and `multi_edit` needs approval per call. Documented only: #182-#186 (P2) and #187 (P3). Suite: 895 passed, 6 skipped.
+- Notes for Anders: (1) Revoke the ElevenLabs API key, it is public in git history and in issue #165 (#185). (2) After merge and `git pull`, restart the one `server.py` instance and reload the HUD.
+
 ### [T-130] Linux desktop control (same abilities as Windows)
 - Owner: antigravity
 - Status: review

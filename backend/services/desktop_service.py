@@ -954,6 +954,11 @@ class DesktopController:
         return ("a launcher, run dialog or file manager" if profile.name == "linux"
                 else "Explorer, Run or Task Manager")
 
+    async def _refuse_enter_in_launcher(self, profile: PlatformProfile):
+        if await self._is_launcher_window():
+            raise DesktopError(f"Pressing Enter after typing into {self._launcher_words(profile)} is blocked. "
+                               f"Use {profile.shell_tool}, which asks the user first.")
+
     async def _do_type(self, args):
         text = args.get("text")
         if not isinstance(text, str) or text == "":
@@ -968,9 +973,10 @@ class DesktopController:
         if profile.looks_like_command_line(text) or profile.looks_like_command_line(candidate_buffer):
             raise DesktopError("Typing a command line is blocked in desktop control. "
                                f"Use {profile.shell_tool}, which asks the user first.")
-        if args.get("press_enter") and await self._is_launcher_window():
-            raise DesktopError(f"Pressing Enter after typing into {self._launcher_words(profile)} is blocked. "
-                               f"Use {profile.shell_tool}, which asks the user first.")
+        # A line break in the text is typed as an Enter key press, so it counts as press_enter.
+        presses_enter = bool(args.get("press_enter")) or "\n" in text or "\r" in text
+        if presses_enter:
+            await self._refuse_enter_in_launcher(profile)
         label = "the focused field"
         await self._refuse_in_shell("type")
         if has_target:
@@ -978,6 +984,9 @@ class DesktopController:
             await self._call("click", x, y, "left", 1)
             # The click may have focused a console window.
             await self._refuse_in_shell("type")
+            if presses_enter:
+                # The click may have moved the focus to a launcher.
+                await self._refuse_enter_in_launcher(profile)
         caret = str(args.get("caret_position") or "idle").lower()
         if caret == "start":
             await self._press("home")

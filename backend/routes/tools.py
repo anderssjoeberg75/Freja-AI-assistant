@@ -133,7 +133,13 @@ def has_conflicting_action(args: dict) -> bool:
 PER_CALL_ACTIONS = {
     "run_windows_command": {"open_app"},
     "run_linux_command": {"open_app"},
-    "desktop_action": {"type", "shortcut"},
+    # multi_edit types text just like `type` does.
+    "desktop_action": {"type", "shortcut", "multi_edit"},
+    # Any mutating API call the model chooses. On pfSense that includes
+    # /api/v2/diagnostics/command_prompt (a root shell on the firewall), and the tool's own
+    # confirm=true is set by the model, so only a grant proves that the user saw the call.
+    "pfsense_manage": {"api_request"},
+    "unifi_manage": {"api_request"},
 }
 
 
