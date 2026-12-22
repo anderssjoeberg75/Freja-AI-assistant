@@ -64,7 +64,9 @@ const ALWAYS_CONFIRM_TOOLS = ["run_powershell", "run_shell"];
 const PER_CALL_ACTIONS = {
     run_windows_command: ["open_app"],
     run_linux_command: ["open_app"],
-    desktop_action: ["type", "shortcut"],
+    desktop_action: ["type", "shortcut", "multi_edit"],
+    pfsense_manage: ["api_request"],
+    unifi_manage: ["api_request"],
 };
 
 /** "get_weather" -> "Get weather" - fallback label for unlabelled tools. */
@@ -313,7 +315,7 @@ FrejaUIController.prototype.appendPermissionRequest = function(tool, args, resol
     const warningText = confirmKind === "git_push"
         ? `FREJA wants to run <strong>git push</strong> and publish local commits to the remote. This is not easily reversible and always requires confirmation, regardless of earlier settings for Git operations.`
         : confirmKind === "per_call"
-        ? `FREJA wants to use <strong>${safeToolName}</strong>. It can change anything on your computer, so every call needs your confirmation. Check the command below.`
+        ? `FREJA wants to use <strong>${safeToolName}</strong>. It can change anything on your computer or network, so every call needs your confirmation. Check the details below.`
         : `FREJA is requesting access to the <strong>${safeToolName}</strong> tool in order to complete your request.`;
 
     // Always-confirm calls (git push, PowerShell) can never be permanently allowed from this
