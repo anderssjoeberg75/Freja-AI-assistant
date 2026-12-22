@@ -251,7 +251,9 @@ def test_gemini_loop_answers_every_parallel_call(monkeypatch):
     out = asyncio.run(ts.query_gemini_with_tools([{"role": "user", "parts": [{"text": "väder"}]}], "k", "sp"))
     assert out == "Klart"
     function_turn = sent[1][-1]
-    assert function_turn["role"] == "function"
+    # Gemini expects functionResponse parts on a "user" turn (af8c6ff).
+    assert function_turn["role"] == "user"
+    assert all("functionResponse" in p for p in function_turn["parts"])
     assert len(function_turn["parts"]) == 2
 
 
