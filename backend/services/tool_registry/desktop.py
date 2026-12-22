@@ -1,9 +1,12 @@
-"""Desktop control tools (Windows UI Automation), modelled on Windows-Use:
+"""Desktop control tools, modelled on Windows-Use. They drive the computer Freja runs on:
+Windows through UI Automation, Linux (X11) through AT-SPI + xdotool/wmctrl
+(see desktop_service.py and desktop_linux.py).
 
   desktop_state      - read the screen: active window, open windows, numbered elements
   desktop_action     - one GUI action: click, type, scroll, drag, shortcut, apps, ...
-  run_desktop_agent  - an autonomous multi-step task in Windows apps
-  run_powershell     - one PowerShell command (always confirmed per call)
+  run_desktop_agent  - an autonomous multi-step task in desktop apps
+  run_powershell     - one PowerShell command on Windows (always confirmed per call)
+  run_shell          - one bash command on Linux (always confirmed per call)
   manage_files       - files and folders in the user's home folder
 
 Every tool is off by default and goes through the permission gate in backend/routes/tools.py.
@@ -21,9 +24,10 @@ _TARGET_HELP = (
 @registry.register(
     name="desktop_state",
     description=(
-        "Reads the user's Windows desktop through UI Automation: the active window, all open "
-        "windows and a numbered list of interactive elements (buttons, text fields, links, menu "
-        "and list items, taskbar buttons) with their screen position. Call this before "
+        "Reads the user's desktop (Windows through UI Automation, Linux through the AT-SPI "
+        "accessibility API): the active window, all open windows and a numbered list of "
+        "interactive elements (buttons, text fields, links, menu and list items, taskbar "
+        "buttons) with their screen position. Call this before "
         "desktop_action and again after actions to see the result. Optionally attaches a "
         "screenshot."
     ),
@@ -54,7 +58,7 @@ async def exec_desktop_state(args):
 @registry.register(
     name="desktop_action",
     description=(
-        "Performs one action on the user's Windows desktop: click, type, scroll, move (hover), "
+        "Performs one action on the user's desktop (Windows or Linux): click, type, scroll, move (hover), "
         "drag, shortcut (keyboard), wait, multi_select, multi_edit, launch_app, switch_app, "
         "resize_app or virtual_desktop. " + _TARGET_HELP + " Call desktop_state first. For "
         "tasks needing many steps, use run_desktop_agent instead."
@@ -97,7 +101,7 @@ async def exec_desktop_state(args):
                 },
                 "description": "multi_edit: fields to fill, each {element or loc, text}.",
             },
-            "name": {"type": "STRING", "description": "launch_app: Start menu name. switch_app/resize_app: window title."},
+            "name": {"type": "STRING", "description": "launch_app: name in the Start menu (Windows) or application menu (Linux). switch_app/resize_app: window title."},
             "size": {**_POINT, "description": "resize_app: [width, height]."},
             "operation": {"type": "STRING", "enum": ["create", "next", "previous", "close"], "description": "virtual_desktop: what to do."},
         },
@@ -115,9 +119,10 @@ async def exec_desktop_action(args):
 @registry.register(
     name="run_desktop_agent",
     description=(
-        "Lets F.R.E.J.A. carry out a multi-step task in Windows desktop apps on her own (e.g. "
-        "'open Notepad, write a shopping list and save it on the Desktop as lista.txt'). She "
-        "repeatedly reads the screen through UI Automation and clicks, types and uses shortcuts "
+        "Lets F.R.E.J.A. carry out a multi-step task in desktop apps on her own, on Windows or "
+        "Linux (e.g. 'open Notepad / Text Editor, write a shopping list and save it on the "
+        "Desktop as lista.txt'). She repeatedly reads the screen through the accessibility API "
+        "and clicks, types and uses shortcuts "
         "until the task is done. Returns what was achieved and the steps taken."
     ),
     permission_key="freja_tool_run_desktop_agent_allowed",
@@ -161,6 +166,30 @@ async def exec_run_powershell(args):
     from backend.services.desktop_service import run_powershell
 
     return await run_powershell(args.get("command", ""), args.get("timeout") or 30)
+
+
+@registry.register(
+    name="run_shell",
+    description=(
+        "Runs one bash command on the user's Linux computer (in the home folder) and returns "
+        "its output and exit code. Use for system queries and automation that is easier on the "
+        "command line. Linux only (on Windows use run_powershell). The user must approve every "
+        "single call."
+    ),
+    permission_key="freja_tool_run_shell_allowed",
+    parameters={
+        "type": "OBJECT",
+        "properties": {
+            "command": {"type": "STRING", "description": "The bash command, e.g. 'df -h' or 'ps aux --sort=-%cpu | head -5'."},
+            "timeout": {"type": "INTEGER", "description": "Seconds to wait, 1-120 (default 30)."},
+        },
+        "required": ["command"],
+    },
+)
+async def exec_run_shell(args):
+    from backend.services.desktop_service import run_shell
+
+    return await run_shell(args.get("command", ""), args.get("timeout") or 30)
 
 
 @registry.register(

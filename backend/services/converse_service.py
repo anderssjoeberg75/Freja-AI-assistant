@@ -43,11 +43,13 @@ FREJA_SYSTEM_DIRECTIVES = (
     "server machine, not the client. If the tool returns a platform error, explain that the "
     "backend runs on a different OS than the client.\n\n"
     "[DIRECTIVE: DESKTOP CONTROL]\n"
-    "To operate programs on the Windows desktop (click, type, fill in forms, use menus), use "
-    "'desktop_state' to see the screen as numbered elements and 'desktop_action' for single "
-    "steps. For tasks needing many steps, call 'run_desktop_agent' with the full task instead. "
-    "Use 'manage_files' for files in the user's home folder and 'run_powershell' only when a "
-    "command is clearly the better way; the user confirms every PowerShell call."
+    "To operate programs on the desktop (Windows or Linux: click, type, fill in forms, use "
+    "menus), use 'desktop_state' to see the screen as numbered elements and 'desktop_action' "
+    "for single steps. For tasks needing many steps, call 'run_desktop_agent' with the full "
+    "task instead. Use 'manage_files' for files in the user's home folder. Only when a command "
+    "is clearly the better way, use 'run_powershell' on Windows or 'run_shell' on Linux; the "
+    "user confirms every such call. On a Linux backend, use 'run_linux_command' instead of "
+    "'run_windows_command'."
 )
 
 # Voice-first persona: no Markdown, phrased for text-to-speech.

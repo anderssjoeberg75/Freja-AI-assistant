@@ -274,10 +274,12 @@ async def test_launch_switch_resize_and_virtual_desktop(fake):
 
 
 @pytest.mark.anyio
-async def test_non_windows_host_gets_a_clear_error(monkeypatch):
+async def test_unsupported_host_gets_a_clear_error(monkeypatch):
+    # Windows and Linux have backends; anything else (here macOS) is refused clearly.
     monkeypatch.setattr(desktop_service.os, "name", "posix")
+    monkeypatch.setattr(desktop_service.sys, "platform", "darwin")
     controller = DesktopController(run_inline=True)
-    with pytest.raises(DesktopError, match="only available when Freja runs on Windows"):
+    with pytest.raises(DesktopError, match="only available when Freja runs on Windows or Linux"):
         await controller.get_state()
 
 
@@ -458,4 +460,4 @@ def test_manage_files_changing_actions_have_their_own_keys():
 def test_client_mirrors_the_new_gates():
     js = (Path(__file__).resolve().parent.parent / "client" / "js" / "ui-tools.js").read_text(encoding="utf-8")
     assert '"manage_files": ["write", "append", "mkdir", "delete", "move", "copy"]' in js
-    assert 'ALWAYS_CONFIRM_TOOLS = ["run_powershell"]' in js
+    assert 'ALWAYS_CONFIRM_TOOLS = ["run_powershell", "run_shell"]' in js
