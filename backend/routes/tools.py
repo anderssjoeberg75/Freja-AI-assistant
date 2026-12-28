@@ -1,5 +1,6 @@
 import hashlib
 import json
+import logging
 import threading
 import time
 import uuid
@@ -11,6 +12,7 @@ from backend.models import User
 from backend.errors import internal_error
 
 router = APIRouter()
+logger = logging.getLogger("freja.tools")
 
 # Global dict to store status and results of background tasks
 TOOL_TASKS = {}
@@ -62,7 +64,7 @@ def is_tool_permanently_allowed(name: str) -> bool:
         # the tool blanket access - which is how update_trainer_workout, a tool that edits
         # the user's calendar, briefly became callable with no permission check at all.
         # Denying instead degrades to a confirmation prompt rather than a hole.
-        print(f"[TOOLS] '{name}' has no permission_key; denying by default.")
+        logger.warning("[TOOLS] '%s' has no permission_key; denying by default.", name)
         return False
     try:
         value = get_api_key(permission_key)
@@ -242,11 +244,16 @@ def is_call_permanently_allowed(name: str, args: dict = None) -> bool:
 def is_tool_execution_authorized(name: str, args: dict = None, user_id: int = OWNER_USER_ID) -> bool:
     """Server-side authority for whether a tool call may run right now."""
     if args is not None and not isinstance(args, dict):
-        print(f"[TOOLS] Refused '{name}': arguments must be an object, got {type(args).__name__}.")
+        logger.warning("[TOOLS] Refused '%s': arguments must be an object, got %s.", name, type(args).__name__)
         return False
     args = args or {}
     if has_conflicting_action(args):
-        print(f"[TOOLS] Refused '{name}': 'action' and 'action_type' disagree ({args.get('action')!r} vs {args.get('action_type')!r}).")
+        logger.warning(
+            "[TOOLS] Refused '%s': 'action' and 'action_type' disagree (%r vs %r).",
+            name,
+            args.get("action"),
+            args.get("action_type"),
+        )
         return False
     grant_key = _grant_key(name, args)
     if requires_per_call_confirmation(name, args):
@@ -258,7 +265,7 @@ def is_tool_execution_authorized(name: str, args: dict = None, user_id: int = OW
 
 async def run_tool_background(task_id: str, name: str, args: dict):
     try:
-        print(f"[Tool Background] Starting task {task_id} for tool '{name}'...")
+        logger.info("[Tool Background] Starting task %s for tool '%s'...", task_id, name)
         
         def progress_callback(current: int, total: int, stage: str):
             percent = int((current / total) * 100) if total > 0 else 0
@@ -283,9 +290,9 @@ async def run_tool_background(task_id: str, name: str, args: dict):
             "created": (TOOL_TASKS.get(task_id) or {}).get("created", time.time())
         }
         if status == "cancelled":
-            print(f"[Tool Background] Task {task_id} ('{name}') was cancelled.")
+            logger.info("[Tool Background] Task %s ('%s') was cancelled.", task_id, name)
         else:
-            print(f"[Tool Background] Task {task_id} ('{name}') completed successfully.")
+            logger.info("[Tool Background] Task %s ('%s') completed successfully.", task_id, name)
     except Exception as e:
         TOOL_TASKS[task_id] = {
             "status": "failed",
@@ -295,7 +302,7 @@ async def run_tool_background(task_id: str, name: str, args: dict):
             "error": _safe_tool_error(e),
             "created": (TOOL_TASKS.get(task_id) or {}).get("created", time.time())
         }
-        print(f"[Tool Background] Task {task_id} ('{name}') failed: {e}")
+        logger.error("[Tool Background] Task %s ('%s') failed: %s", task_id, name, e)
 
 async def _json_object(request: Request) -> dict:
     """Request body as a JSON object; anything else is a 400, not a 500 (#147)."""
@@ -407,6 +414,6 @@ async def post_cancel_download(_admin: User = Depends(require_admin)):
         cancel_learning()
         return {"status": "cancelled"}
     except Exception as e:
-        print(f"[Tools Route] Failed to call cancel_learning: {e}")
+        logger.error("[Tools Route] Failed to call cancel_learning: %s", e)
         return {"status": "error", "error": "Could not cancel the learning task."}
 

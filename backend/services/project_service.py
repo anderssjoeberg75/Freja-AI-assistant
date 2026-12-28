@@ -6,6 +6,7 @@ with dedicated subdirectories (`notes/`, `browser/`, `artifacts/`) and a per-pro
 """
 
 import json
+import logging
 import os
 import re
 import shutil
@@ -14,6 +15,8 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from backend.config import PROJECT_ROOT
+
+logger = logging.getLogger("freja.projects")
 
 
 # Caps for get_project_context(): the web agent adds a screenshot per navigation and a note
@@ -74,7 +77,7 @@ class ProjectManager:
                 encoding="utf-8",
             )
         except Exception as e:
-            print(f"[PROJECT-MANAGER] Warning: could not persist active project: {e}")
+            logger.warning("[PROJECT-MANAGER] Warning: could not persist active project: %s", e)
 
     def _ensure_project_dirs(self, safe_name: str, description: str = "") -> Path:
         project_path = self.projects_dir / safe_name
@@ -248,7 +251,7 @@ class ProjectManager:
             with open(log_file, "a", encoding="utf-8") as f:
                 f.write(json.dumps(entry, ensure_ascii=False) + "\n")
         except Exception as e:
-            print(f"[PROJECT-MANAGER] Chat log write warning: {e}")
+            logger.warning("[PROJECT-MANAGER] Chat log write warning: %s", e)
 
     def prune_artifacts(self, folder: Path, pattern: str, keep: int) -> int:
         """Deletes all but the `keep` newest files matching `pattern` in `folder` (#36)."""
@@ -262,7 +265,7 @@ class ProjectManager:
                 old.unlink()
                 removed += 1
             except OSError as e:
-                print(f"[PROJECT-MANAGER] Could not remove old artifact {old.name}: {e}")
+                logger.warning("[PROJECT-MANAGER] Could not remove old artifact %s: %s", old.name, e)
         return removed
 
     def get_project_context(

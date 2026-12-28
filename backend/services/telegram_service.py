@@ -3,6 +3,7 @@
 import asyncio
 import html
 import json
+import logging
 import os
 import re
 import datetime
@@ -20,6 +21,8 @@ if os.name == 'nt':
     import msvcrt
 else:
     import fcntl
+
+logger = logging.getLogger("freja.telegram")
 
 # Active conversation history cache mapped by telegram chat_id
 chat_histories = {}
@@ -39,7 +42,7 @@ def get_telegram_config():
         if not chat_id:
             chat_id = get_api_key('freja_telegram_chat_id') or chat_id
     except Exception as e:
-        print(f"[TELEGRAM] Config fetch error: {e}")
+        logger.error("[TELEGRAM] Config fetch error: %s", e)
         
     return token, chat_id
 
@@ -80,14 +83,14 @@ async def send_telegram_message(token, chat_id, text, _plain_text_fallback=None,
     sent as plain text - the plain fallback when one is given.
     """
     if not text or not str(text).strip():
-        print("[TELEGRAM] Reply text was empty; sending a placeholder instead.")
+        logger.warning("[TELEGRAM] Reply text was empty; sending a placeholder instead.")
         return await _send_telegram_chunk(token, chat_id, EMPTY_REPLY_PLACEHOLDER, None, False, _max_retries)
     if len(text) <= TELEGRAM_MAX_MESSAGE_CHARS:
         return await _send_telegram_chunk(token, chat_id, text, _plain_text_fallback, _use_html, _max_retries)
 
     source = _plain_text_fallback if _plain_text_fallback else text
     chunks = split_telegram_text(source)
-    print(f"[TELEGRAM] Reply is {len(source)} characters; sending it in {len(chunks)} messages.")
+    logger.info("[TELEGRAM] Reply is %d characters; sending it in %d messages.", len(source), len(chunks))
     ok = True
     for chunk in chunks:
         ok = await _send_telegram_chunk(token, chat_id, chunk, None, False, _max_retries) and ok
@@ -122,16 +125,16 @@ async def _send_telegram_chunk(token, chat_id, text, _plain_text_fallback=None, 
                     except Exception:
                         pass
                     retry_after = min(max(retry_after, 0.5), 10.0)
-                    print(f"[TELEGRAM] Rate-limited (429). Retrying after {retry_after}s (attempt {attempt + 1}/{_max_retries})...")
+                    logger.warning("[TELEGRAM] Rate-limited (429). Retrying after %ss (attempt %d/%d)...", retry_after, attempt + 1, _max_retries)
                     await asyncio.sleep(retry_after)
                     continue
 
-                print(f"[TELEGRAM] Send message error: HTTP {res.status_code}: {res.text}")
+                logger.error("[TELEGRAM] Send message error: HTTP %s: %s", res.status_code, res.text)
                 if _use_html and _plain_text_fallback is not None and res.status_code == 400:
                     return await send_telegram_message(token, chat_id, _plain_text_fallback, _use_html=False)
                 return False
         except Exception as e:
-            print(f"[TELEGRAM] Send message exception: {e}")
+            logger.error("[TELEGRAM] Send message exception: %s", e)
             if attempt < _max_retries - 1:
                 await asyncio.sleep(1.0)
                 continue
@@ -162,7 +165,7 @@ async def send_telegram_photo(token, chat_id, photo_path_or_url, caption=None):
                 res = await client.post(url, json=payload, timeout=30.0)
                 return res.status_code == 200
     except Exception as e:
-        print(f"[TELEGRAM] send_telegram_photo error: {e}")
+        logger.error("[TELEGRAM] send_telegram_photo error: %s", e)
     return False
 
 async def send_telegram_voice(token, chat_id, text, voice="sv-SE-SofieNeural", caption=None):
@@ -185,7 +188,7 @@ async def send_telegram_voice(token, chat_id, text, voice="sv-SE-SofieNeural", c
                 res = await client.post(url, data=data, files=files, timeout=30.0)
                 return res.status_code == 200
     except Exception as e:
-        print(f"[TELEGRAM] send_telegram_voice error: {e}")
+        logger.error("[TELEGRAM] send_telegram_voice error: %s", e)
     return False
 
 def markdown_to_html(text):
@@ -294,7 +297,7 @@ async def query_gemini_with_tools(contents, api_key, system_prompt):
                     if not isinstance(func_args, dict):
                         func_args = {}
                     if not is_tool_execution_authorized(func_name, func_args):
-                        print(f"[TELEGRAM BOT] Tool execution denied: {func_name} (unauthorized)")
+                        logger.warning("[TELEGRAM BOT] Tool execution denied: %s (unauthorized)", func_name)
                         result = {"error": f"Tool execution unauthorized: {func_name} is disabled by the owner."}
                     else:
                         result = await execute_tool_for_loop(func_name, func_args, executed, runner=execute_tool)
@@ -380,7 +383,7 @@ async def _telegram_tool_loop_ollama(contents, system_prompt):
                     func_args = {}
 
                 if not is_tool_execution_authorized(func_name, func_args):
-                    print(f"[TELEGRAM BOT] Tool execution denied: {func_name} (unauthorized)")
+                    logger.warning("[TELEGRAM BOT] Tool execution denied: %s (unauthorized)", func_name)
                     result = {"error": f"Tool execution unauthorized: {func_name} is disabled by the owner."}
                 else:
                     result = await execute_tool_for_loop(func_name, func_args, executed, runner=execute_tool)
@@ -433,7 +436,7 @@ async def acknowledge_telegram_updates(client, get_updates_url, updates):
     try:
         await client.get(get_updates_url, params={"offset": next_offset, "timeout": 0}, timeout=10.0)
     except Exception as e:
-        print(f"[TELEGRAM] Could not acknowledge updates up to offset {next_offset}: {e}")
+        logger.warning("[TELEGRAM] Could not acknowledge updates up to offset %s: %s", next_offset, e)
     return next_offset
 
 
@@ -451,12 +454,12 @@ async def telegram_worker_loop():
         else:
             fcntl.flock(telegram_lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except (BlockingIOError, PermissionError, OSError):
-        print("[TELEGRAM] Another server process is already running the Telegram Bot. Skipping polling thread.")
+        logger.info("[TELEGRAM] Another server process is already running the Telegram Bot. Skipping polling thread.")
         return
     except Exception as e:
-        print(f"[TELEGRAM] Lock file initialization failed: {e}")
+        logger.warning("[TELEGRAM] Lock file initialization failed: %s", e)
         
-    print("[TELEGRAM] Background polling worker thread initialized.")
+    logger.info("[TELEGRAM] Background polling worker thread initialized.")
     offset = 0
     
     async with shared_client() as client:
@@ -468,7 +471,7 @@ async def telegram_worker_loop():
                     continue
                     
                 if not auth_chat_id:
-                    print("[TELEGRAM] Warning: 'freja_telegram_chat_id' is missing. Locking Telegram bot for security.")
+                    logger.warning("[TELEGRAM] Warning: 'freja_telegram_chat_id' is missing. Locking Telegram bot for security.")
                     await asyncio.sleep(10)
                     continue
                     
@@ -479,7 +482,7 @@ async def telegram_worker_loop():
                 response = await client.get(url, params=params, timeout=25.0)
                 
                 if response.status_code != 200:
-                    print(f"[TELEGRAM] Polling failed: HTTP {response.status_code}")
+                    logger.warning("[TELEGRAM] Polling failed: HTTP %s", response.status_code)
                     await asyncio.sleep(5)
                     continue
                     
@@ -511,7 +514,7 @@ async def telegram_worker_loop():
                     if not text:
                         continue
                         
-                    print(f"[TELEGRAM] Message received from {chat_id}: '{text}'")
+                    logger.info("[TELEGRAM] Message received from %s: '%s'", chat_id, text)
                     
                     # Append to recent message cache
                     current_time = datetime.datetime.now().strftime("%H:%M:%S")
@@ -530,11 +533,14 @@ async def telegram_worker_loop():
                     if chat_id == auth_chat_id and chat_type != "private":
                         allowed_sender = (get_api_key('freja_telegram_user_id') or "").strip()
                         if not allowed_sender or sender_id != allowed_sender:
-                            print(f"[TELEGRAM] Ignoring group message from sender {sender_id or 'unknown'}: "
-                                  "set 'freja_telegram_user_id' to the owner's Telegram user id to allow it.")
+                            logger.warning(
+                                "[TELEGRAM] Ignoring group message from sender %s: "
+                                "set 'freja_telegram_user_id' to the owner's Telegram user id to allow it.",
+                                sender_id or "unknown",
+                            )
                             continue
                     if chat_id != auth_chat_id:
-                        print(f"[TELEGRAM] Unauthorized access attempt from chat_id {chat_id} (Configured: {auth_chat_id})")
+                        logger.warning("[TELEGRAM] Unauthorized access attempt from chat_id %s (Configured: %s)", chat_id, auth_chat_id)
                         if chat_id not in _warned_unauthorized_chats:
                             _warned_unauthorized_chats.add(chat_id)
                             await send_telegram_message(
@@ -548,7 +554,7 @@ async def telegram_worker_loop():
                     try:
                         append_chat_message(1, "user", text, "telegram")
                     except Exception as db_err:
-                        print(f"[TELEGRAM] Error saving user message to database: {db_err}")
+                        logger.error("[TELEGRAM] Error saving user message to database: %s", db_err)
 
                     gemini_key = get_gemini_api_key()
                     # The bot now obeys the freja_llm_provider selector via llm_client._dispatch
@@ -657,7 +663,7 @@ async def telegram_worker_loop():
                             provider_status, client_status, client_status.get("client_os", "Unknown")
                         )
                     except Exception as ctx_err:
-                        print(f"[TELEGRAM BOT] Could not add the backend context block: {ctx_err}")
+                        logger.warning("[TELEGRAM BOT] Could not add the backend context block: %s", ctx_err)
 
                     # Route the bot's tool loop through the same provider selector the HUD chat
                     # uses: pinned Gemini/Ollama run only that engine, auto fails over. Each arm
@@ -679,7 +685,7 @@ async def telegram_worker_loop():
                     try:
                         reply_text = await _llm_client._dispatch("telegram chat", _ollama_arm, _gemini_arm)
                     except Exception as e:
-                        print(f"[TELEGRAM] Response generation failed: {e}")
+                        logger.error("[TELEGRAM] Response generation failed: %s", e)
                         reply_text = f"Ett fel uppstod vid generering av svar: {str(e)}"
                         
                     # Cache model response
@@ -692,7 +698,7 @@ async def telegram_worker_loop():
                     try:
                         append_chat_message(1, "assistant", reply_text, "telegram")
                     except Exception as db_err:
-                        print(f"[TELEGRAM] Error saving assistant response to database: {db_err}")
+                        logger.error("[TELEGRAM] Error saving assistant response to database: %s", db_err)
 
                     # Format response and transmit to Telegram
                     html_reply = markdown_to_html(reply_text)
@@ -702,15 +708,15 @@ async def telegram_worker_loop():
                     photo_match = re.search(r'(/media/selfies/[a-zA-Z0-9_.-]+|https?://[^\s)]+\.(?:jpg|jpeg|png))', reply_text)
                     if photo_match:
                         photo_url = photo_match.group(1)
-                        print(f"[TELEGRAM] Sending companion selfie photo: {photo_url}")
+                        logger.info("[TELEGRAM] Sending companion selfie photo: %s", photo_url)
                         await send_telegram_photo(token, chat_id, photo_url)
                     
                     # GirlfriendGPT feature: If user asked for voice or voice note, send as Telegram voice memo
                     if re.search(r'\b(röst|prata|röstmemo|röstmeddelande|ljud)\b', text, re.IGNORECASE):
-                        print("[TELEGRAM] Transmitting Edge TTS voice note to chat...")
+                        logger.info("[TELEGRAM] Transmitting Edge TTS voice note to chat...")
                         await send_telegram_voice(token, chat_id, reply_text)
                     
             except Exception as err:
-                print(f"[TELEGRAM] Exception in loop: {err}")
+                logger.error("[TELEGRAM] Exception in loop: %s", err)
                 await asyncio.sleep(5)
 

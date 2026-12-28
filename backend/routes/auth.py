@@ -2,6 +2,7 @@
 
 import datetime
 import collections
+import logging
 import time
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordBearer
@@ -16,6 +17,7 @@ from backend.models import User
 from backend.middleware.auth import _token_matches
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
+logger = logging.getLogger("freja.auth")
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login", auto_error=False)
 
 _auth_failures = collections.defaultdict(list)  # key -> list of failure timestamps
@@ -136,12 +138,12 @@ def _owner_user() -> User:
             ))
             try:
                 db.commit()
-                print("[AUTH] Created the administrator account row (user id 1) for the owner.")
+                logger.info("[AUTH] Created the administrator account row (user id 1) for the owner.")
             except IntegrityError:
                 # The HUD's parallel boot requests can race to create the row on a fresh
                 # install; the loser just reads the winner's row instead of failing (#148).
                 db.rollback()
-                print("[AUTH] Administrator row was created concurrently; using it.")
+                logger.info("[AUTH] Administrator row was created concurrently; using it.")
             user = db.query(User).filter(User.id == 1).first()
         if user is None or not user.is_active:
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required")
@@ -233,7 +235,7 @@ def _reserve_admin_user_id(db) -> None:
     )
     db.add(owner)
     db.flush()
-    print(f"[AUTH] Reserved administrator account row (user id {owner.id}) before the first registration.")
+    logger.info("[AUTH] Reserved administrator account row (user id %s) before the first registration.", owner.id)
 
 
 @router.post("/register", response_model=TokenResponse)
@@ -274,7 +276,7 @@ def register(req: RegisterRequest, request: Request):
         if user.id == 1:
             # Never hand out the administrator id to a registered account.
             db.rollback()
-            print("[AUTH] Refused registration: the new account would have received admin user id 1.")
+            logger.warning("[AUTH] Refused registration: the new account would have received admin user id 1.")
             raise HTTPException(status_code=500, detail="Could not create the account safely.")
         db.commit()
         db.refresh(user)

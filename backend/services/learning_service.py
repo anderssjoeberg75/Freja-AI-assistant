@@ -1,6 +1,7 @@
 """Learning Service for background topic synthesis using Google Search, Playwright scraping, and Gemini API."""
 
 import os
+import logging
 import re
 import json
 import datetime
@@ -12,6 +13,8 @@ from backend.config import PROJECT_ROOT
 from backend.database import get_db_connection, get_api_key
 from backend.services.search_service import perform_search
 from backend.services.reply_language import reply_language_name
+
+logger = logging.getLogger("freja.learning")
 
 class LearningRun:
     """Cancellation state for a single learn_topic run.
@@ -30,11 +33,11 @@ class LearningRun:
         self.aborted = True
         page = self.page
         if page:
-            print("[Learning Service] Closing active page to abort scraping.")
+            logger.info("[Learning Service] Closing active page to abort scraping.")
             try:
                 asyncio.create_task(page.close())
             except Exception as e:
-                print(f"[Learning Service] Error closing active page: {e}")
+                logger.warning("[Learning Service] Error closing active page: %s", e)
 
 
 # Runs currently executing, so a cancel request can reach them. Entries are added and
@@ -48,7 +51,7 @@ def cancel_learning():
     The HUD's cancel action is not per-run (there is no run id in the request), so it means
     "stop the learning that is going on" — which with overlapping runs is all of them.
     """
-    print("[Learning Service] Abort signal received.")
+    logger.info("[Learning Service] Abort signal received.")
     for run in list(ACTIVE_RUNS):
         run.abort()
 
@@ -110,7 +113,7 @@ async def _learn_topic(topic: str, run: "LearningRun", progress_callback=None) -
         # server, the router or localhost:8888 and have the response stored and re-prompted (#25).
         context = await browser.new_context(service_workers="block")
         await context.route("**/*", lambda route: guard_route(
-            route, on_block=lambda msg: print(f"[Learning Service] {msg}")))
+            route, on_block=lambda msg: logger.warning("[Learning Service] %s", msg)))
         if hasattr(context, "route_web_socket"):
             await context.route_web_socket("**/*", lambda ws: ws.close())
         
@@ -133,7 +136,7 @@ async def _learn_topic(topic: str, run: "LearningRun", progress_callback=None) -
             try:
                 await assert_public_url(link)
             except ValueError as blocked:
-                print(f"[Learning Service] Skipping {link}: {blocked}")
+                logger.warning("[Learning Service] Skipping %s: %s", link, blocked)
                 sources.pop()  # never cite a source that was not read
                 continue
 
@@ -146,7 +149,7 @@ async def _learn_topic(topic: str, run: "LearningRun", progress_callback=None) -
                 # Check for login fields - skip automated submission on search scraping to prevent phishing / credential theft
                 password_field = await page.query_selector("input[type='password']")
                 if password_field or "login" in page.url.lower() or "signin" in page.url.lower():
-                    print(f"[Learning Service] Site requires authentication ({domain}); skipping automated credential submission.")
+                    logger.info("[Learning Service] Site requires authentication (%s); skipping automated credential submission.", domain)
                     if progress_callback:
                         progress_callback(20 + idx * 20, 100, f"Skipping {domain} (login wall detected)...")
                     await page.close()
@@ -162,7 +165,7 @@ async def _learn_topic(topic: str, run: "LearningRun", progress_callback=None) -
                 run.page = None
 
             except Exception as scrape_err:
-                print(f"[Learning Service] Failed to scrape {link}: {scrape_err}")
+                logger.warning("[Learning Service] Failed to scrape %s: %s", link, scrape_err)
                 run.page = None
 
         await browser.close()

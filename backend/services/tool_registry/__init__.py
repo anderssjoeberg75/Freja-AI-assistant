@@ -27,7 +27,11 @@ setting (backend/services/reply_language.py), applied by the system prompts, whi
 model translate tool output into that language before replying.
 """
 
+import logging
+
 from ._registry import registry, ToolRegistry, clean_schema, _params_from_pydantic, ToolSpec
+
+logger = logging.getLogger("freja.tools")
 
 from . import (
     weather_search, calendar, learning, system,
@@ -106,7 +110,7 @@ async def execute_tool_for_loop(name: str, args: dict, executed: list, runner=No
             message = redact_secrets(str(exc))[:300]
         except Exception:
             message = ""
-        print(f"[TOOLS] '{name}' raised {type(exc).__name__} inside a tool loop: {message}")
+        logger.error("[TOOLS] '%s' raised %s inside a tool loop: %s", name, type(exc).__name__, message)
         result = {"error": f"{type(exc).__name__}: {message}" if message else type(exc).__name__}
     finally:
         executed.append(name)

@@ -2,6 +2,7 @@
 
 import asyncio
 import datetime
+import logging
 from urllib.parse import quote, urlparse
 from zoneinfo import ZoneInfo
 import httpx
@@ -17,6 +18,7 @@ from backend.services.sync_status import set_sync_state
 from backend.errors import internal_error
 
 router = APIRouter()
+logger = logging.getLogger("freja.google_calendar")
 
 
 # The origin policy lives in backend/origins.py so CORS, the auth-failure headers and this
@@ -79,10 +81,10 @@ async def get_google_access_token(user_id: int = 1):
                     })
                 return token
             else:
-                print(f"[GOOGLE CALENDAR TOKEN ERROR]: HTTP {res.status_code} - {res.text}")
+                logger.error("[GOOGLE CALENDAR TOKEN ERROR]: HTTP %s - %s", res.status_code, res.text)
                 return None
     except Exception as e:
-        print(f"[GOOGLE CALENDAR TOKEN EXCEPTION]: {e}")
+        logger.error("[GOOGLE CALENDAR TOKEN EXCEPTION]: %s", e)
         return None
 
 
@@ -224,7 +226,7 @@ async def run_google_calendar_sync_task(user_id: int = 1):
             conn.commit()
         set_sync_state("google_calendar", "success", user_id=user_id)
     except Exception as e:
-        print(f"[GOOGLE CALENDAR SYNC TASK ERROR]: {e}")
+        logger.error("[GOOGLE CALENDAR SYNC TASK ERROR]: %s", e)
         set_sync_state("google_calendar", "error", str(e), user_id=user_id)
 
 @router.get("/api/google_calendar/sync")
@@ -380,7 +382,7 @@ async def core_save_calendar_event(
                         else:
                             raise RuntimeError(f"HTTP {res.status_code} - {res.text}")
             except Exception as e:
-                print(f"[GOOGLE CALENDAR API ERROR]: {e}")
+                logger.error("[GOOGLE CALENDAR API ERROR]: %s", e)
                 raise RuntimeError(f"Failed to sync the event to Google Calendar: {e}") from e
 
         # Update local database
@@ -453,7 +455,7 @@ async def core_delete_calendar_event(db_id: int, user_id: int = 1) -> dict:
                 except RuntimeError:
                     raise
                 except Exception as e:
-                    print(f"[GOOGLE CALENDAR DELETE ERROR]: {e}")
+                    logger.error("[GOOGLE CALENDAR DELETE ERROR]: %s", e)
                     raise RuntimeError(f"Failed to delete the event from Google Calendar: {e}") from e
 
         # Delete from local DB
@@ -683,7 +685,7 @@ async def post_google_calendar_exchange(body: GoogleExchangeRequest, current_use
         async with shared_client() as client:
             res = await client.post(url, data=payload, timeout=10.0)
             if res.status_code != 200:
-                print(f"[GOOGLE CALENDAR EXCHANGE ERROR]: HTTP {res.status_code} - {res.text}")
+                logger.error("[GOOGLE CALENDAR EXCHANGE ERROR]: HTTP %s - %s", res.status_code, res.text)
                 raise Exception(f"Google responded with status {res.status_code}: {res.text}")
                 
             res_body = res.json()

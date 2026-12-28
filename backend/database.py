@@ -23,6 +23,8 @@ from backend.crypto_utils import encrypt_value, decrypt_value
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 
+logger = logging.getLogger("freja.database")
+
 # In-memory TTL cache for decrypted API keys: (db_file_str, key_name, user_id) -> (expires_at, value)
 _API_KEY_CACHE: dict[tuple[str, str, int], tuple[float, str | None]] = {}
 _API_KEY_CACHE_TTL = 30.0
@@ -54,8 +56,7 @@ if _is_postgres_url(active_db_url):
             conn.execute(text("SELECT 1"))
         engine = temp_engine
     except Exception as _db_err:
-        import sys
-        print(f"[FREJA DB WARNING] Could not connect to PostgreSQL ({_db_err}). Falling back to SQLite.", file=sys.stderr)
+        logger.warning("[FREJA DB WARNING] Could not connect to PostgreSQL (%s). Falling back to SQLite.", _db_err)
         active_db_url = f"sqlite:///{DB_FILE}"
         engine = create_engine(active_db_url, connect_args={"timeout": 30}, pool_pre_ping=True)
 else:
@@ -284,9 +285,9 @@ def _ensure_columns():
                     existing_cols = {c['name'] for c in inspector.get_columns(table_name)}
                     if 'user_id' not in existing_cols:
                         conn.execute(text(f"ALTER TABLE {table_name} ADD COLUMN user_id BIGINT DEFAULT 1"))
-                        print(f"[FREJA] Added missing column {table_name}.user_id.")
+                        logger.info("[FREJA] Added missing column %s.user_id.", table_name)
     except Exception as err:
-        print(f"[FREJA DB WARNING] Column check skipped/failed: {err}")
+        logger.warning("[FREJA DB WARNING] Column check skipped/failed: %s", err)
 
 
 # SHA-256 of the OmniRoute API key that used to be hard-coded and seeded into every install
@@ -376,7 +377,7 @@ def init_db():
                     {"val": encrypt_value(new_token)}
                 )
                 db.commit()
-            print("[FREJA] Generated a new secure access token.")
+            logger.info("[FREJA] Generated a new secure access token.")
         else:
             decrypted_token = decrypt_value(row[0]).strip()
             if not decrypted_token:
@@ -401,7 +402,7 @@ def init_db():
                     {"val": encrypt_value(new_token)}
                 )
                 db.commit()
-                print("[FREJA] Rotated a weak default token to a new random access token.")
+                logger.info("[FREJA] Rotated a weak default token to a new random access token.")
 
     _persist_bootstrap_jwt_secret()
 
@@ -475,9 +476,9 @@ def _purge_removed_instagram_keys() -> None:
             )).rowcount
         if removed:
             _API_KEY_CACHE.clear()
-            print(f"[FREJA DB] Removed {removed} stored Instagram setting(s); Instagram support was removed.")
+            logger.info("[FREJA DB] Removed %d stored Instagram setting(s); Instagram support was removed.", removed)
     except Exception as exc:
-        print(f"[FREJA DB] Could not purge stored Instagram settings: {exc}")
+        logger.warning("[FREJA DB] Could not purge stored Instagram settings: %s", exc)
 
 
 def _purge_removed_voice_keys() -> None:
@@ -492,6 +493,6 @@ def _purge_removed_voice_keys() -> None:
             )).rowcount
         if removed:
             _API_KEY_CACHE.clear()
-            print(f"[FREJA DB] Removed {removed} stored VoiceStudio/ElevenLabs setting(s).")
+            logger.info("[FREJA DB] Removed %d stored VoiceStudio/ElevenLabs setting(s).", removed)
     except Exception as exc:
-        print(f"[FREJA DB] Could not purge stored VoiceStudio/ElevenLabs settings: {exc}")
+        logger.warning("[FREJA DB] Could not purge stored VoiceStudio/ElevenLabs settings: %s", exc)
