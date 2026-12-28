@@ -10,11 +10,16 @@ from typing import Any, Dict, Literal, Optional
 from pydantic import BaseModel, Field
 
 from ._registry import registry
+from backend.services.network_security import REDACTED, is_safe_api_path, redact_network_secrets
 from backend.services.pfsense_service import (
     analyze_traffic_logs,
     audit_firewall_rules,
     pfsense_service,
 )
+
+
+def _is_allowed_pfsense_path(endpoint: str) -> bool:
+    return is_safe_api_path(endpoint, ("/api/v2/",))
 
 
 class PfSenseQueryArgs(BaseModel):
@@ -62,6 +67,13 @@ class PfSenseQueryArgs(BaseModel):
     args_schema=PfSenseQueryArgs,
 )
 async def exec_pfsense_query(args: dict) -> dict:
+    res = await _pfsense_query_raw(args)
+    if isinstance(res, dict) and res.get("ok"):
+        return {**res, "data": redact_network_secrets(res.get("data"))}
+    return res
+
+
+async def _pfsense_query_raw(args: dict) -> dict:
     action = args.get("action")
     interface = args.get("interface")
 
@@ -182,8 +194,14 @@ async def exec_pfsense_query(args: dict) -> dict:
 
     if action == "api_get":
         endpoint = str(args.get("endpoint") or "").strip()
-        if not endpoint.startswith("/api/v2/"):
-            return {"ok": False, "error": "'api_get' requires an endpoint starting with '/api/v2/'."}
+        if not _is_allowed_pfsense_path(endpoint):
+            return {
+                "ok": False,
+                "error": (
+                    "'api_get' requires a path starting with '/api/v2/' without "
+                    "'..', '//', '%', '?' or '#'. Pass query parameters in params."
+                ),
+            }
         params = args.get("params") if isinstance(args.get("params"), dict) else None
         return await pfsense_service.request("GET", endpoint, params=params)
 
@@ -221,7 +239,7 @@ class PfSenseManageArgs(BaseModel):
     destination: Optional[str] = Field(default=None, description="create_rule/update_rule: destination IP/CIDR, alias, or 'any'.")
     dst_port: Optional[str] = Field(default=None, description="create_rule/update_rule: destination port or range (e.g. '443').")
     descr: Optional[str] = Field(default=None, description="Rule or alias description.")
-    log: Optional[bool] = Field(default=True, description="create_rule/update_rule: log matching packets (default true).")
+    log: Optional[bool] = Field(default=None, description="create_rule/update_rule: log matching packets (defaults to true for create_rule).")
     defaultqueue: Optional[str] = Field(default=None, description="create_rule/update_rule: traffic shaper queue name (e.g. 'qAppleTV').")
     ackqueue: Optional[str] = Field(default=None, description="create_rule/update_rule: ACK queue name (must differ from defaultqueue).")
     placement: Optional[int] = Field(default=None, description="create_rule/update_rule: 0-based rule index/order on the interface.")
@@ -263,6 +281,13 @@ def _safe_mode_preview(action: str, payload: Dict[str, Any]) -> Dict[str, Any]:
     args_schema=PfSenseManageArgs,
 )
 async def exec_pfsense_manage(args: dict) -> dict:
+    res = await _pfsense_manage_raw(args)
+    if isinstance(res, dict) and res.get("ok"):
+        return {**res, "data": redact_network_secrets(res.get("data"))}
+    return res
+
+
+async def _pfsense_manage_raw(args: dict) -> dict:
     action = args.get("action")
     confirm = bool(args.get("confirm", False))
     safe_mode = pfsense_service.is_safe_mode()
@@ -280,7 +305,7 @@ async def exec_pfsense_manage(args: dict) -> dict:
             "source": args["source"],
             "destination": args["destination"],
             "descr": args.get("descr") or "",
-            "log": bool(args.get("log", True)),
+            "log": True if args.get("log") is None else bool(args["log"]),
         }
         if args.get("dst_port"):
             payload["destination_port"] = str(args["dst_port"])
@@ -415,8 +440,14 @@ async def exec_pfsense_manage(args: dict) -> dict:
         endpoint = str(args.get("endpoint") or "").strip()
         if method not in ("POST", "PUT", "PATCH", "DELETE"):
             return {"ok": False, "error": "'api_request' method must be POST, PUT, PATCH, or DELETE."}
-        if not endpoint.startswith("/api/v2/"):
-            return {"ok": False, "error": "'api_request' endpoint must start with '/api/v2/'."}
+        if not _is_allowed_pfsense_path(endpoint):
+            return {
+                "ok": False,
+                "error": (
+                    "'api_request' endpoint must start with '/api/v2/' "
+                    "and contain no '..', '//', '%', '?' or '#'."
+                ),
+            }
         body = args.get("payload") if isinstance(args.get("payload"), dict) else None
         params = args.get("params") if isinstance(args.get("params"), dict) else None
         if safe_mode and not confirm:

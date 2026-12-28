@@ -11,6 +11,7 @@ Host defaults to `https://localhost:8443` when unset. Credentials are stored enc
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import os
 from typing import Any, Dict, Optional
@@ -18,6 +19,7 @@ from typing import Any, Dict, Optional
 import httpx
 
 from backend.database import get_api_key
+from backend.services.network_security import build_pinned_transport, resolve_tls_verify
 
 logger = logging.getLogger("freja.unifi")
 
@@ -27,6 +29,8 @@ USER_SETTING = "freja_unifi_username"
 PASS_SETTING = "freja_unifi_password"
 SITE_SETTING = "freja_unifi_site"
 VERIFY_SSL_SETTING = "freja_unifi_verify_ssl"
+CA_CERT_SETTING = "freja_unifi_ca_cert"
+CERT_SHA256_SETTING = "freja_unifi_cert_sha256"
 SAFE_MODE_SETTING = "freja_unifi_safe_mode"
 
 
@@ -54,6 +58,7 @@ class UniFiService:
     def __init__(self) -> None:
         self._cookies: Optional[httpx.Cookies] = None
         self._csrf_token: Optional[str] = None
+        self._session_key: Optional[tuple[str, str, str]] = None
 
     def get_host(self) -> str:
         return _setting(HOST_SETTING, ("FREJA_UNIFI_HOST", "UNIFI_HOST"), "https://localhost:8443").rstrip("/")
@@ -70,10 +75,26 @@ class UniFiService:
         return user, pwd
 
     def is_verify_ssl(self) -> bool:
-        return _setting_bool(VERIFY_SSL_SETTING, ("FREJA_UNIFI_VERIFY_SSL",), False)
+        return _setting_bool(VERIFY_SSL_SETTING, ("FREJA_UNIFI_VERIFY_SSL", "UNIFI_VERIFY_SSL"), True)
+
+    def get_ca_cert(self) -> str:
+        return _setting(CA_CERT_SETTING, ("FREJA_UNIFI_CA_CERT", "UNIFI_CA_CERT"), "")
+
+    def get_cert_sha256(self) -> str:
+        return _setting(CERT_SHA256_SETTING, ("FREJA_UNIFI_CERT_SHA256", "UNIFI_CERT_SHA256"), "")
 
     def is_safe_mode(self) -> bool:
         return _setting_bool(SAFE_MODE_SETTING, ("FREJA_UNIFI_SAFE_MODE",), True)
+
+    @staticmethod
+    def _make_session_key(host: str, username: str, password: str) -> tuple[str, str, str]:
+        pwd_hash = hashlib.sha256(password.encode("utf-8")).hexdigest()
+        return (host, username, pwd_hash)
+
+    def _clear_session(self) -> None:
+        self._cookies = None
+        self._csrf_token = None
+        self._session_key = None
 
     async def _login(self, client: httpx.AsyncClient, host: str, username: str, password: str) -> Optional[str]:
         res = await client.post(
@@ -84,6 +105,7 @@ class UniFiService:
             return f"UniFi login failed (HTTP {res.status_code}): {res.text[:300]}"
         self._cookies = client.cookies
         self._csrf_token = res.headers.get("X-Csrf-Token") or res.headers.get("x-csrf-token")
+        self._session_key = self._make_session_key(host, username, password)
         return None
 
     async def request(
@@ -97,7 +119,8 @@ class UniFiService:
         host = self.get_host()
         api_key = self.get_api_key()
         username, password = self.get_credentials()
-        verify = self.is_verify_ssl()
+        ca_cert = self.get_ca_cert()
+        cert_sha256 = self.get_cert_sha256()
 
         is_integration = path.startswith("/integration/")
         if is_integration and not api_key:
@@ -114,6 +137,24 @@ class UniFiService:
                 ),
             }
 
+        # Drop cached classic session immediately when host, username, or password changed (#187).
+        if not is_integration and username and password:
+            current_key = self._make_session_key(host, username, password)
+            if self._cookies is not None and self._session_key != current_key:
+                self._clear_session()
+        elif self._cookies is not None and not (username and password):
+            self._clear_session()
+
+        try:
+            client_kwargs: Dict[str, Any] = {"timeout": timeout, "cookies": self._cookies}
+            if cert_sha256:
+                client_kwargs["transport"] = build_pinned_transport(cert_sha256, ca_cert=ca_cert)
+            else:
+                client_kwargs["verify"] = resolve_tls_verify(self.is_verify_ssl(), ca_cert)
+        except (FileNotFoundError, ValueError, OSError) as tls_exc:
+            logger.error("[UNIFI] TLS configuration error: %s", tls_exc)
+            return {"ok": False, "error": f"UniFi TLS configuration error: {tls_exc}"}
+
         url = f"{host}{path}"
         headers: Dict[str, str] = {"Accept": "application/json"}
         # The key authenticates Integration API calls, and classic /api/s/ calls when no
@@ -122,7 +163,7 @@ class UniFiService:
             headers["X-API-KEY"] = api_key
 
         try:
-            async with httpx.AsyncClient(verify=verify, timeout=timeout, cookies=self._cookies) as client:
+            async with httpx.AsyncClient(**client_kwargs) as client:
                 if not is_integration and username and password and self._cookies is None:
                     login_err = await self._login(client, host, username, password)
                     if login_err:
@@ -134,7 +175,7 @@ class UniFiService:
                 res = await client.request(method.upper(), url, headers=headers, params=params, json=json_body)
                 if res.status_code == 401 and not is_integration and username and password:
                     # Session expired; re-authenticate once
-                    self._cookies = None
+                    self._clear_session()
                     login_err = await self._login(client, host, username, password)
                     if login_err:
                         return {"ok": False, "error": login_err}

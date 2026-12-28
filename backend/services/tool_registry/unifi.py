@@ -11,28 +11,21 @@ from typing import Any, Dict, Literal, Optional
 from pydantic import BaseModel, Field
 
 from ._registry import registry
+from backend.services.network_security import (
+    REDACTED,
+    is_safe_api_path,
+    redact_network_secrets as _redact,
+)
 from backend.services.unifi_service import unifi_service
 
 
-_SAFE_PATH_RE = re.compile(r"^/[A-Za-z0-9/_\-.:]+$")
 _MAC_RE = re.compile(r"^[0-9a-f]{2}([:-]?)[0-9a-f]{2}(?:\1[0-9a-f]{2}){4}$")
 _OBJECT_ID_RE = re.compile(r"^[0-9a-fA-F]{24}$")
-# UniFi prefixes private fields with "x_" (x_passphrase, x_password, x_secret, x_authkey, ...).
-_SECRET_KEY_RE = re.compile(
-    r"^x_|(^|_)pass(word|phrase)?$|passphrase|secret|psk|private_?key|token|authkey|(^|_)key$",
-    re.IGNORECASE,
-)
-_NOT_SECRET_KEYS = {"wpa_psk_radius", "x_has_ssh_hostkey"}
-REDACTED = "***redacted***"
 
 
 def _is_allowed_unifi_path(endpoint: str) -> bool:
     """Only the Integration API and the site-scoped classic API, with no traversal or query tricks."""
-    if not (endpoint.startswith("/integration/v1/") or endpoint.startswith("/api/s/")):
-        return False
-    if not _SAFE_PATH_RE.match(endpoint) or "//" in endpoint:
-        return False
-    return all(seg not in (".", "..") for seg in endpoint.split("/"))
+    return is_safe_api_path(endpoint, ("/integration/v1/", "/api/s/"))
 
 
 def _normalize_mac(value: Any) -> Optional[str]:
@@ -42,26 +35,6 @@ def _normalize_mac(value: Any) -> Optional[str]:
         return None
     digits = re.sub(r"[^0-9a-f]", "", mac)
     return ":".join(digits[i : i + 2] for i in range(0, 12, 2))
-
-
-def _redact(value: Any) -> Any:
-    """Replace secrets (Wi-Fi passphrases, RADIUS/VPN secrets, SSH passwords, keys) before they reach the LLM."""
-    if isinstance(value, dict):
-        out = {}
-        for k, v in value.items():
-            if (
-                isinstance(k, str)
-                and k not in _NOT_SECRET_KEYS
-                and _SECRET_KEY_RE.search(k)
-                and not isinstance(v, (bool, dict, list))
-            ):
-                out[k] = REDACTED if v not in (None, "") else v
-            else:
-                out[k] = _redact(v)
-        return out
-    if isinstance(value, list):
-        return [_redact(v) for v in value]
-    return value
 
 
 class UniFiQueryArgs(BaseModel):
@@ -205,6 +178,13 @@ def _safe_mode_preview(action: str, payload: Dict[str, Any]) -> Dict[str, Any]:
     args_schema=UniFiManageArgs,
 )
 async def exec_unifi_manage(args: dict) -> dict:
+    res = await _unifi_manage_raw(args)
+    if isinstance(res, dict) and res.get("ok"):
+        return {**res, "data": _redact(res.get("data"))}
+    return res
+
+
+async def _unifi_manage_raw(args: dict) -> dict:
     action = args.get("action")
     confirm = bool(args.get("confirm", False))
     safe_mode = unifi_service.is_safe_mode()

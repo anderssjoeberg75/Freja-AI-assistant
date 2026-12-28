@@ -11,8 +11,14 @@ import asyncio
 from collections import defaultdict
 import logging
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Iterable, List, Optional
 
+from backend.services.monitor_alerts import (
+    ALERT_COOLDOWN_SECONDS,
+    MAX_PENDING_ALERTS,
+    MAX_SEEN_ALERTS,
+    MonitorAlertStore,
+)
 from backend.services.pfsense_service import (
     audit_firewall_rules,
     parse_filterlog_entry,
@@ -22,8 +28,6 @@ from backend.services.pfsense_service import (
 logger = logging.getLogger("freja.pfsense_monitor")
 
 POLL_INTERVAL_SECONDS = 60
-ALERT_COOLDOWN_SECONDS = 1800  # 30 min per unique finding key
-MAX_PENDING_ALERTS = 50
 
 _SENSITIVE_PORTS = {
     "22": "SSH",
@@ -34,26 +38,34 @@ _SENSITIVE_PORTS = {
     "51820": "WireGuard",
 }
 
-_PENDING_ALERTS: List[Dict[str, Any]] = []
-_SEEN_ALERTS: Dict[str, float] = {}
+_STORE = MonitorAlertStore(
+    "pf",
+    cooldown_seconds=ALERT_COOLDOWN_SECONDS,
+    max_pending=MAX_PENDING_ALERTS,
+    max_seen=MAX_SEEN_ALERTS,
+)
+_PENDING_ALERTS: List[Dict[str, Any]] = _STORE._pending
+_SEEN_ALERTS: Dict[str, float] = _STORE._seen
 
 
 def clear_monitor_state() -> None:
     """Reset queued alerts and cooldown history (used by tests)."""
-    _PENDING_ALERTS.clear()
-    _SEEN_ALERTS.clear()
+    _STORE.clear()
 
 
 def enqueue_alert(alert: Dict[str, Any]) -> None:
-    _PENDING_ALERTS.append(alert)
-    if len(_PENDING_ALERTS) > MAX_PENDING_ALERTS:
-        del _PENDING_ALERTS[: len(_PENDING_ALERTS) - MAX_PENDING_ALERTS]
+    _STORE.enqueue(alert)
 
 
 def pop_pending_alerts() -> List[Dict[str, Any]]:
-    alerts = list(_PENDING_ALERTS)
-    _PENDING_ALERTS.clear()
-    return alerts
+    return _STORE.pop_pending()
+
+
+def get_pending_alerts(
+    client_id: Optional[str] = None,
+    ack_ids: Iterable[str] = (),
+) -> List[Dict[str, Any]]:
+    return _STORE.get_pending_for_client(client_id=client_id, ack_ids=ack_ids)
 
 
 def detect_suspicious_activity(
@@ -155,16 +167,14 @@ async def run_once() -> List[Dict[str, Any]]:
 
     findings = detect_suspicious_activity(entries, rules=rules)
     now = time.monotonic()
+    _STORE.prune_seen(now)
     emitted: List[Dict[str, Any]] = []
 
     for f in findings:
         fid = f["id"]
-        last = _SEEN_ALERTS.get(fid)
-        if last is not None and (now - last) < ALERT_COOLDOWN_SECONDS:
+        if not _STORE.should_emit(fid, now=now):
             continue
-        _SEEN_ALERTS[fid] = now
-        alert = {**f, "timestamp": int(time.time())}
-        enqueue_alert(alert)
+        alert = _STORE.enqueue({**f, "timestamp": int(time.time())}, now=now)
         emitted.append(alert)
         logger.warning("[PFSENSE MONITOR] %s", f["summary"])
 

@@ -32,3 +32,10 @@ jobs:
         run: |
           python -m pytest --tb=short
 
+      - name: Audit dependencies with pip-audit
+        run: |
+          python -m pip install pip-audit
+          # CVE-2026-137940 has no upstream Pillow fix yet (latest is 13.0.0); Freja only
+          # uses Pillow on self-captured desktop screenshots. Remove once a fix ships (#186).
+          python -m pip_audit -r requirements.txt --ignore-vuln CVE-2026-137940
+

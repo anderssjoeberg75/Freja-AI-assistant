@@ -695,9 +695,17 @@ def run_shell_sync(command: str, timeout: int) -> tuple[str, int]:
     except subprocess.TimeoutExpired:
         try:
             os.killpg(proc.pid, signal.SIGKILL)
-        except (ProcessLookupError, PermissionError):
+        except (ProcessLookupError, PermissionError, AttributeError):
             proc.kill()
-        proc.communicate()
+        try:
+            proc.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            pass
+        if proc.stdout is not None:
+            try:
+                proc.stdout.close()
+            except OSError:
+                pass
         return f"The command did not finish within {timeout} seconds and was stopped.", 1
     return (out or b"").decode("utf-8", errors="replace"), proc.returncode
 
@@ -944,7 +952,7 @@ class DesktopController:
         proc = (active.get("process") or "").strip().lower()
         if profile.name == "linux":
             return proc in profile.launcher_processes
-        win = (active.get("window") or "").strip().lower()
+        win = (active.get("name") or active.get("window") or "").strip().lower()
         if proc in _LAUNCHER_PROCESSES:
             return True
         return any(m in win for m in _LAUNCHER_WINDOW_MARKERS)
@@ -968,7 +976,10 @@ class DesktopController:
         if profile.looks_like_command_line(text) or profile.looks_like_command_line(candidate_buffer):
             raise DesktopError("Typing a command line is blocked in desktop control. "
                                f"Use {profile.shell_tool}, which asks the user first.")
-        if args.get("press_enter") and await self._is_launcher_window():
+        # Line breaks in `text` send Enter/Return (SendKeys maps \n -> {Enter}; xdotool types Return),
+        # so they must trigger the same launcher guard as `press_enter=True` (#181).
+        has_enter = bool(args.get("press_enter")) or ("\n" in text) or ("\r" in text)
+        if has_enter and await self._is_launcher_window():
             raise DesktopError(f"Pressing Enter after typing into {self._launcher_words(profile)} is blocked. "
                                f"Use {profile.shell_tool}, which asks the user first.")
         label = "the focused field"
@@ -976,8 +987,11 @@ class DesktopController:
         if has_target:
             x, y, label = await self._target(args)
             await self._call("click", x, y, "left", 1)
-            # The click may have focused a console window.
+            # The click may have focused a console window or launcher/Explorer (#181).
             await self._refuse_in_shell("type")
+            if has_enter and await self._is_launcher_window():
+                raise DesktopError(f"Pressing Enter after typing into {self._launcher_words(profile)} is blocked. "
+                                   f"Use {profile.shell_tool}, which asks the user first.")
         caret = str(args.get("caret_position") or "idle").lower()
         if caret == "start":
             await self._press("home")
@@ -986,7 +1000,7 @@ class DesktopController:
         if args.get("clear"):
             await self._clear_field()
         await self._type_literal(text)
-        self._typed_buffer = "" if args.get("press_enter") else candidate_buffer
+        self._typed_buffer = "" if has_enter else candidate_buffer
         if args.get("press_enter"):
             await self._press("enter")
         return f"Typed {len(text)} characters into {label}" + (" and pressed Enter." if args.get("press_enter") else ".")

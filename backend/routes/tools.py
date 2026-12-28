@@ -127,20 +127,39 @@ def has_conflicting_action(args: dict) -> bool:
     return str(a).strip().lower() != str(b).strip().lower()
 
 
-# run_windows_command actions that open or run something chosen by the model: every call needs
-# a fresh one-time grant, so "Allow always" for opening URLs/folders doesn't also cover launching
-# an arbitrary .exe (#119).
+# Actions that open/run something chosen by the model or send arbitrary controller/firewall
+# API mutations: every call needs a fresh one-time grant bound to exact arguments, so
+# "Allow always" never covers launching an arbitrary .exe or calling pfSense command_prompt
+# (#119, #180).
 PER_CALL_ACTIONS = {
     "run_windows_command": {"open_app"},
     "run_linux_command": {"open_app"},
-    "desktop_action": {"type", "shortcut"},
+    "desktop_action": {"type", "shortcut", "multi_edit"},
+    "pfsense_manage": {"api_request"},
+    "unifi_manage": {"api_request"},
 }
+
+
+def _requires_safe_mode_confirmation(name: str, args: dict = None) -> bool:
+    """While pfSense/UniFi safe mode is on, mutating calls with confirm=True require a
+    one-time owner approval bound to exact args so the model cannot self-confirm (#184)."""
+    if name not in ("pfsense_manage", "unifi_manage"):
+        return False
+    if not bool((args or {}).get("confirm", False)):
+        return False
+    if name == "pfsense_manage":
+        from backend.services.pfsense_service import pfsense_service
+        return pfsense_service.is_safe_mode()
+    from backend.services.unifi_service import unifi_service
+    return unifi_service.is_safe_mode()
 
 
 def requires_per_call_confirmation(name: str, args: dict = None) -> bool:
     if _is_git_push(name, args) or name in ALWAYS_CONFIRM_TOOLS:
         return True
-    return call_action(args) in PER_CALL_ACTIONS.get(name, ())
+    if call_action(args) in PER_CALL_ACTIONS.get(name, ()):
+        return True
+    return _requires_safe_mode_confirmation(name, args)
 
 
 def _safe_tool_error(exc: BaseException) -> str:
@@ -194,6 +213,8 @@ SEPARATELY_GATED_ACTIONS = {
     "run_windows_command": {"run_cmd"},
     "run_linux_command": {"run_cmd"},
     "manage_files": {"write", "append", "mkdir", "delete", "move", "copy"},
+    "pfsense_query": {"api_get"},
+    "unifi_query": {"api_get"},
 }
 
 

@@ -24,6 +24,7 @@ class GeminiClient {
         this._captureCtx = null;
         this.cachedToolDeclarations = null;
         this.cachedToolDeclarationsAt = 0;
+        this._toolCallInFlight = false;
         this.loadApiKey();
     }
 
@@ -385,6 +386,7 @@ class GeminiClient {
 
         // 3. If tools were attached, run the function-calling loop
         if (payload.tools && payload.tools.length > 0) {
+            this._toolCallInFlight = true;
             try {
                 let hasFunctionCall = true;
                 let finalReply = "";
@@ -502,6 +504,8 @@ class GeminiClient {
             } catch (e) {
                 console.error("[GEMINI] Tool turn request failure:", e);
                 throw e;
+            } finally {
+                this._toolCallInFlight = false;
             }
         }
 
