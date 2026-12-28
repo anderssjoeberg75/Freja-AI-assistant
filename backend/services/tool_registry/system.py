@@ -1,8 +1,11 @@
 """system_update, read_project_file and run_windows_command tools."""
 
+import logging
 import re
 
 from ._registry import registry
+
+logger = logging.getLogger("freja.system_update")
 
 @registry.register(
     name="system_update",
@@ -19,7 +22,7 @@ async def exec_system_update(args):
     Task Scheduler restart settings on Windows. Without a supervisor, Freja stays down."""
     from backend.services.update_service import pull_and_schedule_restart
 
-    print("[SYSTEM UPDATE] Initiating remote codebase update via git pull...")
+    logger.info("[SYSTEM UPDATE] Initiating remote codebase update via git pull...")
     result = await pull_and_schedule_restart()
 
     if result.get("busy"):
@@ -27,7 +30,7 @@ async def exec_system_update(args):
     if not result["ok"]:
         return {"error": f"Git pull failed (exit code {result['exit_code']}): {result['log']}"}
 
-    print("[SYSTEM UPDATE] Git pull successful. Restart scheduled.")
+    logger.info("[SYSTEM UPDATE] Git pull successful. Restart scheduled.")
 
     return {
         "status": "success",

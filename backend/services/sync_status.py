@@ -6,6 +6,9 @@ the admin's sync error text, which can include Google's error body.
 """
 
 import datetime
+import logging
+
+logger = logging.getLogger("freja.sync_status")
 
 PROVIDERS = ("google_calendar",)
 OWNER_USER_ID = 1
@@ -36,7 +39,7 @@ def set_sync_state(provider: str, state: str, error: str = "", user_id: int = OW
             set_api_key(f"last_sync_{provider}", now_dt.strftime("%Y-%m-%d %H:%M:%S"),
                         user_id=int(user_id or OWNER_USER_ID))
         except Exception as e:
-            print(f"[sync_status] Failed to persist sync time for {provider}: {e}")
+            logger.warning("[sync_status] Failed to persist sync time for %s: %s", provider, e)
 
 
 def get_sync_states(user_id: int = OWNER_USER_ID):

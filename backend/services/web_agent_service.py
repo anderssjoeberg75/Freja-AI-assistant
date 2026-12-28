@@ -397,7 +397,7 @@ class WebAgentService:
         self.action_log.append(entry)
         if len(self.action_log) > 60:
             self.action_log = self.action_log[-60:]
-        print(f"[WEB-AGENT] {action}: {detail}")
+        logger.info("[WEB-AGENT] %s: %s", action, detail)
 
     async def _ensure_page(self):
         if self._page and not self._page.is_closed():

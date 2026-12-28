@@ -3,6 +3,7 @@
 - `send_video_message`: Generate talking video/audio message clips
 """
 
+import logging
 import os
 import time
 import urllib.parse
@@ -10,6 +11,8 @@ import httpx
 from backend.services.http_client import shared_client
 from backend.config import PROJECT_ROOT
 from ._registry import registry
+
+logger = logging.getLogger("freja.companion_media")
 
 SELFIES_DIR = os.path.join(PROJECT_ROOT, "client", "media", "selfies")
 os.makedirs(SELFIES_DIR, exist_ok=True)
@@ -89,7 +92,7 @@ async def exec_take_selfie(args: dict) -> dict:
                     "filename": filename
                 }
     except Exception as e:
-        print(f"[COMPANION MEDIA] Image generation error: {e}")
+        logger.warning("[COMPANION MEDIA] Image generation error: %s", e)
 
     # Fallback to existing or placeholder image if network timed out
     placeholder = "/media/selfies/test.jpg" if os.path.exists(os.path.join(SELFIES_DIR, "test.jpg")) else ""
@@ -141,7 +144,7 @@ async def exec_send_video_message(args: dict) -> dict:
             communicate = edge_tts.Communicate(text=message, voice=voice, pitch="-6Hz", rate="-3%")
             await communicate.save(cache_file)
         except Exception as e:
-            print(f"[COMPANION MEDIA] Audio synthesis error: {e}")
+            logger.warning("[COMPANION MEDIA] Audio synthesis error: %s", e)
 
     return {
         "ok": True,

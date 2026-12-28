@@ -5,6 +5,7 @@ and autonomous debugging capabilities using the local host environment and Gemin
 """
 
 import os
+import logging
 import sys
 import shutil
 import subprocess
@@ -16,6 +17,8 @@ import uuid
 from backend.config import PROJECT_ROOT
 from backend.database import get_db_connection
 from backend.services import llm_client
+
+logger = logging.getLogger("freja.codex")
 
 # Ignored patterns for codebase auditing. Directory names are matched against the
 # basename of each directory (os.walk yields basenames), so entries must be plain
@@ -393,7 +396,7 @@ def log_codex_execution(tool: str, command: str, exit_code, detail: str = ""):
             )
             conn.commit()
     except Exception as e:
-        print(f"[CODEX AUDIT LOG] Could not write to the log: {e}")
+        logger.warning("[CODEX AUDIT LOG] Could not write to the log: %s", e)
 
 
 def resolve_within_project(rel_path: str) -> str:
@@ -835,7 +838,7 @@ async def codex_audit_codebase_impl(args: dict = None) -> dict:
                 # is allowlisted (e.g. settings.local.json, a *.token file).
                 lower_name = file.lower()
                 if any(marker in lower_name for marker in SENSITIVE_FILENAME_MARKERS):
-                    print(f"[CODEX AUDIT] Skipping potential secret-bearing file: {file}")
+                    logger.info("[CODEX AUDIT] Skipping potential secret-bearing file: %s", file)
                     continue
 
                 file_path = os.path.join(root, file)
@@ -859,7 +862,7 @@ async def codex_audit_codebase_impl(args: dict = None) -> dict:
                 code_content += f"\n--- FILE: {rel_path} ---\n{safe_content}\n"
                 file_count += 1
         except Exception as e:
-            print(f"[CODEX AUDIT] Could not read {rel_path}: {e}")
+            logger.warning("[CODEX AUDIT] Could not read %s: %s", rel_path, e)
         if len(code_content) > AUDIT_MAX_CHARS:
             truncated = True
             break
