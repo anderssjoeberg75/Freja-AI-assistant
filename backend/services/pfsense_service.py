@@ -18,28 +18,36 @@ from typing import Any, Dict, List, Optional
 import httpx
 
 from backend.database import get_api_key
+from backend.services.network_security import build_pinned_transport, resolve_tls_verify
 
 logger = logging.getLogger("freja.pfsense")
 
 HOST_SETTING = "freja_pfsense_host"
 KEY_SETTING = "freja_pfsense_api_key"
 VERIFY_SSL_SETTING = "freja_pfsense_verify_ssl"
+CA_CERT_SETTING = "freja_pfsense_ca_cert"
+CERT_SHA256_SETTING = "freja_pfsense_cert_sha256"
 SAFE_MODE_SETTING = "freja_pfsense_safe_mode"
 
 _FILTERLOG_PREFIX_RE = re.compile(r"filterlog\[\d+\]:\s*(.+)$")
 
 
-def _setting_bool(setting_name: str, env_names: tuple[str, ...], default: bool) -> bool:
+def _setting(setting_name: str, env_names: tuple[str, ...], default: str = "") -> str:
     raw = get_api_key(setting_name)
-    if raw is None:
+    if raw is None or str(raw).strip() == "":
         for env_name in env_names:
             val = os.environ.get(env_name)
-            if val is not None:
-                raw = val
-                break
-    if raw is None:
+            if val is not None and val.strip() != "":
+                return val.strip()
         return default
-    return str(raw).strip().lower() in {"1", "true", "yes", "on"}
+    return str(raw).strip()
+
+
+def _setting_bool(setting_name: str, env_names: tuple[str, ...], default: bool) -> bool:
+    raw = _setting(setting_name, env_names, "")
+    if raw == "":
+        return default
+    return raw.lower() in {"1", "true", "yes", "on"}
 
 
 def parse_filterlog_entry(entry: str | dict[str, Any]) -> dict[str, Any] | None:
@@ -212,7 +220,13 @@ class PfSenseService:
         return host.strip().rstrip("/"), key.strip()
 
     def is_verify_ssl(self) -> bool:
-        return _setting_bool(VERIFY_SSL_SETTING, ("FREJA_PFSENSE_VERIFY_SSL", "PFSENSE_VERIFY_SSL"), default=False)
+        return _setting_bool(VERIFY_SSL_SETTING, ("FREJA_PFSENSE_VERIFY_SSL", "PFSENSE_VERIFY_SSL"), default=True)
+
+    def get_ca_cert(self) -> str:
+        return _setting(CA_CERT_SETTING, ("FREJA_PFSENSE_CA_CERT", "PFSENSE_CA_CERT"), "")
+
+    def get_cert_sha256(self) -> str:
+        return _setting(CERT_SHA256_SETTING, ("FREJA_PFSENSE_CERT_SHA256", "PFSENSE_CERT_SHA256"), "")
 
     def is_safe_mode(self) -> bool:
         return _setting_bool(SAFE_MODE_SETTING, ("FREJA_PFSENSE_SAFE_MODE", "PFSENSE_SAFE_MODE"), default=True)
@@ -235,8 +249,20 @@ class PfSenseService:
         url = f"{host}{path}"
         headers = {"Accept": "application/json", "X-API-Key": api_key}
 
+        ca_cert = self.get_ca_cert()
+        cert_sha256 = self.get_cert_sha256()
         try:
-            async with httpx.AsyncClient(verify=self.is_verify_ssl(), timeout=timeout) as client:
+            client_kwargs: Dict[str, Any] = {"timeout": timeout}
+            if cert_sha256:
+                client_kwargs["transport"] = build_pinned_transport(cert_sha256, ca_cert=ca_cert)
+            else:
+                client_kwargs["verify"] = resolve_tls_verify(self.is_verify_ssl(), ca_cert)
+        except (FileNotFoundError, ValueError, OSError) as tls_exc:
+            logger.error("[PFSENSE] TLS configuration error: %s", tls_exc)
+            return {"ok": False, "error": f"pfSense TLS configuration error: {tls_exc}"}
+
+        try:
+            async with httpx.AsyncClient(**client_kwargs) as client:
                 res = await client.request(method, url, params=params, json=json_body, headers=headers)
         except httpx.TimeoutException:
             logger.error(f"[PFSENSE] Request timed out calling {method} {path}")
@@ -251,7 +277,10 @@ class PfSenseService:
             payload = {"message": res.text}
 
         if res.status_code >= 400:
-            detail = payload.get("message") or payload.get("status") or res.text[:200]
+            if isinstance(payload, dict):
+                detail = payload.get("message") or payload.get("status") or res.text[:200]
+            else:
+                detail = str(payload)[:200] if payload else res.text[:200]
             logger.warning(f"[PFSENSE] {method} {path} returned HTTP {res.status_code}: {detail}")
             return {"ok": False, "error": f"pfSense API returned HTTP {res.status_code}: {detail}"}
 

@@ -291,13 +291,24 @@ async def client_heartbeat(request: Request, _user: User = Depends(get_current_u
     # telegram_service.py), so an unvalidated client-supplied string here is an indirect
     # prompt-injection vector - restrict it to a short, plain hostname-shaped value instead
     # of trusting whatever the client sends.
+    client_id = None
+    ack_pfsense: list[str] = []
+    ack_unifi: list[str] = []
     try:
         data = await request.json()
-        hostname = str(data.get("hostname", "")).strip() if data else ""
-        if hostname and hostname != "Unknown" and len(hostname) <= 64 and re.fullmatch(r"[A-Za-z0-9._-]+", hostname):
-            LAST_CLIENT_HOSTNAME = hostname
-            from backend.database import set_api_key
-            set_api_key("freja_client_hostname", hostname)
+        if isinstance(data, dict):
+            hostname = str(data.get("hostname", "")).strip()
+            if hostname and hostname != "Unknown" and len(hostname) <= 64 and re.fullmatch(r"[A-Za-z0-9._-]+", hostname):
+                LAST_CLIENT_HOSTNAME = hostname
+                from backend.database import set_api_key
+                set_api_key("freja_client_hostname", hostname)
+            raw_cid = str(data.get("client_id") or "").strip()
+            if raw_cid and len(raw_cid) <= 64 and re.fullmatch(r"[A-Za-z0-9._-]+", raw_cid):
+                client_id = raw_cid
+            if isinstance(data.get("ack_pfsense_alerts"), list):
+                ack_pfsense = [str(x) for x in data["ack_pfsense_alerts"][:100]]
+            if isinstance(data.get("ack_unifi_alerts"), list):
+                ack_unifi = [str(x) for x in data["ack_unifi_alerts"][:100]]
     except Exception:
         pass
 
@@ -319,12 +330,12 @@ async def client_heartbeat(request: Request, _user: User = Depends(get_current_u
         from backend.database import set_api_key
         set_api_key("freja_client_os", client_os)
 
-    from backend.services.pfsense_monitor import pop_pending_alerts as pop_pfsense_alerts
-    from backend.services.unifi_monitor import pop_pending_alerts as pop_unifi_alerts
+    from backend.services.pfsense_monitor import get_pending_alerts as get_pfsense_alerts
+    from backend.services.unifi_monitor import get_pending_alerts as get_unifi_alerts
     return {
         "status": "ok",
-        "pfsense_alerts": pop_pfsense_alerts(),
-        "unifi_alerts": pop_unifi_alerts(),
+        "pfsense_alerts": get_pfsense_alerts(client_id=client_id, ack_ids=ack_pfsense),
+        "unifi_alerts": get_unifi_alerts(client_id=client_id, ack_ids=ack_unifi),
     }
 
 

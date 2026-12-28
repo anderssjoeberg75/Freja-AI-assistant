@@ -52,7 +52,9 @@ const TOOL_DISPLAY_NAMES = {
 const SEPARATELY_GATED_ACTIONS = {
     "run_windows_command": ["run_cmd"],
     "run_linux_command": ["run_cmd"],
-    "manage_files": ["write", "append", "mkdir", "delete", "move", "copy"]
+    "manage_files": ["write", "append", "mkdir", "delete", "move", "copy"],
+    "pfsense_query": ["api_get"],
+    "unifi_query": ["api_get"]
 };
 
 // Tools that must be confirmed on every call ("Allow always" is never offered). Mirrors
@@ -60,11 +62,14 @@ const SEPARATELY_GATED_ACTIONS = {
 const ALWAYS_CONFIRM_TOOLS = ["run_powershell", "run_shell"];
 // Actions of a tool that need a fresh confirmation on every call. Mirrors PER_CALL_ACTIONS in
 // backend/routes/tools.py (the authority): "Allow always" for opening URLs must not also cover
-// launching an arbitrary program (#119).
+// launching an arbitrary program (#119), nor may "Allow always" cover arbitrary firewall/UniFi
+// API mutations (#180).
 const PER_CALL_ACTIONS = {
     run_windows_command: ["open_app"],
     run_linux_command: ["open_app"],
-    desktop_action: ["type", "shortcut"],
+    desktop_action: ["type", "shortcut", "multi_edit"],
+    pfsense_manage: ["api_request"],
+    unifi_manage: ["api_request"],
 };
 
 /** "get_weather" -> "Get weather" - fallback label for unlabelled tools. */
@@ -218,7 +223,10 @@ FrejaUIController.prototype.handleToolCall = async function(call) {
     // action_permission_key() in backend/routes/tools.py, which are the authority.
     const actionName = String(call.args?.action || call.args?.action_type || "").trim().toLowerCase();
     const isPerCallAction = (PER_CALL_ACTIONS[call.name] || []).includes(actionName);
-    const confirmKind = isGitPush ? "git_push" : ((ALWAYS_CONFIRM_TOOLS.includes(call.name) || isPerCallAction) ? "per_call" : false);
+    const isSafeModeNetworkChange = (call.name === "pfsense_manage" || call.name === "unifi_manage")
+        && Boolean(call.args?.confirm)
+        && String((this.serverKeys || {})[call.name === "pfsense_manage" ? "freja_pfsense_safe_mode" : "freja_unifi_safe_mode"] || "").trim().toLowerCase() !== "false";
+    let confirmKind = isGitPush ? "git_push" : ((ALWAYS_CONFIRM_TOOLS.includes(call.name) || isPerCallAction || isSafeModeNetworkChange) ? "per_call" : false);
     // e.g. freja_tool_run_windows_command_run_cmd_allowed, freja_tool_manage_files_delete_allowed
     const permissionKey = (SEPARATELY_GATED_ACTIONS[call.name] || []).includes(actionName)
         ? `freja_tool_${call.name}_${actionName}_allowed`
@@ -250,6 +258,9 @@ FrejaUIController.prototype.handleToolCall = async function(call) {
             if (err.status === 403) {
                 this.writeLog(`SERVER REFUSED CACHED PERMISSION FOR ${tool.displayName}. ASKING AGAIN.`, "warn");
                 if (storedPerm === "true") localStorage.removeItem(permissionKey);
+                if (call.name === "pfsense_manage" || call.name === "unifi_manage") {
+                    confirmKind = "per_call";
+                }
                 needsPrompt = true;
             } else {
                 this.writeLog(`TOOL EXECUTION ERROR: ${err.message}`, "err");

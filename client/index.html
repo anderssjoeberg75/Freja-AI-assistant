@@ -629,6 +629,63 @@
                             <label for="key-freja_unifi_site">UniFi Site</label>
                             <input type="text" id="key-freja_unifi_site" placeholder="default" class="hud-input">
                         </div>
+                        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+                            <div class="settings-group">
+                                <label for="key-freja_unifi_ca_cert">UniFi CA / Cert PEM Path (optional)</label>
+                                <input type="text" id="key-freja_unifi_ca_cert" placeholder="/path/to/unifi-ca.pem" class="hud-input">
+                            </div>
+                            <div class="settings-group">
+                                <label for="key-freja_unifi_cert_sha256">UniFi Cert SHA-256 Pin (optional)</label>
+                                <input type="text" id="key-freja_unifi_cert_sha256" placeholder="64-char hex fingerprint" class="hud-input">
+                            </div>
+                        </div>
+                        <div style="display: flex; gap: 16px; flex-wrap: wrap;">
+                            <label style="display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--color-text); cursor: pointer;">
+                                <input type="checkbox" id="key-freja_unifi_safe_mode" checked>
+                                Safe mode (require one-time confirmation for changes)
+                            </label>
+                            <label style="display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--color-text); cursor: pointer;">
+                                <input type="checkbox" id="key-freja_unifi_verify_ssl" checked>
+                                Verify TLS certificate
+                            </label>
+                        </div>
+                    </div>
+                </details>
+
+                <!-- 3c. PFSENSE FIREWALL -->
+                <details style="border: 1px solid var(--color-border); border-radius: 10px; background: rgba(0, 0, 0, 0.22); padding: 12px 14px;">
+                    <summary style="font-family: var(--font-display); font-size: 12px; color: var(--color-primary); cursor: pointer; letter-spacing: 1px;">
+                        <i class="fa-solid fa-shield-halved" style="margin-right: 6px;"></i> PFSENSE FIREWALL
+                    </summary>
+                    <div style="display: flex; flex-direction: column; gap: 10px; margin-top: 14px;">
+                        <div class="settings-group">
+                            <label for="key-freja_pfsense_host">pfSense Host URL</label>
+                            <input type="text" id="key-freja_pfsense_host" placeholder="https://192.168.1.1" class="hud-input">
+                        </div>
+                        <div class="settings-group">
+                            <label for="key-freja_pfsense_api_key">pfSense REST API v2 Key</label>
+                            <input type="password" id="key-freja_pfsense_api_key" placeholder="X-API-Key..." class="hud-input" autocomplete="one-time-code">
+                        </div>
+                        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+                            <div class="settings-group">
+                                <label for="key-freja_pfsense_ca_cert">pfSense CA / Cert PEM Path (optional)</label>
+                                <input type="text" id="key-freja_pfsense_ca_cert" placeholder="/path/to/pfsense-ca.pem" class="hud-input">
+                            </div>
+                            <div class="settings-group">
+                                <label for="key-freja_pfsense_cert_sha256">pfSense Cert SHA-256 Pin (optional)</label>
+                                <input type="text" id="key-freja_pfsense_cert_sha256" placeholder="64-char hex fingerprint" class="hud-input">
+                            </div>
+                        </div>
+                        <div style="display: flex; gap: 16px; flex-wrap: wrap;">
+                            <label style="display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--color-text); cursor: pointer;">
+                                <input type="checkbox" id="key-freja_pfsense_safe_mode" checked>
+                                Safe mode (require one-time confirmation for changes)
+                            </label>
+                            <label style="display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--color-text); cursor: pointer;">
+                                <input type="checkbox" id="key-freja_pfsense_verify_ssl" checked>
+                                Verify TLS certificate
+                            </label>
+                        </div>
                     </div>
                 </details>
 
